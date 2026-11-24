@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import random
+import collections
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -61,6 +62,19 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s"
 )
+
+LOG_BUFFER = collections.deque(maxlen=200)
+
+class WebLogHandler(logging.Handler):
+    def emit(self, record):
+        try:
+            LOG_BUFFER.append(self.format(record))
+        except Exception:
+            pass
+
+_web_log_handler = WebLogHandler()
+_web_log_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+logging.getLogger().addHandler(_web_log_handler)
 
 bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher()
@@ -1310,10 +1324,20 @@ async def handle_incoming_chat_message(message: types.Message):
             sticker_id = random.choice(stickers)
             try:
                 sent_sticker = await message.reply_sticker(sticker=sticker_id)
-                schedule_delete(sent_sticker, delay=10)
+                schedule_delete(sent_sticker, delay=25)
                 logging.info(f"🎭 Отправлен персональный стикер для @{username} в чате {message.chat.id}")
             except Exception as e:
-                logging.error(f"Не удалось отправить стикер в чат {message.chat.id}: {e}")
+                try:
+                    sent_sticker = await message.reply_photo(photo=sticker_id)
+                    schedule_delete(sent_sticker, delay=25)
+                    logging.info(f"🎭 Отправлено персональное фото для @{username} в чате {message.chat.id}")
+                except Exception:
+                    try:
+                        sent_sticker = await message.reply_document(document=sticker_id)
+                        schedule_delete(sent_sticker, delay=25)
+                        logging.info(f"🎭 Отправлен персональный документ для @{username} в чате {message.chat.id}")
+                    except Exception as e2:
+                        logging.error(f"Не удалось отправить стикер/медиа в чат {message.chat.id}: {e2}")
 
     # 3. Проверка индивидуального авто-говна для этого пользователя
     if prof.get("auto_poop", False):
@@ -1331,6 +1355,10 @@ async def handle_incoming_chat_message(message: types.Message):
 
 async def health_check(request):
     return web.Response(text="Bot is running!")
+
+
+async def logs_endpoint(request):
+    return web.Response(text="\n".join(LOG_BUFFER), content_type="text/plain; charset=utf-8")
 
 
 async def debug_endpoint(request):
@@ -1381,6 +1409,7 @@ async def main():
     app = web.Application()
     app.router.add_get("/", health_check)
     app.router.add_get("/health", health_check)
+    app.router.add_get("/logs", logs_endpoint)
     app.router.add_get("/debug", debug_endpoint)
     runner = web.AppRunner(app)
     await runner.setup()
