@@ -466,6 +466,23 @@ def set_setting(key: str, value: str):
             logging.error(f"Ошибка сохранения settings в SQLite: {e}")
 
 
+def get_db_admin_data() -> dict:
+    raw = get_setting("admin_data", "")
+    if raw:
+        try:
+            return json.loads(raw)
+        except Exception:
+            pass
+    return {}
+
+
+def save_db_admin_data(data: dict):
+    try:
+        set_setting("admin_data", json.dumps(data, ensure_ascii=False))
+    except Exception as e:
+        logging.error(f"Ошибка сохранения admin_data в settings: {e}")
+
+
 # --- Сообщения и история ---
 
 def save_message(chat_id: int, message_id: int, user_id: int, username: str | None):
