@@ -1,0 +1,738 @@
+import asyncio
+import json
+import logging
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+from aiogram import Bot, Dispatcher, types, F
+from aiogram.enums import ParseMode
+from aiogram.filters import Command, CommandStart
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.client.default import DefaultBotProperties
+from aiogram.types import (
+    ReactionTypeEmoji,
+    InlineKeyboardMarkup,
+    InlineKeyboardButton,
+    ReplyKeyboardMarkup,
+    CallbackQuery
+)
+from aiogram.utils.keyboard import InlineKeyboardBuilder, ReplyKeyboardBuilder
+from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
+from aiohttp import web
+
+from database import (
+    init_db,
+    save_message,
+    get_user_messages,
+    get_last_chat_for_user,
+    get_recent_chat_users
+)
+
+load_dotenv()
+
+TOKEN = os.getenv("BOT_TOKEN")
+TARGETS_FILE = Path(__file__).parent / "targets.json"
+ADMIN_FILE = Path(__file__).parent / "admin.json"
+
+if not TOKEN:
+    raise ValueError("BOT_TOKEN не задан! Проверьте файл .env")
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s"
+)
+
+bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+dp = Dispatcher()
+
+
+# --- Авто-удаление сообщений в группах ---
+
+def schedule_delete(msg: types.Message | None, delay: int = 5):
+    """
+    Удаляет сообщение бота через указанное количество секунд (только в групповых чатах).
+    В личных сообщениях с ботом оставляет сообщения для удобства навигации.
+    """
+    if not msg:
+        return
+    if msg.chat.type in ["group", "supergroup"]:
+        async def _delete_task():
+            try:
+                await asyncio.sleep(delay)
+                await msg.delete()
+                logging.info(f"🗑 Удалено сообщение бота {msg.message_id} в чате {msg.chat.id} (спустя {delay}с)")
+            except Exception as e:
+                logging.debug(f"Не удалось удалить сообщение {msg.message_id}: {e}")
+
+        asyncio.create_task(_delete_task())
+
+
+async def reply_with_autodelete(message: types.Message, text: str, reply_markup=None, delay: int = 5) -> types.Message:
+    sent = await message.reply(text, reply_markup=reply_markup)
+    schedule_delete(sent, delay=delay)
+    return sent
+
+
+# --- FSM Состояния ---
+
+class PoopFlow(StatesGroup):
+    waiting_for_user = State()
+    waiting_for_custom_count = State()
+
+
+# --- Управление списком сохранённых целей ---
+
+def load_targets() -> set[str]:
+    targets = set()
+    if TARGETS_FILE.exists():
+        try:
+            with open(TARGETS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, list):
+                    for item in data:
+                        cleaned = str(item).strip().lstrip("@").lower()
+                        if cleaned:
+                            targets.add(cleaned)
+        except Exception as e:
+            logging.error(f"Ошибка чтения targets.json: {e}")
+    return targets
+
+
+def save_targets(targets: set[str]):
+    try:
+        with open(TARGETS_FILE, "w", encoding="utf-8") as f:
+            json.dump(sorted(list(targets)), f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        logging.error(f"Ошибка сохранения targets.json: {e}")
+
+
+TARGETS = load_targets()
+
+
+# --- Проверка прав владельца ---
+
+def get_admin_data() -> dict:
+    admin_env_id = os.getenv("ADMIN_ID", "").strip()
+    admin_env_user = os.getenv("ADMIN_USERNAME", "").strip().lstrip("@").lower()
+
+    data = {
+        "id": int(admin_env_id) if admin_env_id.isdigit() else None,
+        "username": admin_env_user or None,
+        "first_name": None
+    }
+
+    if ADMIN_FILE.exists():
+        try:
+            with open(ADMIN_FILE, "r", encoding="utf-8") as f:
+                saved = json.load(f)
+                if isinstance(saved, dict):
+                    if not data["id"] and saved.get("id"):
+                        data["id"] = int(saved["id"])
+                    if not data["username"] and saved.get("username"):
+                        data["username"] = str(saved["username"]).lower()
+                    data["first_name"] = saved.get("first_name")
+        except Exception as e:
+            logging.error(f"Ошибка чтения admin.json: {e}")
+
+    return data
+
+
+def save_admin_data(user: types.User):
+    data = {
+        "id": user.id,
+        "username": user.username.lower() if user.username else None,
+        "first_name": user.first_name
+    }
+    try:
+        with open(ADMIN_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        logging.info(f"Назначен владелец: {user.first_name} (ID: {user.id}, @{user.username})")
+    except Exception as e:
+        logging.error(f"Ошибка сохранения admin.json: {e}")
+
+
+def is_admin(user: types.User | None) -> bool:
+    if not user:
+        return False
+    admin = get_admin_data()
+    if not admin["id"] and not admin["username"]:
+        return False
+    if admin["id"] and user.id == admin["id"]:
+        return True
+    if admin["username"] and user.username and user.username.lower() == admin["username"]:
+        return True
+    return False
+
+
+# --- Клавиатуры ---
+
+def get_main_reply_keyboard() -> ReplyKeyboardMarkup:
+    builder = ReplyKeyboardBuilder()
+    builder.button(text="💩 Поставить говно")
+    builder.button(text="🧹 Снять говно")
+    builder.button(text="👥 Сохранённые цели")
+    builder.button(text="ℹ️ Помощь")
+    builder.adjust(2, 2)
+    return builder.as_markup(resize_keyboard=True)
+
+
+def get_user_select_keyboard(chat_id: int, action: str = "poop") -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+
+    all_users = set(TARGETS)
+    recent = get_recent_chat_users(chat_id, limit=6)
+    for r in recent:
+        all_users.add(r)
+
+    if all_users:
+        for u in sorted(list(all_users)):
+            builder.button(
+                text=f"👤 @{u}",
+                callback_data=f"sel_user:{action}:{u}"
+            )
+        builder.adjust(2)
+
+    builder.row(
+        InlineKeyboardButton(text="✍️ Ввести юзернейм вручную", callback_data=f"manual_user:{action}")
+    )
+    builder.row(
+        InlineKeyboardButton(text="❌ Отмена", callback_data="btn_cancel")
+    )
+    return builder.as_markup()
+
+
+def get_count_select_keyboard(action: str, target: str) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    counts = [5, 10, 20, 50, 100]
+
+    for c in counts:
+        verb = "💩" if action == "poop" else "🧹"
+        builder.button(
+            text=f"{verb} {c} шт.",
+            callback_data=f"exec:{action}:{target}:{c}"
+        )
+    builder.adjust(3, 2)
+
+    builder.row(
+        InlineKeyboardButton(text="✍️ Ввести своё число (до 100)", callback_data=f"custom_count:{action}:{target}")
+    )
+    builder.row(
+        InlineKeyboardButton(text="⬅️ Назад", callback_data=f"back_to_users:{action}"),
+        InlineKeyboardButton(text="❌ Отмена", callback_data="btn_cancel")
+    )
+    return builder.as_markup()
+
+
+# --- Логика простановки реакций ---
+
+async def apply_reactions(chat_id: int, message_ids: list[int], add_poop: bool) -> int:
+    reaction = [ReactionTypeEmoji(emoji="💩")] if add_poop else []
+    success_count = 0
+
+    for msg_id in message_ids:
+        try:
+            await bot.set_message_reaction(
+                chat_id=chat_id,
+                message_id=msg_id,
+                reaction=reaction,
+                is_big=False
+            )
+            success_count += 1
+            await asyncio.sleep(0.08)
+        except TelegramRetryAfter as e:
+            await asyncio.sleep(e.retry_after)
+            try:
+                await bot.set_message_reaction(chat_id=chat_id, message_id=msg_id, reaction=reaction)
+                success_count += 1
+            except Exception:
+                pass
+        except Exception as e:
+            logging.debug(f"Пропуск реакции на msg {msg_id}: {e}")
+            await asyncio.sleep(0.05)
+
+    return success_count
+
+
+# --- Обработчики команд и текстовых кнопок ---
+
+@dp.message(CommandStart())
+async def cmd_start(message: types.Message):
+    user = message.from_user
+    if not user:
+        return
+
+    admin = get_admin_data()
+
+    if message.chat.type == "private" and not admin["id"] and not admin["username"]:
+        save_admin_data(user)
+        await message.reply(
+            f"👑 <b>Поздравляю, {user.first_name}!</b>\n\n"
+            f"Вы успешно зарегистрированы как <b>владелец бота</b>.\n\n"
+            "Постоянное ставление говна отключено. Теперь вы можете выбирать пользователя "
+            "и точно указывать, на сколько сообщений поставить реакцию 💩.\n\n"
+            "В групповых чатах сообщения бота автоматически удаляются через 5 секунд!",
+            reply_markup=get_main_reply_keyboard()
+        )
+        return
+
+    if is_admin(user):
+        sent = await message.reply(
+            "👑 <b>Панель управления реакциями 💩</b>\n\n"
+            "Выберите действие с помощью кнопок или отправьте команду прямо в чате:",
+            reply_markup=get_main_reply_keyboard() if message.chat.type == "private" else None
+        )
+        schedule_delete(sent, delay=5)
+    else:
+        sent = await message.reply("👋 Привет! Я бот-реактор 💩. Управлять ботом может только владелец.")
+        schedule_delete(sent, delay=5)
+
+
+@dp.message(F.text == "💩 Поставить говно")
+@dp.message(Command(commands=["poop", "menu"]))
+async def cmd_poop_start(message: types.Message):
+    if not is_admin(message.from_user):
+        await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
+        return
+
+    # Если отправлено в ответ (reply) на чье-то сообщение
+    if message.reply_to_message and message.reply_to_message.from_user:
+        target_user = message.reply_to_message.from_user
+        username = target_user.username.lower() if target_user.username else str(target_user.id)
+        TARGETS.add(username)
+        save_targets(TARGETS)
+
+        parts = (message.text or "").split()
+        if len(parts) > 1 and parts[1].isdigit():
+            count = max(1, min(int(parts[1]), 100))
+            await execute_reaction_action(
+                message=message,
+                chat_id=message.chat.id,
+                target=username,
+                count=count,
+                is_poop=True
+            )
+            return
+
+        sent = await message.reply(
+            f"🎯 Выбран пользователь: <b>@{username}</b>\n"
+            "На скольких последних сообщениях поставить 💩?",
+            reply_markup=get_count_select_keyboard("poop", username)
+        )
+        schedule_delete(sent, delay=15)
+        return
+
+    # Проверка формата: /poop @username 30 или /poop 30 @username
+    parts = (message.text or "").split()[1:]
+    if parts:
+        target = None
+        count = 100
+        for p in parts:
+            if p.isdigit():
+                count = max(1, min(int(p), 100))
+            elif p.startswith("@") or p.isalnum() or "_" in p:
+                target = p.lstrip("@").lower()
+
+        if target:
+            TARGETS.add(target)
+            save_targets(TARGETS)
+            await execute_reaction_action(
+                message=message,
+                chat_id=message.chat.id,
+                target=target,
+                count=count,
+                is_poop=True
+            )
+            return
+
+    # Иначе интерактивный выбор пользователя
+    sent = await message.reply(
+        "💩 <b>Кому поставить реакцию 💩?</b>\n"
+        "Выберите из списка или введите юзернейм:",
+        reply_markup=get_user_select_keyboard(message.chat.id, action="poop")
+    )
+    schedule_delete(sent, delay=15)
+
+
+@dp.message(F.text == "🧹 Снять говно")
+@dp.message(Command(commands=["unpoop"]))
+async def cmd_unpoop_start(message: types.Message):
+    if not is_admin(message.from_user):
+        await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
+        return
+
+    if message.reply_to_message and message.reply_to_message.from_user:
+        target_user = message.reply_to_message.from_user
+        username = target_user.username.lower() if target_user.username else str(target_user.id)
+
+        parts = (message.text or "").split()
+        if len(parts) > 1 and parts[1].isdigit():
+            count = max(1, min(int(parts[1]), 100))
+            await execute_reaction_action(
+                message=message,
+                chat_id=message.chat.id,
+                target=username,
+                count=count,
+                is_poop=False
+            )
+            return
+
+        sent = await message.reply(
+            f"🧹 Выбран пользователь: <b>@{username}</b>\n"
+            "С какого количества сообщений снять реакции?",
+            reply_markup=get_count_select_keyboard("unpoop", username)
+        )
+        schedule_delete(sent, delay=15)
+        return
+
+    parts = (message.text or "").split()[1:]
+    if parts:
+        target = None
+        count = 100
+        for p in parts:
+            if p.isdigit():
+                count = max(1, min(int(p), 100))
+            elif p.startswith("@") or p.isalnum() or "_" in p:
+                target = p.lstrip("@").lower()
+
+        if target:
+            await execute_reaction_action(
+                message=message,
+                chat_id=message.chat.id,
+                target=target,
+                count=count,
+                is_poop=False
+            )
+            return
+
+    sent = await message.reply(
+        "🧹 <b>У кого снять реакции 💩?</b>\n"
+        "Выберите пользователя:",
+        reply_markup=get_user_select_keyboard(message.chat.id, action="unpoop")
+    )
+    schedule_delete(sent, delay=15)
+
+
+@dp.message(F.text == "👥 Сохранённые цели")
+async def cmd_show_targets(message: types.Message):
+    if not is_admin(message.from_user):
+        return
+
+    if not TARGETS:
+        await reply_with_autodelete(message, "Список сохранённых целей пока пуст.", delay=5)
+        return
+
+    builder = InlineKeyboardBuilder()
+    for t in sorted(TARGETS):
+        builder.button(text=f"💩 @{t}", callback_data=f"sel_user:poop:{t}")
+        builder.button(text=f"❌ Удалить", callback_data=f"del_target:{t}")
+    builder.adjust(2)
+
+    sent = await message.reply(
+        "👥 <b>Сохранённые пользователи:</b>\n"
+        "Нажмите на имя, чтобы выбрать количество сообщений для реакции:",
+        reply_markup=builder.as_markup()
+    )
+    schedule_delete(sent, delay=15)
+
+
+@dp.message(F.text == "ℹ️ Помощь")
+async def cmd_help(message: types.Message):
+    sent = await message.reply(
+        "📖 <b>Как управлять реакциями:</b>\n\n"
+        "1. <b>Через кнопки:</b>\n"
+        "   • Нажмите <b>«💩 Поставить говно»</b>\n"
+        "   • Выберите человека и количество сообщений\n\n"
+        "2. <b>Быстро в ответ (reply) на сообщение в группе:</b>\n"
+        "   • <code>/poop 20</code> — поставить 💩 на последние 20 сообщений автора\n"
+        "   • <code>/unpoop 20</code> — снять реакции с последних 20 сообщений автора\n\n"
+        "3. <b>Одной командой:</b>\n"
+        "   • <code>/poop @username 30</code>\n"
+        "   • <code>/unpoop @username 30</code>\n\n"
+        "<i>⚡ В групповых чатах сообщения бота удаляются через 5 секунд!</i>"
+    )
+    schedule_delete(sent, delay=8)
+
+
+# --- Callback Query Обработчики кнопок ---
+
+@dp.callback_query(F.data == "btn_cancel")
+async def cb_cancel(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await callback.answer("Отменено")
+    try:
+        await callback.message.delete()
+    except Exception:
+        pass
+
+
+@dp.callback_query(F.data.startswith("back_to_users:"))
+async def cb_back_to_users(callback: CallbackQuery):
+    action = callback.data.split(":")[1]
+    await callback.message.edit_text(
+        "Выберите пользователя из списка:",
+        reply_markup=get_user_select_keyboard(callback.message.chat.id, action=action)
+    )
+    schedule_delete(callback.message, delay=15)
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("sel_user:"))
+async def cb_select_user(callback: CallbackQuery):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+        return
+
+    parts = callback.data.split(":")
+    action = parts[1]
+    target = parts[2]
+
+    action_name = "поставить 💩" if action == "poop" else "снять реакции"
+    await callback.message.edit_text(
+        f"🎯 Выбран пользователь: <b>@{target}</b>\n\n"
+        f"На скольких последних сообщениях {action_name}?",
+        reply_markup=get_count_select_keyboard(action, target)
+    )
+    schedule_delete(callback.message, delay=15)
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("manual_user:"))
+async def cb_manual_user(callback: CallbackQuery, state: FSMContext):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+        return
+
+    action = callback.data.split(":")[1]
+    await state.set_state(PoopFlow.waiting_for_user)
+    await state.update_data(action=action)
+
+    builder = InlineKeyboardBuilder()
+    builder.button(text="❌ Отмена", callback_data="btn_cancel")
+    sent = await callback.message.answer(
+        "✍️ <b>Отправьте юзернейм пользователя</b> (например: <code>@username</code>):",
+        reply_markup=builder.as_markup()
+    )
+    schedule_delete(sent, delay=15)
+    await callback.answer()
+
+
+@dp.message(PoopFlow.waiting_for_user)
+async def process_manual_user(message: types.Message, state: FSMContext):
+    if not is_admin(message.from_user):
+        await state.clear()
+        return
+
+    raw = (message.text or "").strip()
+    if raw.startswith("/") or raw == "❌ Отмена":
+        await state.clear()
+        sent = await message.reply("Отменено.")
+        schedule_delete(sent, delay=5)
+        return
+
+    clean = raw.lstrip("@").lower()
+    if clean:
+        TARGETS.add(clean)
+        save_targets(TARGETS)
+
+        data = await state.get_data()
+        action = data.get("action", "poop")
+        await state.clear()
+
+        action_name = "поставить 💩" if action == "poop" else "снять реакции"
+        sent = await message.reply(
+            f"🎯 Выбран пользователь: <b>@{clean}</b>\n\n"
+            f"На скольких сообщениях {action_name}?",
+            reply_markup=get_count_select_keyboard(action, clean)
+        )
+        schedule_delete(sent, delay=15)
+    else:
+        sent = await message.reply("Некорректный юзернейм. Попробуйте еще раз.")
+        schedule_delete(sent, delay=5)
+
+
+@dp.callback_query(F.data.startswith("custom_count:"))
+async def cb_custom_count(callback: CallbackQuery, state: FSMContext):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+        return
+
+    parts = callback.data.split(":")
+    action = parts[1]
+    target = parts[2]
+
+    await state.set_state(PoopFlow.waiting_for_custom_count)
+    await state.update_data(action=action, target=target, chat_id=callback.message.chat.id)
+
+    builder = InlineKeyboardBuilder()
+    builder.button(text="❌ Отмена", callback_data="btn_cancel")
+    sent = await callback.message.answer(
+        f"✍️ Напишите число сообщений для @{target} (от 1 до 100):",
+        reply_markup=builder.as_markup()
+    )
+    schedule_delete(sent, delay=15)
+    await callback.answer()
+
+
+@dp.message(PoopFlow.waiting_for_custom_count)
+async def process_custom_count(message: types.Message, state: FSMContext):
+    if not is_admin(message.from_user):
+        await state.clear()
+        return
+
+    text = (message.text or "").strip()
+    if not text.isdigit():
+        sent = await message.reply("Пожалуйста, отправьте число (например: 15):")
+        schedule_delete(sent, delay=5)
+        return
+
+    count = max(1, min(int(text), 100))
+    data = await state.get_data()
+    action = data.get("action", "poop")
+    target = data.get("target")
+    chat_id = data.get("chat_id", message.chat.id)
+    await state.clear()
+
+    await execute_reaction_action(
+        message=message,
+        chat_id=chat_id,
+        target=target,
+        count=count,
+        is_poop=(action == "poop")
+    )
+
+
+@dp.callback_query(F.data.startswith("exec:"))
+async def cb_execute(callback: CallbackQuery):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+        return
+
+    parts = callback.data.split(":")
+    action = parts[1]
+    target = parts[2]
+    count = int(parts[3])
+    is_poop = (action == "poop")
+
+    chat_id = callback.message.chat.id
+    if callback.message.chat.type == "private":
+        target_chat_id = get_last_chat_for_user(username=target)
+        if not target_chat_id:
+            await callback.answer("В базе пока нет истории сообщений этого пользователя!", show_alert=True)
+            return
+        chat_id = target_chat_id
+
+    verb = "Ставлю 💩" if is_poop else "Снимаю реакции"
+    await callback.answer(f"{verb} на {count} сообщ...")
+
+    msg_ids = get_user_messages(chat_id, username=target, limit=count)
+    if not msg_ids:
+        sent = await callback.message.answer(f"ℹ️ В базе чата не найдено сообщений от <b>@{target}</b>.")
+        schedule_delete(sent, delay=5)
+        return
+
+    status_msg = await callback.message.answer(f"⏳ {verb} на {len(msg_ids)} сообщений @{target}...")
+    success = await apply_reactions(chat_id, msg_ids, add_poop=is_poop)
+
+    done_verb = "поставлены на" if is_poop else "удалены с"
+    await status_msg.edit_text(
+        f"✅ Реакции 💩 успешно {done_verb} <b>{success}</b> из {len(msg_ids)} сообщений от <b>@{target}</b>!"
+    )
+    # Удаляем сообщение об успехе через 5 секунд в группе
+    schedule_delete(status_msg, delay=5)
+
+    # И удаляем исходную панель кнопок в группе
+    schedule_delete(callback.message, delay=1)
+
+
+@dp.callback_query(F.data.startswith("del_target:"))
+async def cb_del_saved_target(callback: CallbackQuery):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+        return
+
+    target = callback.data.split(":")[1]
+    if target in TARGETS:
+        TARGETS.remove(target)
+        save_targets(TARGETS)
+
+    await callback.answer(f"@{target} удалён!")
+    try:
+        await callback.message.delete()
+    except Exception:
+        pass
+
+
+async def execute_reaction_action(message: types.Message, chat_id: int, target: str, count: int, is_poop: bool):
+    if message.chat.type == "private":
+        target_chat_id = get_last_chat_for_user(username=target)
+        if not target_chat_id:
+            sent = await message.reply(f"ℹ️ В базе пока нет сообщений от <b>@{target}</b>.")
+            schedule_delete(sent, delay=5)
+            return
+        chat_id = target_chat_id
+
+    msg_ids = get_user_messages(chat_id, username=target, limit=count)
+    if not msg_ids:
+        sent = await message.reply(f"ℹ️ В базе чата не найдено сообщений от <b>@{target}</b>.")
+        schedule_delete(sent, delay=5)
+        return
+
+    verb = "Ставлю 💩" if is_poop else "Снимаю реакции"
+    status_msg = await message.reply(f"⏳ {verb} на {len(msg_ids)} сообщений от @{target}...")
+    success = await apply_reactions(chat_id, msg_ids, add_poop=is_poop)
+
+    done_verb = "поставлены на" if is_poop else "удалены с"
+    await status_msg.edit_text(
+        f"✅ Реакции 💩 успешно {done_verb} <b>{success}</b> из {len(msg_ids)} сообщений от <b>@{target}</b>!"
+    )
+    # Авто-удаление через 5 секунд в группах
+    schedule_delete(status_msg, delay=5)
+
+
+# --- Фоновое сохранение истории сообщений ---
+
+@dp.message()
+async def save_history_only(message: types.Message):
+    user = message.from_user
+    if not user:
+        return
+
+    save_message(
+        chat_id=message.chat.id,
+        message_id=message.message_id,
+        user_id=user.id,
+        username=user.username
+    )
+
+
+async def health_check(request):
+    return web.Response(text="Bot is running!")
+
+
+async def main():
+    init_db()
+    bot_info = await bot.get_me()
+    admin = get_admin_data()
+    logging.info(f"Бот запущен: @{bot_info.username} ({bot_info.first_name})")
+    logging.info(f"Владелец: {admin['username'] or admin['id']}")
+    logging.info("Авто-удаление сообщений бота в группах: ВКЛЮЧЕНО (5 секунд)")
+
+    # Запуск легковесного веб-сервера для Render (чтобы работал на бесплатном тарифе)
+    port = int(os.getenv("PORT", 8080))
+    app = web.Application()
+    app.router.add_get("/", health_check)
+    app.router.add_get("/health", health_check)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "0.0.0.0", port)
+    await site.start()
+    logging.info(f"Веб-сервер запущен на порту {port}")
+
+    await bot.delete_webhook(drop_pending_updates=True)
+    await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
