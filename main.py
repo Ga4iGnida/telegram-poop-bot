@@ -11,7 +11,7 @@ from aiogram import Bot, Dispatcher, types, F
 from aiogram.enums import ParseMode
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.state import State, StatesGroup, any_state
 from aiogram.client.default import DefaultBotProperties
 from aiogram.types import (
     ReactionTypeEmoji,
@@ -62,6 +62,8 @@ logging.basicConfig(
 
 bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher()
+
+_PENDING_MEDIA_BY_USER: dict[int, dict] = {}
 
 
 # --- FSM Состояния ---
@@ -361,8 +363,9 @@ async def apply_reactions(chat_id: int, message_ids: list[int], add_poop: bool) 
 
 # --- Команда /start ---
 
-@dp.message(CommandStart())
-async def cmd_start(message: types.Message):
+@dp.message(CommandStart(), any_state)
+async def cmd_start(message: types.Message, state: FSMContext):
+    await state.clear()
     admin = get_admin_data()
     # Если владельца ещё нет — первый написавший /start становится админом!
     if not admin["id"] and not admin["username"]:
@@ -395,8 +398,9 @@ async def cmd_start(message: types.Message):
 
 
 # --- Быстрый переход к Лизе ---
-@dp.message(F.text.startswith("👱‍♀️ Лиза") | F.text.in_({"Лиза", "👱‍♀️ Лиза"}))
-async def cmd_quick_liza(message: types.Message):
+@dp.message(F.text.startswith("👱‍♀️ Лиза") | F.text.in_({"Лиза", "👱‍♀️ Лиза"}), any_state)
+async def cmd_quick_liza(message: types.Message, state: FSMContext):
+    await state.clear()
     if not is_admin(message.from_user):
         await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
         return
@@ -406,8 +410,9 @@ async def cmd_quick_liza(message: types.Message):
 
 
 # --- Быстрый переход к Тане ---
-@dp.message(F.text.startswith("👩 Таня") | F.text.in_({"Таня", "👩 Таня"}))
-async def cmd_quick_tanya(message: types.Message):
+@dp.message(F.text.startswith("👩 Таня") | F.text.in_({"Таня", "👩 Таня"}), any_state)
+async def cmd_quick_tanya(message: types.Message, state: FSMContext):
+    await state.clear()
     if not is_admin(message.from_user):
         await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
         return
@@ -434,9 +439,10 @@ async def show_profile_card(message: types.Message, username: str):
 
 
 # --- Список всех целей ---
-@dp.message(F.text.in_({"🎯 Мои цели", "👥 Сохранённые цели", "👥 Список целей", "🎯 Список целей", "Мои цели"}))
-@dp.message(Command(commands=["targets", "list"]))
-async def cmd_show_all_targets(message: types.Message):
+@dp.message(F.text.in_({"🎯 Мои цели", "👥 Сохранённые цели", "👥 Список целей", "🎯 Список целей", "Мои цели"}), any_state)
+@dp.message(Command(commands=["targets", "list"]), any_state)
+async def cmd_show_all_targets(message: types.Message, state: FSMContext):
+    await state.clear()
     if not is_admin(message.from_user):
         await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
         return
@@ -458,9 +464,10 @@ async def cmd_show_all_targets(message: types.Message):
 
 
 # --- Быстрая кнопка Стикеры ---
-@dp.message(F.text.in_({"🖼 Стикеры", "🖼 Стикеры Лизы", "Стикеры"}))
-@dp.message(Command(commands=["stickers"]))
-async def cmd_stickers_btn(message: types.Message):
+@dp.message(F.text.in_({"🖼 Стикеры", "🖼 Стикеры Лизы", "Стикеры"}), any_state)
+@dp.message(Command(commands=["stickers"]), any_state)
+async def cmd_stickers_btn(message: types.Message, state: FSMContext):
+    await state.clear()
     if not is_admin(message.from_user):
         await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
         return
@@ -485,10 +492,11 @@ async def cmd_stickers_btn(message: types.Message):
 
 
 # --- Быстрая кнопка Авто-говно ---
-@dp.message(F.text.in_({"⚡ Авто-говно", "Авто-говно"}))
-@dp.message(F.text.contains("Авто-💩"))
-@dp.message(F.text.contains("Авто-говно"))
-async def cmd_autopoop_btn(message: types.Message):
+@dp.message(F.text.in_({"⚡ Авто-говно", "Авто-говно"}), any_state)
+@dp.message(F.text.contains("Авто-💩"), any_state)
+@dp.message(F.text.contains("Авто-говно"), any_state)
+async def cmd_autopoop_btn(message: types.Message, state: FSMContext):
+    await state.clear()
     if not is_admin(message.from_user):
         await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
         return
@@ -550,9 +558,10 @@ async def cb_quick_toggle_auto(callback: CallbackQuery):
 
 
 # --- Добавление новой цели ---
-@dp.message(F.text.in_({"➕ Добавить цель", "➕ Добавить человека", "Добавить цель", "➕ Добавить"}))
-@dp.message(Command(commands=["add", "target"]))
+@dp.message(F.text.in_({"➕ Добавить цель", "➕ Добавить человека", "Добавить цель", "➕ Добавить"}), any_state)
+@dp.message(Command(commands=["add", "target"]), any_state)
 async def cmd_add_target_prompt(message: types.Message, state: FSMContext):
+    await state.clear()
     if not is_admin(message.from_user):
         await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
         return
@@ -577,7 +586,7 @@ async def cmd_add_target_prompt(message: types.Message, state: FSMContext):
     )
 
 
-@dp.message(UserFlow.waiting_for_new_target)
+@dp.message(UserFlow.waiting_for_new_target, F.text)
 async def process_new_target_username(message: types.Message, state: FSMContext):
     if not is_admin(message.from_user):
         await state.clear()
@@ -886,8 +895,9 @@ async def process_trigger_input(message: types.Message, state: FSMContext):
 
 # --- Загрузка стикера / фото / видео-стикера и привязка к ЛЮБОМУ юзеру ---
 
-@dp.message(F.sticker | F.photo | F.document | F.animation | F.video_note | F.video)
-async def handle_incoming_sticker_or_media(message: types.Message):
+@dp.message(F.sticker | F.photo | F.document | F.animation | F.video_note | F.video, any_state)
+async def handle_incoming_sticker_or_media(message: types.Message, state: FSMContext):
+    await state.clear()
     user = message.from_user
     if message.chat.type != "private":
         return
@@ -920,6 +930,11 @@ async def handle_incoming_sticker_or_media(message: types.Message):
     if not file_id:
         return
 
+    _PENDING_MEDIA_BY_USER[user.id] = {
+        "file_id": file_id,
+        "media_name": media_name
+    }
+
     profiles = get_all_target_profiles()
     if not profiles:
         create_target_profile("gromovae1v", triggers=PRESET_LIZA)
@@ -929,45 +944,67 @@ async def handle_incoming_sticker_or_media(message: types.Message):
     builder = InlineKeyboardBuilder()
     for u in sorted(profiles.keys()):
         label = f"👱‍♀️ Лиза (@{u})" if "gromova" in u else (f"👩 Таня (@{u})" if "durman" in u else f"👤 @{u}")
-        builder.button(text=label, callback_data=f"bind_stk:{u}:{file_id}")
+        builder.button(text=label, callback_data=f"bind_stk:{u}")
     builder.adjust(1)
     builder.row(InlineKeyboardButton(text="❌ Отмена", callback_data="btn_cancel"))
 
-    await message.reply(
-        f"🎯 <b>К какому человеку привязать этот {media_name}?</b>\n"
-        "Выберите цель из списка ниже:",
-        reply_markup=builder.as_markup()
-    )
+    try:
+        await message.reply(
+            f"🎯 <b>К какому человеку привязать этот {media_name}?</b>\n"
+            "Выберите цель из списка ниже:",
+            reply_markup=builder.as_markup()
+        )
+    except Exception as e:
+        logging.error(f"Ошибка отправки меню стикера: {e}")
+        await message.reply(f"Ошибка при обработке стикера: {e}")
 
 
 @dp.callback_query(F.data.startswith("bind_stk:"))
 async def cb_bind_sticker(callback: CallbackQuery):
     parts = callback.data.split(":")
     username = parts[1]
-    file_id = ":".join(parts[2:])
+    pending = _PENDING_MEDIA_BY_USER.get(callback.from_user.id)
+
+    if not pending:
+        await callback.answer("⚠️ Медиа устарело. Отправьте стикер заново!", show_alert=True)
+        return
+
+    file_id = pending["file_id"]
+    media_name = pending.get("media_name", "стикер")
 
     add_profile_sticker(username, file_id)
+    _PENDING_MEDIA_BY_USER.pop(callback.from_user.id, None)
+
     prof = get_target_profile(username)
     total = len(prof.get("stickers", [])) if prof else 1
 
     await callback.message.edit_text(
-        f"✅ <b>Стикер успешно привязан к @{username}!</b>\n\n"
+        f"✅ <b>{media_name.capitalize()} успешно привязан к @{username}!</b>\n\n"
         f"📊 Всего стикеров у @{username}: <b>{total} шт.</b>\n"
         "Теперь бот будет отправлять его при срабатывании фраз-триггеров этого человека.",
         reply_markup=None
     )
     try:
-        await bot.send_sticker(chat_id=callback.message.chat.id, sticker=file_id)
-    except Exception:
-        pass
+        if media_name == "стикер":
+            await bot.send_sticker(chat_id=callback.message.chat.id, sticker=file_id)
+        elif media_name == "фото":
+            await bot.send_photo(chat_id=callback.message.chat.id, photo=file_id)
+        elif media_name == "анимацию":
+            await bot.send_animation(chat_id=callback.message.chat.id, animation=file_id)
+        else:
+            await bot.send_document(chat_id=callback.message.chat.id, document=file_id)
+    except Exception as e:
+        logging.debug(f"Не удалось отправить тестовый стикер: {e}")
+
     await callback.answer("Стикер успешно сохранён!", show_alert=True)
 
 
 # --- Быстрые команды разовой бомбардировки ---
 
-@dp.message(F.text.in_({"💩 Забомбить N", "💩 Поставить говно", "Забомбить N"}))
-@dp.message(Command(commands=["poop"]))
-async def cmd_poop_shortcut(message: types.Message):
+@dp.message(F.text.in_({"💩 Забомбить N", "💩 Поставить говно", "Забомбить N"}), any_state)
+@dp.message(Command(commands=["poop"]), any_state)
+async def cmd_poop_shortcut(message: types.Message, state: FSMContext):
+    await state.clear()
     if not is_admin(message.from_user):
         await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
         return
@@ -1006,9 +1043,10 @@ async def cmd_poop_shortcut(message: types.Message):
     )
 
 
-@dp.message(F.text.in_({"🧹 Снять реакции", "🧹 Снять говно", "Снять реакции"}))
-@dp.message(Command(commands=["unpoop"]))
-async def cmd_unpoop_shortcut(message: types.Message):
+@dp.message(F.text.in_({"🧹 Снять реакции", "🧹 Снять говно", "Снять реакции"}), any_state)
+@dp.message(Command(commands=["unpoop"]), any_state)
+async def cmd_unpoop_shortcut(message: types.Message, state: FSMContext):
+    await state.clear()
     if not is_admin(message.from_user):
         await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
         return
@@ -1179,6 +1217,7 @@ async def execute_reaction_action(message: types.Message, chat_id: int, target: 
 @dp.callback_query(F.data == "btn_cancel")
 async def cb_cancel_all(callback: CallbackQuery, state: FSMContext):
     await state.clear()
+    _PENDING_MEDIA_BY_USER.pop(callback.from_user.id, None)
     await callback.answer("Отменено")
     try:
         await callback.message.delete()
@@ -1186,8 +1225,9 @@ async def cb_cancel_all(callback: CallbackQuery, state: FSMContext):
         pass
 
 
-@dp.message(F.text.in_({"ℹ️ Помощь", "Помощь", "help"}))
-async def cmd_help(message: types.Message):
+@dp.message(F.text.in_({"ℹ️ Помощь", "Помощь", "help"}), any_state)
+async def cmd_help(message: types.Message, state: FSMContext):
+    await state.clear()
     sent = await message.reply(
         "📖 <b>Центр помощи:</b>\n\n"
         "1. <b>Кнопки быстрого доступа внизу:</b>\n"
