@@ -421,7 +421,8 @@ async def cmd_quick_liza(message: types.Message, state: FSMContext):
         await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
         return
     username = "gromovae1v"
-    create_target_profile(username, triggers=PRESET_LIZA)
+    if not get_target_profile(username):
+        create_target_profile(username, triggers=PRESET_LIZA)
     await show_profile_card(message, username)
 
 
@@ -433,7 +434,8 @@ async def cmd_quick_tanya(message: types.Message, state: FSMContext):
         await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
         return
     username = "durman_zxz"
-    create_target_profile(username, triggers=PRESET_TANYA)
+    if not get_target_profile(username):
+        create_target_profile(username, triggers=PRESET_TANYA)
     await show_profile_card(message, username)
 
 

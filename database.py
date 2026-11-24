@@ -242,6 +242,14 @@ def get_target_profile(username: str) -> dict | None:
 
 def create_target_profile(username: str, auto_poop: bool = False, stickers: list = None, triggers: list = None) -> dict:
     u = username.strip().lstrip("@").lower()
+    if not u:
+        return {}
+
+    # Если профиль уже есть — возвращаем существующий со всеми его стикерами!
+    existing = get_target_profile(u)
+    if existing and (existing.get("stickers") or existing.get("triggers")):
+        return existing
+
     stk_json = json.dumps(stickers or [])
     trg_json = json.dumps(triggers or [])
 
@@ -268,13 +276,19 @@ def create_target_profile(username: str, auto_poop: bool = False, stickers: list
         except Exception as e:
             logging.error(f"Ошибка создания профиля {u} в SQLite: {e}")
 
-    _PROFILES_CACHE[u] = {
+    # Загружаем актуальный профиль из базы данных
+    loaded = get_target_profile(u)
+    if loaded:
+        return loaded
+
+    p = {
         "username": u,
         "auto_poop": auto_poop,
         "stickers": stickers or [],
         "triggers": triggers or []
     }
-    return _PROFILES_CACHE[u]
+    _PROFILES_CACHE[u] = p
+    return p
 
 
 def delete_target_profile(username: str):
