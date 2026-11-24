@@ -1358,7 +1358,12 @@ async def health_check(request):
 
 
 async def logs_endpoint(request):
-    return web.Response(text="\n".join(LOG_BUFFER), content_type="text/plain; charset=utf-8")
+    try:
+        lines = list(LOG_BUFFER)
+        text = "\n".join(lines) if lines else "No logs yet."
+        return web.Response(text=text, content_type="text/plain", charset="utf-8")
+    except Exception as e:
+        return web.Response(text=f"Error reading logs: {e}", status=500)
 
 
 async def debug_endpoint(request):
