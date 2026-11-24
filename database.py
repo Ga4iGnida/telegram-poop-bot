@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 
 DB_PATH = Path(__file__).parent / "history.db"
+_SETTINGS_CACHE = {}
 
 
 def is_postgres() -> bool:
@@ -37,6 +38,12 @@ def init_db():
                         CREATE INDEX IF NOT EXISTS idx_messages_lookup
                         ON messages (chat_id, username, user_id, message_id DESC);
                     """)
+                    cur.execute("""
+                        CREATE TABLE IF NOT EXISTS settings (
+                            key VARCHAR(64) PRIMARY KEY,
+                            value TEXT
+                        );
+                    """)
                 conn.commit()
             logging.info("🐘 Облачная база данных PostgreSQL успешно инициализирована!")
         except Exception as e:
@@ -57,8 +64,69 @@ def init_db():
                 CREATE INDEX IF NOT EXISTS idx_messages_lookup
                 ON messages (chat_id, username, user_id, message_id DESC)
             """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT
+                )
+            """)
             conn.commit()
         logging.info("📁 Локальная база данных SQLite инициализирована.")
+
+
+def get_setting(key: str, default: str = "") -> str:
+    if key in _SETTINGS_CACHE:
+        return _SETTINGS_CACHE[key]
+    val = default
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT value FROM settings WHERE key = %s;", (key,))
+                    row = cur.fetchone()
+                    if row:
+                        val = row[0]
+        except Exception as e:
+            logging.debug(f"Ошибка чтения settings из PG: {e}")
+    else:
+        try:
+            with sqlite3.connect(DB_PATH) as conn:
+                cur = conn.cursor()
+                cur.execute("SELECT value FROM settings WHERE key = ?", (key,))
+                row = cur.fetchone()
+                if row:
+                    val = row[0]
+        except Exception:
+            pass
+    _SETTINGS_CACHE[key] = val
+    return val
+
+
+def set_setting(key: str, value: str):
+    _SETTINGS_CACHE[key] = value
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        INSERT INTO settings (key, value)
+                        VALUES (%s, %s)
+                        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+                    """, (key, value))
+                conn.commit()
+        except Exception as e:
+            logging.error(f"Ошибка сохранения settings в PG: {e}")
+    else:
+        try:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("""
+                    INSERT INTO settings (key, value)
+                    VALUES (?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+                """, (key, value))
+                conn.commit()
+        except Exception as e:
+            logging.error(f"Ошибка сохранения settings в SQLite: {e}")
 
 
 def save_message(chat_id: int, message_id: int, user_id: int, username: str | None):

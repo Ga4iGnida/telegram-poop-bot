@@ -27,7 +27,9 @@ from database import (
     save_message,
     get_user_messages,
     get_last_chat_for_user,
-    get_recent_chat_users
+    get_recent_chat_users,
+    get_setting,
+    set_setting
 )
 
 load_dotenv()
@@ -86,6 +88,13 @@ class PoopFlow(StatesGroup):
 
 def load_targets() -> set[str]:
     targets = set()
+    env_target = os.getenv("TARGET_USERNAME", "").strip()
+    if env_target:
+        for t in env_target.split(","):
+            cleaned = t.strip().lstrip("@").lower()
+            if cleaned:
+                targets.add(cleaned)
+
     if TARGETS_FILE.exists():
         try:
             with open(TARGETS_FILE, "r", encoding="utf-8") as f:
@@ -166,15 +175,22 @@ def is_admin(user: types.User | None) -> bool:
     return False
 
 
+def is_auto_poop_on() -> bool:
+    return get_setting("auto_poop", "false").lower() == "true"
+
+
 # --- Клавиатуры ---
 
 def get_main_reply_keyboard() -> ReplyKeyboardMarkup:
     builder = ReplyKeyboardBuilder()
+    auto_btn_text = "🟢 Авто-💩: ВКЛ" if is_auto_poop_on() else "🔴 Авто-💩: ВЫКЛ"
+
     builder.button(text="💩 Поставить говно")
     builder.button(text="🧹 Снять говно")
+    builder.button(text=auto_btn_text)
     builder.button(text="👥 Сохранённые цели")
     builder.button(text="ℹ️ Помощь")
-    builder.adjust(2, 2)
+    builder.adjust(2, 2, 1)
     return builder.as_markup(resize_keyboard=True)
 
 
@@ -270,22 +286,59 @@ async def cmd_start(message: types.Message):
         await message.reply(
             f"👑 <b>Поздравляю, {user.first_name}!</b>\n\n"
             f"Вы успешно зарегистрированы как <b>владелец бота</b>.\n\n"
-            "Постоянное ставление говна отключено. Теперь вы можете выбирать пользователя "
-            "и точно указывать, на сколько сообщений поставить реакцию 💩.\n\n"
-            "В групповых чатах сообщения бота автоматически удаляются через 5 секунд!",
+            "Внизу экрана доступно меню кнопок для управления:\n"
+            "• Разовая бомбардировка на выбранное количество сообщений\n"
+            "• Переключатель постоянных авто-какашек на каждое новое сообщение!",
             reply_markup=get_main_reply_keyboard()
         )
         return
 
     if is_admin(user):
+        auto_status = "🟢 ВКЛЮЧЕНЫ" if is_auto_poop_on() else "🔴 ВЫКЛЮЧЕНЫ"
         sent = await message.reply(
-            "👑 <b>Панель управления реакциями 💩</b>\n\n"
+            f"👑 <b>Панель управления реактором 💩</b>\n\n"
+            f"⚡ Постоянные авто-реакции на новые сообщения: <b>{auto_status}</b>\n\n"
             "Выберите действие с помощью кнопок или отправьте команду прямо в чате:",
             reply_markup=get_main_reply_keyboard() if message.chat.type == "private" else None
         )
         schedule_delete(sent, delay=5)
     else:
         sent = await message.reply("👋 Привет! Я бот-реактор 💩. Управлять ботом может только владелец.")
+        schedule_delete(sent, delay=5)
+
+
+# Переключатель постоянных какашек кнопкой в меню
+@dp.message(F.text.contains("Авто-💩"))
+@dp.message(Command(commands=["autopoop"]))
+async def toggle_auto_poop_cmd(message: types.Message):
+    if not is_admin(message.from_user):
+        await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
+        return
+
+    # Проверка параметров /autopoop on или /autopoop off
+    parts = (message.text or "").split()
+    if len(parts) > 1:
+        arg = parts[1].lower()
+        if arg in ["on", "1", "вкл", "true"]:
+            set_setting("auto_poop", "true")
+        elif arg in ["off", "0", "выкл", "false"]:
+            set_setting("auto_poop", "false")
+    else:
+        # Переключение на противоположное значение
+        current = is_auto_poop_on()
+        new_val = "false" if current else "true"
+        set_setting("auto_poop", new_val)
+
+    is_on = is_auto_poop_on()
+    status_text = "🟢 <b>ВКЛЮЧЕНЫ!</b> Теперь бот будет автоматически ставить 💩 на каждое новое сообщение цели." if is_on else "🔴 <b>ВЫКЛЮЧЕНЫ.</b> Бот ставит реакции только по вашей команде."
+
+    if message.chat.type == "private":
+        await message.reply(
+            f"⚡ Постоянные авто-реакции: {status_text}",
+            reply_markup=get_main_reply_keyboard()
+        )
+    else:
+        sent = await message.reply(f"⚡ Постоянные авто-реакции: {status_text}")
         schedule_delete(sent, delay=5)
 
 
@@ -323,7 +376,6 @@ async def cmd_poop_start(message: types.Message):
         schedule_delete(sent, delay=15)
         return
 
-    # Проверка формата: /poop @username 30 или /poop 30 @username
     parts = (message.text or "").split()[1:]
     if parts:
         target = None
@@ -346,7 +398,6 @@ async def cmd_poop_start(message: types.Message):
             )
             return
 
-    # Иначе интерактивный выбор пользователя
     sent = await message.reply(
         "💩 <b>Кому поставить реакцию 💩?</b>\n"
         "Выберите из списка или введите юзернейм:",
@@ -439,20 +490,18 @@ async def cmd_show_targets(message: types.Message):
 
 @dp.message(F.text == "ℹ️ Помощь")
 async def cmd_help(message: types.Message):
+    auto_status = "🟢 ВКЛ" if is_auto_poop_on() else "🔴 ВЫКЛ"
     sent = await message.reply(
-        "📖 <b>Как управлять реакциями:</b>\n\n"
-        "1. <b>Через кнопки:</b>\n"
-        "   • Нажмите <b>«💩 Поставить говно»</b>\n"
-        "   • Выберите человека и количество сообщений\n\n"
-        "2. <b>Быстро в ответ (reply) на сообщение в группе:</b>\n"
-        "   • <code>/poop 20</code> — поставить 💩 на последние 20 сообщений автора\n"
-        "   • <code>/unpoop 20</code> — снять реакции с последних 20 сообщений автора\n\n"
-        "3. <b>Одной командой:</b>\n"
-        "   • <code>/poop @username 30</code>\n"
-        "   • <code>/unpoop @username 30</code>\n\n"
-        "<i>⚡ В групповых чатах сообщения бота удаляются через 5 секунд!</i>"
+        "📖 <b>Инструкция по управлению реакциями 💩:</b>\n\n"
+        f"⚡ <b>Постоянный авто-режим:</b> {auto_status}\n"
+        "   • Нажмите кнопку <b>«Авто-💩: ВКЛ/ВЫКЛ»</b> внизу экрана или команду <code>/autopoop</code>, "
+        "чтобы включить или выключить постоянное ставление 💩 на каждое новое сообщение цели!\n\n"
+        "🎯 <b>Разовая бомбардировка истории:</b>\n"
+        "   • Кнопка <b>«💩 Поставить говно»</b> — выбрать человека и число сообщений (10, 20, 50, 100)\n"
+        "   • Либо в ответ на сообщение в группе: <code>/poop 20</code> или <code>/unpoop 20</code>\n\n"
+        "<i>⚡ Сообщения бота в группах исчезают через 5 секунд!</i>"
     )
-    schedule_delete(sent, delay=8)
+    schedule_delete(sent, delay=10)
 
 
 # --- Callback Query Обработчики кнопок ---
@@ -639,10 +688,7 @@ async def cb_execute(callback: CallbackQuery):
     await status_msg.edit_text(
         f"✅ Реакции 💩 успешно {done_verb} <b>{success}</b> из {len(msg_ids)} сообщений от <b>@{target}</b>!"
     )
-    # Удаляем сообщение об успехе через 5 секунд в группе
     schedule_delete(status_msg, delay=5)
-
-    # И удаляем исходную панель кнопок в группе
     schedule_delete(callback.message, delay=1)
 
 
@@ -687,24 +733,41 @@ async def execute_reaction_action(message: types.Message, chat_id: int, target: 
     await status_msg.edit_text(
         f"✅ Реакции 💩 успешно {done_verb} <b>{success}</b> из {len(msg_ids)} сообщений от <b>@{target}</b>!"
     )
-    # Авто-удаление через 5 секунд в группах
     schedule_delete(status_msg, delay=5)
 
 
-# --- Фоновое сохранение истории сообщений ---
+# --- Фоновое сохранение истории сообщений + АВТО-РЕАКЦИИ (если включены) ---
 
 @dp.message()
-async def save_history_only(message: types.Message):
+async def save_history_and_autoreact(message: types.Message):
     user = message.from_user
     if not user:
         return
 
+    # 1. Всегда сохраняем сообщение в базу данных
     save_message(
         chat_id=message.chat.id,
         message_id=message.message_id,
         user_id=user.id,
         username=user.username
     )
+
+    # 2. Если режим постоянных какашек включен — ставим 💩 на новое сообщение цели
+    if is_auto_poop_on():
+        username = (user.username or "").lower()
+        user_id_str = str(user.id)
+
+        if username in TARGETS or user_id_str in TARGETS:
+            try:
+                await bot.set_message_reaction(
+                    chat_id=message.chat.id,
+                    message_id=message.message_id,
+                    reaction=[ReactionTypeEmoji(emoji="💩")],
+                    is_big=False
+                )
+                logging.info(f"💩 Авто-реакция поставлена на новое сообщение @{username} в чате {message.chat.id}")
+            except Exception as e:
+                logging.debug(f"Ошибка авто-реакции: {e}")
 
 
 async def health_check(request):
@@ -717,9 +780,8 @@ async def main():
     admin = get_admin_data()
     logging.info(f"Бот запущен: @{bot_info.username} ({bot_info.first_name})")
     logging.info(f"Владелец: {admin['username'] or admin['id']}")
-    logging.info("Авто-удаление сообщений бота в группах: ВКЛЮЧЕНО (5 секунд)")
+    logging.info(f"Авто-какашки при старте: {'ВКЛЮЧЕНЫ' if is_auto_poop_on() else 'ВЫКЛЮЧЕНЫ'}")
 
-    # Запуск легковесного веб-сервера для Render (чтобы работал на бесплатном тарифе)
     port = int(os.getenv("PORT", 8080))
     app = web.Application()
     app.router.add_get("/", health_check)
