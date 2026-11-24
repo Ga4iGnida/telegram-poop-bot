@@ -1,5 +1,6 @@
 import os
 import sqlite3
+import json
 import logging
 from pathlib import Path
 
@@ -128,6 +129,30 @@ def set_setting(key: str, value: str):
         except Exception as e:
             logging.error(f"Ошибка сохранения settings в SQLite: {e}")
 
+
+# --- Управление стикерами Лизы ---
+
+def get_stickers() -> list[str]:
+    raw = get_setting("liza_stickers", "[]")
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def add_sticker(file_id: str):
+    stickers = get_stickers()
+    if file_id not in stickers:
+        stickers.append(file_id)
+        set_setting("liza_stickers", json.dumps(stickers))
+
+
+def clear_stickers():
+    set_setting("liza_stickers", "[]")
+
+
+# --- Сообщения и история ---
 
 def save_message(chat_id: int, message_id: int, user_id: int, username: str | None):
     clean_user = (username or "").lower()

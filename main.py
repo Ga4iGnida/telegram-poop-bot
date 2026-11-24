@@ -2,6 +2,8 @@ import asyncio
 import json
 import logging
 import os
+import re
+import random
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -29,7 +31,10 @@ from database import (
     get_last_chat_for_user,
     get_recent_chat_users,
     get_setting,
-    set_setting
+    set_setting,
+    get_stickers,
+    add_sticker,
+    clear_stickers
 )
 
 load_dotenv()
@@ -50,13 +55,65 @@ bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher()
 
 
+# --- Триггерные фразы и слова Лизы ---
+
+LIZA_KEY_PHRASES = [
+    "я бессердечная черствая тварь",
+    "бессердечная черствая тварь",
+    "черствая тварь",
+    "добро пожаловать в нашу фэмили",
+    "в нашу фэмили",
+    "в фэмили",
+    "а минусы будут",
+    "хорошо начальник",
+    "любимый начальник",
+    "на красном",
+    "на работе",
+    "не хочу",
+    "слава богу",
+]
+
+LIZA_WORDS = {
+    "начальник", "вообще", "пасиба", "сиб", "нада", "окак", "пиздец", "заебись"
+}
+
+LIZA_EMOJIS = ["😹", "🥲", "🥺", "🥹", "🙏", "😐"]
+
+
+def matches_liza_triggers(text: str) -> bool:
+    if not text:
+        return False
+    t = text.lower().strip()
+
+    # 1. Коронные фразы
+    for p in LIZA_KEY_PHRASES:
+        if p in t:
+            return True
+
+    # 2. Одиночное цыканье: "ц", "цц", "ццц"
+    if re.fullmatch(r"[цЦ]+[!\.\?]*", text.strip()):
+        return True
+
+    # 3. Строчный смех Лизы: хаха / ахах
+    if re.search(r"\b(ха|ах){2,}\b", t):
+        return True
+
+    # 4. Отдельные слова-паразиты и сокращения
+    words = set(re.findall(r"\b[а-яёa-z]+\b", t))
+    if words & LIZA_WORDS:
+        return True
+
+    # 5. Эмодзи Лизы
+    for e in LIZA_EMOJIS:
+        if e in text:
+            return True
+
+    return False
+
+
 # --- Авто-удаление сообщений в группах ---
 
 def schedule_delete(msg: types.Message | None, delay: int = 5):
-    """
-    Удаляет сообщение бота через указанное количество секунд (только в групповых чатах).
-    В личных сообщениях с ботом оставляет сообщения для удобства навигации.
-    """
     if not msg:
         return
     if msg.chat.type in ["group", "supergroup"]:
@@ -179,6 +236,13 @@ def is_auto_poop_on() -> bool:
     return get_setting("auto_poop", "false").lower() == "true"
 
 
+def is_liza(user: types.User | None) -> bool:
+    if not user:
+        return False
+    u = (user.username or "").lower()
+    return u == "gromovae1v" or u in TARGETS
+
+
 # --- Клавиатуры ---
 
 def get_main_reply_keyboard() -> ReplyKeyboardMarkup:
@@ -188,9 +252,10 @@ def get_main_reply_keyboard() -> ReplyKeyboardMarkup:
     builder.button(text="💩 Поставить говно")
     builder.button(text="🧹 Снять говно")
     builder.button(text=auto_btn_text)
+    builder.button(text="🖼 Стикеры Лизы")
     builder.button(text="👥 Сохранённые цели")
     builder.button(text="ℹ️ Помощь")
-    builder.adjust(2, 2, 1)
+    builder.adjust(2, 2, 2)
     return builder.as_markup(resize_keyboard=True)
 
 
@@ -241,7 +306,7 @@ def get_count_select_keyboard(action: str, target: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 
-# --- Логика простановки реакций ---
+# --- Логика реакций ---
 
 async def apply_reactions(chat_id: int, message_ids: list[int], add_poop: bool) -> int:
     reaction = [ReactionTypeEmoji(emoji="💩")] if add_poop else []
@@ -285,10 +350,8 @@ async def cmd_start(message: types.Message):
         save_admin_data(user)
         await message.reply(
             f"👑 <b>Поздравляю, {user.first_name}!</b>\n\n"
-            f"Вы успешно зарегистрированы как <b>владелец бота</b>.\n\n"
-            "Внизу экрана доступно меню кнопок для управления:\n"
-            "• Разовая бомбардировка на выбранное количество сообщений\n"
-            "• Переключатель постоянных авто-какашек на каждое новое сообщение!",
+            f"Вы зарегистрированы как <b>владелец бота</b>.\n\n"
+            "Все функции активны! Просто отправьте боту стикер Лизы в личку, чтобы загрузить его.",
             reply_markup=get_main_reply_keyboard()
         )
         return
@@ -297,8 +360,9 @@ async def cmd_start(message: types.Message):
         auto_status = "🟢 ВКЛЮЧЕНЫ" if is_auto_poop_on() else "🔴 ВЫКЛЮЧЕНЫ"
         sent = await message.reply(
             f"👑 <b>Панель управления реактором 💩</b>\n\n"
-            f"⚡ Постоянные авто-реакции на новые сообщения: <b>{auto_status}</b>\n\n"
-            "Выберите действие с помощью кнопок или отправьте команду прямо в чате:",
+            f"⚡ Постоянные авто-реакции: <b>{auto_status}</b>\n"
+            f"🖼 Загружено стикеров Лизы: <b>{len(get_stickers())}</b>\n\n"
+            "Выберите действие с помощью кнопок:",
             reply_markup=get_main_reply_keyboard() if message.chat.type == "private" else None
         )
         schedule_delete(sent, delay=5)
@@ -307,7 +371,64 @@ async def cmd_start(message: types.Message):
         schedule_delete(sent, delay=5)
 
 
-# Переключатель постоянных какашек кнопкой в меню
+# --- Загрузка и управление стикерами Лизы ---
+
+@dp.message(F.sticker)
+async def handle_incoming_sticker(message: types.Message):
+    user = message.from_user
+    if not is_admin(user) or message.chat.type != "private":
+        return
+
+    file_id = message.sticker.file_id
+    add_sticker(file_id)
+    stickers = get_stickers()
+
+    await message.reply(
+        f"✅ <b>Стикер Лизы успешно сохранён в базу!</b>\n\n"
+        f"📊 Всего загружено стикеров: <b>{len(stickers)}</b>\n"
+        "Теперь на коронные фразы и слова Лизы бот будет автоматически скидывать этот стикер (или выбирать случайный из загруженных)!\n\n"
+        "<i>Можете отправить ещё стикеры или команду /stickers для просмотра.</i>"
+    )
+
+
+@dp.message(F.text == "🖼 Стикеры Лизы")
+@dp.message(Command(commands=["stickers"]))
+async def cmd_stickers(message: types.Message):
+    if not is_admin(message.from_user):
+        await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
+        return
+
+    stickers = get_stickers()
+    if not stickers:
+        await message.reply(
+            "ℹ️ <b>Стикеры Лизы пока не загружены!</b>\n\n"
+            "👉 Просто <b>отправьте мне в этот чат стикер</b> (или несколько), и я запомню их.",
+            reply_markup=get_main_reply_keyboard() if message.chat.type == "private" else None
+        )
+        return
+
+    await message.reply(
+        f"🖼 <b>Загружено стикеров Лизы: {len(stickers)} шт.</b>\n"
+        "Бот рандомно отправляет их в ответ на слова/фразы Лизы.\n\n"
+        "• Отправьте новый стикер, чтобы добавить ещё один\n"
+        "• Команда <code>/clear_stickers</code> — удалить все стикеры"
+    )
+    # Показываем превью первого стикера
+    if message.chat.type == "private":
+        await bot.send_sticker(chat_id=message.chat.id, sticker=stickers[0])
+
+
+@dp.message(Command(commands=["clear_stickers"]))
+async def cmd_clear_stickers(message: types.Message):
+    if not is_admin(message.from_user):
+        return
+
+    clear_stickers()
+    await message.reply("🗑 Все сохранённые стикеры Лизы удалены. Отправьте новые в личку боту.")
+
+
+# --- Переключатель постоянных какашек ---
+
 @dp.message(F.text.contains("Авто-💩"))
 @dp.message(Command(commands=["autopoop"]))
 async def toggle_auto_poop_cmd(message: types.Message):
@@ -315,7 +436,6 @@ async def toggle_auto_poop_cmd(message: types.Message):
         await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
         return
 
-    # Проверка параметров /autopoop on или /autopoop off
     parts = (message.text or "").split()
     if len(parts) > 1:
         arg = parts[1].lower()
@@ -324,7 +444,6 @@ async def toggle_auto_poop_cmd(message: types.Message):
         elif arg in ["off", "0", "выкл", "false"]:
             set_setting("auto_poop", "false")
     else:
-        # Переключение на противоположное значение
         current = is_auto_poop_on()
         new_val = "false" if current else "true"
         set_setting("auto_poop", new_val)
@@ -349,7 +468,6 @@ async def cmd_poop_start(message: types.Message):
         await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
         return
 
-    # Если отправлено в ответ (reply) на чье-то сообщение
     if message.reply_to_message and message.reply_to_message.from_user:
         target_user = message.reply_to_message.from_user
         username = target_user.username.lower() if target_user.username else str(target_user.id)
@@ -491,15 +609,16 @@ async def cmd_show_targets(message: types.Message):
 @dp.message(F.text == "ℹ️ Помощь")
 async def cmd_help(message: types.Message):
     auto_status = "🟢 ВКЛ" if is_auto_poop_on() else "🔴 ВЫКЛ"
+    stickers_count = len(get_stickers())
     sent = await message.reply(
-        "📖 <b>Инструкция по управлению реакциями 💩:</b>\n\n"
-        f"⚡ <b>Постоянный авто-режим:</b> {auto_status}\n"
-        "   • Нажмите кнопку <b>«Авто-💩: ВКЛ/ВЫКЛ»</b> внизу экрана или команду <code>/autopoop</code>, "
-        "чтобы включить или выключить постоянное ставление 💩 на каждое новое сообщение цели!\n\n"
-        "🎯 <b>Разовая бомбардировка истории:</b>\n"
-        "   • Кнопка <b>«💩 Поставить говно»</b> — выбрать человека и число сообщений (10, 20, 50, 100)\n"
-        "   • Либо в ответ на сообщение в группе: <code>/poop 20</code> или <code>/unpoop 20</code>\n\n"
-        "<i>⚡ Сообщения бота в группах исчезают через 5 секунд!</i>"
+        "📖 <b>Инструкция по управлению ботом:</b>\n\n"
+        f"⚡ <b>Постоянный авто-режим 💩:</b> {auto_status}\n"
+        f"🖼 <b>Стикеры Лизы:</b> {stickers_count} шт.\n"
+        "   • Чтобы загрузить стикер Лизы — просто перешлите/отправьте его боту в личку!\n"
+        "   • Бот скидывает стикер в ответ на частые фразы Лизы («я бессердечная черствая тварь», «начальник», «вообще», «пасиба», «ц», «окак» и др.)\n\n"
+        "🎯 <b>Разовая бомбардировка 💩:</b>\n"
+        "   • Кнопка «💩 Поставить говно» или ответ <code>/poop 20</code>\n\n"
+        "<i>⚡ Сообщения бота в группах исчезают через 5-10 секунд!</i>"
     )
     schedule_delete(sent, delay=10)
 
@@ -736,15 +855,15 @@ async def execute_reaction_action(message: types.Message, chat_id: int, target: 
     schedule_delete(status_msg, delay=5)
 
 
-# --- Фоновое сохранение истории сообщений + АВТО-РЕАКЦИИ (если включены) ---
+# --- Фоновая обработка всех сообщений (Сохранение + Авто-какашки + Стикеры Лизы) ---
 
 @dp.message()
-async def save_history_and_autoreact(message: types.Message):
+async def handle_incoming_chat_message(message: types.Message):
     user = message.from_user
     if not user:
         return
 
-    # 1. Всегда сохраняем сообщение в базу данных
+    # 1. Сохраняем в базу данных
     save_message(
         chat_id=message.chat.id,
         message_id=message.message_id,
@@ -752,7 +871,23 @@ async def save_history_and_autoreact(message: types.Message):
         username=user.username
     )
 
-    # 2. Если режим постоянных какашек включен — ставим 💩 на новое сообщение цели
+    user_is_liza = is_liza(user)
+    text_content = message.text or message.caption or ""
+
+    # 2. Проверка коронных фраз Лизы -> Отправка стикера
+    if user_is_liza and matches_liza_triggers(text_content):
+        stickers = get_stickers()
+        if stickers:
+            sticker_id = random.choice(stickers)
+            try:
+                sent_sticker = await message.reply_sticker(sticker=sticker_id)
+                # Удаляем стикер через 10 секунд в группе (или оставляет, если ЛС)
+                schedule_delete(sent_sticker, delay=10)
+                logging.info(f"🎭 Отправлен стикер Лизы в чат {message.chat.id} на фразу '{text_content[:30]}...'")
+            except Exception as e:
+                logging.debug(f"Не удалось отправить стикер Лизы: {e}")
+
+    # 3. Если включен режим постоянных авто-какашек
     if is_auto_poop_on():
         username = (user.username or "").lower()
         user_id_str = str(user.id)
@@ -765,7 +900,7 @@ async def save_history_and_autoreact(message: types.Message):
                     reaction=[ReactionTypeEmoji(emoji="💩")],
                     is_big=False
                 )
-                logging.info(f"💩 Авто-реакция поставлена на новое сообщение @{username} в чате {message.chat.id}")
+                logging.info(f"💩 Авто-реакция на сообщение от @{username} в чате {message.chat.id}")
             except Exception as e:
                 logging.debug(f"Ошибка авто-реакции: {e}")
 
@@ -781,6 +916,7 @@ async def main():
     logging.info(f"Бот запущен: @{bot_info.username} ({bot_info.first_name})")
     logging.info(f"Владелец: {admin['username'] or admin['id']}")
     logging.info(f"Авто-какашки при старте: {'ВКЛЮЧЕНЫ' if is_auto_poop_on() else 'ВЫКЛЮЧЕНЫ'}")
+    logging.info(f"Стикеров Лизы загружено: {len(get_stickers())}")
 
     port = int(os.getenv("PORT", 8080))
     app = web.Application()
