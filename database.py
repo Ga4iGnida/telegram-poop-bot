@@ -1,105 +1,230 @@
+import os
 import sqlite3
+import logging
 from pathlib import Path
 
 DB_PATH = Path(__file__).parent / "history.db"
 
 
+def is_postgres() -> bool:
+    return bool(os.getenv("DATABASE_URL"))
+
+
+def get_pg_connection():
+    import psycopg2
+    url = os.getenv("DATABASE_URL", "").strip()
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql://", 1)
+    return psycopg2.connect(url)
+
+
 def init_db():
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS messages (
-                chat_id INTEGER,
-                message_id INTEGER,
-                user_id INTEGER,
-                username TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                PRIMARY KEY (chat_id, message_id)
-            )
-        """)
-        conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_messages_lookup
-            ON messages (chat_id, username, user_id, message_id DESC)
-        """)
-        conn.commit()
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        CREATE TABLE IF NOT EXISTS messages (
+                            chat_id BIGINT,
+                            message_id BIGINT,
+                            user_id BIGINT,
+                            username VARCHAR(255),
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                            PRIMARY KEY (chat_id, message_id)
+                        );
+                    """)
+                    cur.execute("""
+                        CREATE INDEX IF NOT EXISTS idx_messages_lookup
+                        ON messages (chat_id, username, user_id, message_id DESC);
+                    """)
+                conn.commit()
+            logging.info("🐘 Облачная база данных PostgreSQL успешно инициализирована!")
+        except Exception as e:
+            logging.error(f"Ошибка инициализации PostgreSQL: {e}")
+    else:
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS messages (
+                    chat_id INTEGER,
+                    message_id INTEGER,
+                    user_id INTEGER,
+                    username TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (chat_id, message_id)
+                )
+            """)
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_messages_lookup
+                ON messages (chat_id, username, user_id, message_id DESC)
+            """)
+            conn.commit()
+        logging.info("📁 Локальная база данных SQLite инициализирована.")
 
 
 def save_message(chat_id: int, message_id: int, user_id: int, username: str | None):
-    try:
-        with sqlite3.connect(DB_PATH) as conn:
-            conn.execute("""
-                INSERT OR IGNORE INTO messages (chat_id, message_id, user_id, username)
-                VALUES (?, ?, ?, ?)
-            """, (chat_id, message_id, user_id, (username or "").lower()))
-            conn.commit()
-    except Exception:
-        pass
+    clean_user = (username or "").lower()
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        INSERT INTO messages (chat_id, message_id, user_id, username)
+                        VALUES (%s, %s, %s, %s)
+                        ON CONFLICT (chat_id, message_id) DO NOTHING;
+                    """, (chat_id, message_id, user_id, clean_user))
+                conn.commit()
+        except Exception as e:
+            logging.debug(f"Ошибка сохранения сообщения в PostgreSQL: {e}")
+    else:
+        try:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("""
+                    INSERT OR IGNORE INTO messages (chat_id, message_id, user_id, username)
+                    VALUES (?, ?, ?, ?)
+                """, (chat_id, message_id, user_id, clean_user))
+                conn.commit()
+        except Exception:
+            pass
 
 
 def get_user_messages(chat_id: int, username: str | None = None, user_id: int | None = None, limit: int = 100) -> list[int]:
-    with sqlite3.connect(DB_PATH) as conn:
-        cur = conn.cursor()
-        clean_user = (username or "").strip().lstrip("@").lower()
+    clean_user = (username or "").strip().lstrip("@").lower()
 
-        if clean_user and user_id:
-            cur.execute("""
-                SELECT message_id FROM messages
-                WHERE chat_id = ? AND (username = ? OR user_id = ?)
-                ORDER BY message_id DESC
-                LIMIT ?
-            """, (chat_id, clean_user, user_id, limit))
-        elif clean_user:
-            cur.execute("""
-                SELECT message_id FROM messages
-                WHERE chat_id = ? AND username = ?
-                ORDER BY message_id DESC
-                LIMIT ?
-            """, (chat_id, clean_user, limit))
-        elif user_id:
-            cur.execute("""
-                SELECT message_id FROM messages
-                WHERE chat_id = ? AND user_id = ?
-                ORDER BY message_id DESC
-                LIMIT ?
-            """, (chat_id, user_id, limit))
-        else:
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    if clean_user and user_id:
+                        cur.execute("""
+                            SELECT message_id FROM messages
+                            WHERE chat_id = %s AND (username = %s OR user_id = %s)
+                            ORDER BY message_id DESC
+                            LIMIT %s;
+                        """, (chat_id, clean_user, user_id, limit))
+                    elif clean_user:
+                        cur.execute("""
+                            SELECT message_id FROM messages
+                            WHERE chat_id = %s AND username = %s
+                            ORDER BY message_id DESC
+                            LIMIT %s;
+                        """, (chat_id, clean_user, limit))
+                    elif user_id:
+                        cur.execute("""
+                            SELECT message_id FROM messages
+                            WHERE chat_id = %s AND user_id = %s
+                            ORDER BY message_id DESC
+                            LIMIT %s;
+                        """, (chat_id, user_id, limit))
+                    else:
+                        return []
+                    return [row[0] for row in cur.fetchall()]
+        except Exception as e:
+            logging.error(f"Ошибка запроса сообщений из PostgreSQL: {e}")
             return []
-
-        return [row[0] for row in cur.fetchall()]
+    else:
+        with sqlite3.connect(DB_PATH) as conn:
+            cur = conn.cursor()
+            if clean_user and user_id:
+                cur.execute("""
+                    SELECT message_id FROM messages
+                    WHERE chat_id = ? AND (username = ? OR user_id = ?)
+                    ORDER BY message_id DESC
+                    LIMIT ?
+                """, (chat_id, clean_user, user_id, limit))
+            elif clean_user:
+                cur.execute("""
+                    SELECT message_id FROM messages
+                    WHERE chat_id = ? AND username = ?
+                    ORDER BY message_id DESC
+                    LIMIT ?
+                """, (chat_id, clean_user, limit))
+            elif user_id:
+                cur.execute("""
+                    SELECT message_id FROM messages
+                    WHERE chat_id = ? AND user_id = ?
+                    ORDER BY message_id DESC
+                    LIMIT ?
+                """, (chat_id, user_id, limit))
+            else:
+                return []
+            return [row[0] for row in cur.fetchall()]
 
 
 def get_last_chat_for_user(username: str | None = None, user_id: int | None = None) -> int | None:
-    with sqlite3.connect(DB_PATH) as conn:
-        cur = conn.cursor()
-        clean_user = (username or "").strip().lstrip("@").lower()
-        if clean_user:
-            cur.execute("""
-                SELECT chat_id FROM messages
-                WHERE username = ?
-                ORDER BY message_id DESC
-                LIMIT 1
-            """, (clean_user,))
-        elif user_id:
-            cur.execute("""
-                SELECT chat_id FROM messages
-                WHERE user_id = ?
-                ORDER BY message_id DESC
-                LIMIT 1
-            """, (user_id,))
-        else:
-            return None
+    clean_user = (username or "").strip().lstrip("@").lower()
 
-        row = cur.fetchone()
-        return row[0] if row else None
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    if clean_user:
+                        cur.execute("""
+                            SELECT chat_id FROM messages
+                            WHERE username = %s
+                            ORDER BY message_id DESC
+                            LIMIT 1;
+                        """, (clean_user,))
+                    elif user_id:
+                        cur.execute("""
+                            SELECT chat_id FROM messages
+                            WHERE user_id = %s
+                            ORDER BY message_id DESC
+                            LIMIT 1;
+                        """, (user_id,))
+                    else:
+                        return None
+                    row = cur.fetchone()
+                    return row[0] if row else None
+        except Exception as e:
+            logging.error(f"Ошибка поиска последнего чата в PostgreSQL: {e}")
+            return None
+    else:
+        with sqlite3.connect(DB_PATH) as conn:
+            cur = conn.cursor()
+            if clean_user:
+                cur.execute("""
+                    SELECT chat_id FROM messages
+                    WHERE username = ?
+                    ORDER BY message_id DESC
+                    LIMIT 1
+                """, (clean_user,))
+            elif user_id:
+                cur.execute("""
+                    SELECT chat_id FROM messages
+                    WHERE user_id = ?
+                    ORDER BY message_id DESC
+                    LIMIT 1
+                """, (user_id,))
+            else:
+                return None
+            row = cur.fetchone()
+            return row[0] if row else None
 
 
 def get_recent_chat_users(chat_id: int, limit: int = 8) -> list[str]:
-    with sqlite3.connect(DB_PATH) as conn:
-        cur = conn.cursor()
-        cur.execute("""
-            SELECT username FROM messages
-            WHERE chat_id = ? AND username IS NOT NULL AND username != ''
-            GROUP BY username
-            ORDER BY MAX(message_id) DESC
-            LIMIT ?
-        """, (chat_id, limit))
-        return [row[0] for row in cur.fetchall()]
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        SELECT username FROM messages
+                        WHERE chat_id = %s AND username IS NOT NULL AND username != ''
+                        GROUP BY username
+                        ORDER BY MAX(message_id) DESC
+                        LIMIT %s;
+                    """, (chat_id, limit))
+                    return [row[0] for row in cur.fetchall()]
+        except Exception as e:
+            logging.error(f"Ошибка получения недавних юзеров из PostgreSQL: {e}")
+            return []
+    else:
+        with sqlite3.connect(DB_PATH) as conn:
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT username FROM messages
+                WHERE chat_id = ? AND username IS NOT NULL AND username != ''
+                GROUP BY username
+                ORDER BY MAX(message_id) DESC
+                LIMIT ?
+            """, (chat_id, limit))
+            return [row[0] for row in cur.fetchall()]
