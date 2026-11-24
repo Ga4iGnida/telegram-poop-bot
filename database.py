@@ -130,10 +130,11 @@ def set_setting(key: str, value: str):
             logging.error(f"Ошибка сохранения settings в SQLite: {e}")
 
 
-# --- Управление стикерами Лизы ---
+# --- Персональные стикеры для пользователей ---
 
-def get_stickers() -> list[str]:
-    raw = get_setting("liza_stickers", "[]")
+def get_user_stickers(persona_or_username: str) -> list[str]:
+    clean = persona_or_username.strip().lstrip("@").lower()
+    raw = get_setting(f"stickers:{clean}", "[]")
     try:
         data = json.loads(raw)
         return data if isinstance(data, list) else []
@@ -141,15 +142,17 @@ def get_stickers() -> list[str]:
         return []
 
 
-def add_sticker(file_id: str):
-    stickers = get_stickers()
+def add_user_sticker(persona_or_username: str, file_id: str):
+    clean = persona_or_username.strip().lstrip("@").lower()
+    stickers = get_user_stickers(clean)
     if file_id not in stickers:
         stickers.append(file_id)
-        set_setting("liza_stickers", json.dumps(stickers))
+        set_setting(f"stickers:{clean}", json.dumps(stickers))
 
 
-def clear_stickers():
-    set_setting("liza_stickers", "[]")
+def clear_user_stickers(persona_or_username: str):
+    clean = persona_or_username.strip().lstrip("@").lower()
+    set_setting(f"stickers:{clean}", "[]")
 
 
 # --- Сообщения и история ---
