@@ -6,6 +6,7 @@ from pathlib import Path
 
 DB_PATH = Path(__file__).parent / "history.db"
 _SETTINGS_CACHE = {}
+_PROFILES_CACHE = {}
 
 
 def is_postgres() -> bool:
@@ -18,6 +19,63 @@ def get_pg_connection():
     if url.startswith("postgres://"):
         url = url.replace("postgres://", "postgresql://", 1)
     return psycopg2.connect(url)
+
+
+# Пресеты триггеров
+PRESET_LIZA = [
+    "я бессердечная черствая тварь",
+    "бессердечная черствая тварь",
+    "черствая тварь",
+    "добро пожаловать в нашу фэмили",
+    "в нашу фэмили",
+    "в фэмили",
+    "а минусы будут",
+    "начальник",
+    "хорошо начальник",
+    "любимый начальник",
+    "вообще",
+    "пасиба",
+    "сиб",
+    "нада",
+    "на красном",
+    "на работе",
+    "окак",
+    "пиздец",
+    "заебись",
+    "не хочу",
+    "слава богу",
+    "ц",
+    "хаха",
+    "😹", "🥲", "🥺", "🥹", "🙏", "😐"
+]
+
+PRESET_TANYA = [
+    "иди в пень",
+    "идите в пень",
+    "да знаю я",
+    "факт",
+    "ваще",
+    "ток",
+    "кст",
+    "кнш",
+    "збс",
+    "хз",
+    "руся",
+    "илья",
+    "ребят",
+    "в бийске",
+    "в бийск",
+    "в нск",
+    "на точке",
+    "колбы",
+    "окак",
+    "пиздец",
+    "заебись",
+    "не хочу",
+    "слава богу",
+    "ХАХА",
+    "😭"
+]
 
 
 def init_db():
@@ -45,8 +103,17 @@ def init_db():
                             value TEXT
                         );
                     """)
+                    cur.execute("""
+                        CREATE TABLE IF NOT EXISTS target_profiles (
+                            username VARCHAR(255) PRIMARY KEY,
+                            auto_poop BOOLEAN DEFAULT FALSE,
+                            stickers TEXT DEFAULT '[]',
+                            triggers TEXT DEFAULT '[]',
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        );
+                    """)
                 conn.commit()
-            logging.info("🐘 Облачная база данных PostgreSQL успешно инициализирована!")
+            logging.info("🐘 PostgreSQL: таблицы сообщений, настроек и профилей готовы!")
         except Exception as e:
             logging.error(f"Ошибка инициализации PostgreSQL: {e}")
     else:
@@ -71,9 +138,276 @@ def init_db():
                     value TEXT
                 )
             """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS target_profiles (
+                    username TEXT PRIMARY KEY,
+                    auto_poop BOOLEAN DEFAULT 0,
+                    stickers TEXT DEFAULT '[]',
+                    triggers TEXT DEFAULT '[]',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
             conn.commit()
-        logging.info("📁 Локальная база данных SQLite инициализирована.")
+        logging.info("📁 SQLite: таблицы инициализированы.")
 
+    # Создаём базовый профиль для gromovae1v (Лиза), если его ещё нет
+    if not get_target_profile("gromovae1v"):
+        create_target_profile("gromovae1v", triggers=PRESET_LIZA)
+
+
+# --- Управление профилями любых целей ---
+
+def get_all_target_profiles() -> dict[str, dict]:
+    global _PROFILES_CACHE
+    profiles = {}
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT username, auto_poop, stickers, triggers FROM target_profiles;")
+                    for row in cur.fetchall():
+                        u = row[0].lower()
+                        profiles[u] = {
+                            "username": u,
+                            "auto_poop": bool(row[1]),
+                            "stickers": json.loads(row[2]) if row[2] else [],
+                            "triggers": json.loads(row[3]) if row[3] else []
+                        }
+        except Exception as e:
+            logging.error(f"Ошибка загрузки профилей из PG: {e}")
+    else:
+        try:
+            with sqlite3.connect(DB_PATH) as conn:
+                cur = conn.cursor()
+                cur.execute("SELECT username, auto_poop, stickers, triggers FROM target_profiles;")
+                for row in cur.fetchall():
+                    u = row[0].lower()
+                    profiles[u] = {
+                        "username": u,
+                        "auto_poop": bool(row[1]),
+                        "stickers": json.loads(row[2]) if row[2] else [],
+                        "triggers": json.loads(row[3]) if row[3] else []
+                    }
+        except Exception:
+            pass
+    _PROFILES_CACHE = profiles
+    return profiles
+
+
+def get_target_profile(username: str) -> dict | None:
+    u = username.strip().lstrip("@").lower()
+    if not u:
+        return None
+    if u in _PROFILES_CACHE:
+        return _PROFILES_CACHE[u]
+
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT username, auto_poop, stickers, triggers FROM target_profiles WHERE username = %s;", (u,))
+                    row = cur.fetchone()
+                    if row:
+                        p = {
+                            "username": u,
+                            "auto_poop": bool(row[1]),
+                            "stickers": json.loads(row[2]) if row[2] else [],
+                            "triggers": json.loads(row[3]) if row[3] else []
+                        }
+                        _PROFILES_CACHE[u] = p
+                        return p
+        except Exception as e:
+            logging.error(f"Ошибка чтения профиля {u} из PG: {e}")
+    else:
+        try:
+            with sqlite3.connect(DB_PATH) as conn:
+                cur = conn.cursor()
+                cur.execute("SELECT username, auto_poop, stickers, triggers FROM target_profiles WHERE username = ?;", (u,))
+                row = cur.fetchone()
+                if row:
+                    p = {
+                        "username": u,
+                        "auto_poop": bool(row[1]),
+                        "stickers": json.loads(row[2]) if row[2] else [],
+                        "triggers": json.loads(row[3]) if row[3] else []
+                    }
+                    _PROFILES_CACHE[u] = p
+                    return p
+        except Exception:
+            pass
+    return None
+
+
+def create_target_profile(username: str, auto_poop: bool = False, stickers: list = None, triggers: list = None) -> dict:
+    u = username.strip().lstrip("@").lower()
+    stk_json = json.dumps(stickers or [])
+    trg_json = json.dumps(triggers or [])
+
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        INSERT INTO target_profiles (username, auto_poop, stickers, triggers)
+                        VALUES (%s, %s, %s, %s)
+                        ON CONFLICT (username) DO NOTHING;
+                    """, (u, auto_poop, stk_json, trg_json))
+                conn.commit()
+        except Exception as e:
+            logging.error(f"Ошибка создания профиля {u} в PG: {e}")
+    else:
+        try:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("""
+                    INSERT OR IGNORE INTO target_profiles (username, auto_poop, stickers, triggers)
+                    VALUES (?, ?, ?, ?);
+                """, (u, int(auto_poop), stk_json, trg_json))
+                conn.commit()
+        except Exception as e:
+            logging.error(f"Ошибка создания профиля {u} в SQLite: {e}")
+
+    _PROFILES_CACHE[u] = {
+        "username": u,
+        "auto_poop": auto_poop,
+        "stickers": stickers or [],
+        "triggers": triggers or []
+    }
+    return _PROFILES_CACHE[u]
+
+
+def delete_target_profile(username: str):
+    u = username.strip().lstrip("@").lower()
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM target_profiles WHERE username = %s;", (u,))
+                conn.commit()
+        except Exception as e:
+            logging.error(f"Ошибка удаления {u} из PG: {e}")
+    else:
+        try:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("DELETE FROM target_profiles WHERE username = ?;", (u,))
+                conn.commit()
+        except Exception:
+            pass
+    _PROFILES_CACHE.pop(u, None)
+
+
+def toggle_profile_auto_poop(username: str) -> bool:
+    prof = get_target_profile(username)
+    if not prof:
+        prof = create_target_profile(username)
+
+    new_val = not prof["auto_poop"]
+    u = username.strip().lstrip("@").lower()
+
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("UPDATE target_profiles SET auto_poop = %s WHERE username = %s;", (new_val, u))
+                conn.commit()
+        except Exception as e:
+            logging.error(f"Ошибка обновления auto_poop {u} в PG: {e}")
+    else:
+        try:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("UPDATE target_profiles SET auto_poop = ? WHERE username = ?;", (int(new_val), u))
+                conn.commit()
+        except Exception:
+            pass
+
+    prof["auto_poop"] = new_val
+    _PROFILES_CACHE[u] = prof
+    return new_val
+
+
+def add_profile_sticker(username: str, file_id: str):
+    prof = get_target_profile(username)
+    if not prof:
+        prof = create_target_profile(username)
+
+    stickers = prof.get("stickers", [])
+    if file_id not in stickers:
+        stickers.append(file_id)
+
+    u = username.strip().lstrip("@").lower()
+    stk_json = json.dumps(stickers)
+
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("UPDATE target_profiles SET stickers = %s WHERE username = %s;", (stk_json, u))
+                conn.commit()
+        except Exception as e:
+            logging.error(f"Ошибка добавления стикера {u} в PG: {e}")
+    else:
+        try:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("UPDATE target_profiles SET stickers = ? WHERE username = ?;", (stk_json, u))
+                conn.commit()
+        except Exception:
+            pass
+
+    prof["stickers"] = stickers
+    _PROFILES_CACHE[u] = prof
+
+
+def clear_profile_stickers(username: str):
+    prof = get_target_profile(username)
+    if prof:
+        prof["stickers"] = []
+        u = username.strip().lstrip("@").lower()
+        if is_postgres():
+            try:
+                with get_pg_connection() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute("UPDATE target_profiles SET stickers = '[]' WHERE username = %s;", (u,))
+                    conn.commit()
+            except Exception:
+                pass
+        else:
+            try:
+                with sqlite3.connect(DB_PATH) as conn:
+                    conn.execute("UPDATE target_profiles SET stickers = '[]' WHERE username = ?;", (u,))
+                    conn.commit()
+            except Exception:
+                pass
+        _PROFILES_CACHE[u] = prof
+
+
+def set_profile_triggers(username: str, triggers: list[str]):
+    prof = get_target_profile(username)
+    if not prof:
+        prof = create_target_profile(username)
+
+    prof["triggers"] = triggers
+    u = username.strip().lstrip("@").lower()
+    trg_json = json.dumps(triggers)
+
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("UPDATE target_profiles SET triggers = %s WHERE username = %s;", (trg_json, u))
+                conn.commit()
+        except Exception as e:
+            logging.error(f"Ошибка обновления триггеров {u} в PG: {e}")
+    else:
+        try:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("UPDATE target_profiles SET triggers = ? WHERE username = ?;", (trg_json, u))
+                conn.commit()
+        except Exception:
+            pass
+
+    _PROFILES_CACHE[u] = prof
+
+
+# --- Общие настройки (settings) ---
 
 def get_setting(key: str, default: str = "") -> str:
     if key in _SETTINGS_CACHE:
@@ -128,31 +462,6 @@ def set_setting(key: str, value: str):
                 conn.commit()
         except Exception as e:
             logging.error(f"Ошибка сохранения settings в SQLite: {e}")
-
-
-# --- Персональные стикеры для пользователей ---
-
-def get_user_stickers(persona_or_username: str) -> list[str]:
-    clean = persona_or_username.strip().lstrip("@").lower()
-    raw = get_setting(f"stickers:{clean}", "[]")
-    try:
-        data = json.loads(raw)
-        return data if isinstance(data, list) else []
-    except Exception:
-        return []
-
-
-def add_user_sticker(persona_or_username: str, file_id: str):
-    clean = persona_or_username.strip().lstrip("@").lower()
-    stickers = get_user_stickers(clean)
-    if file_id not in stickers:
-        stickers.append(file_id)
-        set_setting(f"stickers:{clean}", json.dumps(stickers))
-
-
-def clear_user_stickers(persona_or_username: str):
-    clean = persona_or_username.strip().lstrip("@").lower()
-    set_setting(f"stickers:{clean}", "[]")
 
 
 # --- Сообщения и история ---

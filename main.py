@@ -30,17 +30,21 @@ from database import (
     get_user_messages,
     get_last_chat_for_user,
     get_recent_chat_users,
-    get_setting,
-    set_setting,
-    get_user_stickers,
-    add_user_sticker,
-    clear_user_stickers
+    get_all_target_profiles,
+    get_target_profile,
+    create_target_profile,
+    delete_target_profile,
+    toggle_profile_auto_poop,
+    add_profile_sticker,
+    clear_profile_stickers,
+    set_profile_triggers,
+    PRESET_LIZA,
+    PRESET_TANYA
 )
 
 load_dotenv()
 
 TOKEN = os.getenv("BOT_TOKEN")
-TARGETS_FILE = Path(__file__).parent / "targets.json"
 ADMIN_FILE = Path(__file__).parent / "admin.json"
 
 if not TOKEN:
@@ -57,114 +61,48 @@ dp = Dispatcher()
 
 # --- FSM Состояния ---
 
-class PoopFlow(StatesGroup):
-    waiting_for_user = State()
+class UserFlow(StatesGroup):
+    waiting_for_new_target = State()
     waiting_for_custom_count = State()
-    waiting_for_tanya_username = State()
-    waiting_for_liza_username = State()
+    waiting_for_trigger_phrase = State()
 
 
-# --- Триггерные фразы Лизы («Лиза Красный 45») ---
+# --- Универсальная проверка триггеров пользователя ---
 
-LIZA_KEY_PHRASES = [
-    "я бессердечная черствая тварь",
-    "бессердечная черствая тварь",
-    "черствая тварь",
-    "добро пожаловать в нашу фэмили",
-    "в нашу фэмили",
-    "в фэмили",
-    "а минусы будут",
-    "хорошо начальник",
-    "любимый начальник",
-    "на красном",
-    "на работе",
-    "не хочу",
-    "слава богу",
-]
-
-LIZA_WORDS = {
-    "начальник", "вообще", "пасиба", "сиб", "нада", "окак", "пиздец", "заебись"
-}
-
-LIZA_EMOJIS = ["😹", "🥲", "🥺", "🥹", "🙏", "😐"]
-
-
-def matches_liza_triggers(text: str) -> bool:
-    if not text:
+def matches_profile_triggers(text: str, triggers: list[str]) -> bool:
+    if not text or not triggers:
         return False
-    t = text.lower().strip()
+    lower_text = text.lower().strip()
 
-    # 1. Коронные фразы
-    for p in LIZA_KEY_PHRASES:
-        if p in t:
+    for trig in triggers:
+        t = trig.strip()
+        if not t:
+            continue
+
+        # 1. Если триггер капсом (например, "ХАХА") — проверяем с учётом регистра
+        if t.isupper() and len(t) > 1:
+            if t in text:
+                return True
+            continue
+
+        t_lower = t.lower()
+
+        # 2. Одиночное цыканье: "ц"
+        if t_lower == "ц" and re.fullmatch(r"[цЦ]+[!\.\?]*", text.strip()):
             return True
 
-    # 2. Одиночное цыканье: "ц", "цц", "ццц"
-    if re.fullmatch(r"[цЦ]+[!\.\?]*", text.strip()):
-        return True
-
-    # 3. Строчный смех Лизы: хаха / ахах
-    if re.search(r"\b(ха|ах){2,}\b", t):
-        return True
-
-    # 4. Отдельные слова-паразиты и сокращения
-    words = set(re.findall(r"\b[а-яёa-z]+\b", t))
-    if words & LIZA_WORDS:
-        return True
-
-    # 5. Эмодзи Лизы
-    for e in LIZA_EMOJIS:
-        if e in text:
+        # 3. Смех: "хаха"
+        if t_lower in ["хаха", "ахах"] and re.search(r"\b(ха|ах){2,}\b", lower_text):
             return True
 
-    return False
-
-
-# --- Триггерные фразы Тани («Татьяна Немирович 147») ---
-
-TANYA_KEY_PHRASES = [
-    "иди в пень",
-    "идите в пень",
-    "да знаю я",
-    "в бийске",
-    "в бийск",
-    "в нск",
-    "на точке",
-    "колбы",
-    "не хочу",
-    "слава богу",
-]
-
-TANYA_WORDS = {
-    "факт", "ваще", "ток", "кст", "кнш", "збс", "хз", "руся", "илья", "ребят", "окак", "пиздец", "заебись"
-}
-
-TANYA_EMOJIS = ["😭"]
-
-
-def matches_tanya_triggers(text: str) -> bool:
-    if not text:
-        return False
-    t = text.lower().strip()
-
-    # 1. Коронные фразы
-    for p in TANYA_KEY_PHRASES:
-        if p in t:
-            return True
-
-    # 2. Громкий смех капсом: ХАХА / АХАХ / ХАХАХА
-    if re.search(r"\b(ХА|АХ){2,}\b", text):
-        return True
-
-    # 3. Слова и сокращения Тани
-    words = set(re.findall(r"\b[а-яёa-z]+\b", t))
-    if words & TANYA_WORDS:
-        return True
-
-    # 4. Эмодзи
-    for e in TANYA_EMOJIS:
-        if e in text:
-            return True
+        # 4. Проверка фразы или слова
+        if " " in t_lower:
+            if t_lower in lower_text:
+                return True
+        else:
+            # Одиночное слово / эмодзи
+            if t_lower in lower_text:
+                return True
 
     return False
 
@@ -190,42 +128,6 @@ async def reply_with_autodelete(message: types.Message, text: str, reply_markup=
     sent = await message.reply(text, reply_markup=reply_markup)
     schedule_delete(sent, delay=delay)
     return sent
-
-
-# --- Управление списком сохранённых целей ---
-
-def load_targets() -> set[str]:
-    targets = set()
-    env_target = os.getenv("TARGET_USERNAME", "").strip()
-    if env_target:
-        for t in env_target.split(","):
-            cleaned = t.strip().lstrip("@").lower()
-            if cleaned:
-                targets.add(cleaned)
-
-    if TARGETS_FILE.exists():
-        try:
-            with open(TARGETS_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                if isinstance(data, list):
-                    for item in data:
-                        cleaned = str(item).strip().lstrip("@").lower()
-                        if cleaned:
-                            targets.add(cleaned)
-        except Exception as e:
-            logging.error(f"Ошибка чтения targets.json: {e}")
-    return targets
-
-
-def save_targets(targets: set[str]):
-    try:
-        with open(TARGETS_FILE, "w", encoding="utf-8") as f:
-            json.dump(sorted(list(targets)), f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        logging.error(f"Ошибка сохранения targets.json: {e}")
-
-
-TARGETS = load_targets()
 
 
 # --- Проверка прав владельца ---
@@ -283,70 +185,64 @@ def is_admin(user: types.User | None) -> bool:
     return False
 
 
-def is_auto_poop_on() -> bool:
-    return get_setting("auto_poop", "false").lower() == "true"
-
-
-def get_liza_username() -> str:
-    return get_setting("liza_username", "gromovae1v").strip().lstrip("@").lower()
-
-
-def get_tanya_username() -> str:
-    return get_setting("tanya_username", "").strip().lstrip("@").lower()
-
-
-def is_liza(user: types.User | None) -> bool:
-    if not user:
-        return False
-    u = (user.username or "").lower()
-    return u == get_liza_username()
-
-
-def is_tanya(user: types.User | None) -> bool:
-    if not user:
-        return False
-    u = (user.username or "").lower()
-    tanya_u = get_tanya_username()
-    return bool(tanya_u and u == tanya_u)
-
-
 # --- Клавиатуры ---
 
 def get_main_reply_keyboard() -> ReplyKeyboardMarkup:
     builder = ReplyKeyboardBuilder()
-    auto_btn_text = "🟢 Авто-💩: ВКЛ" if is_auto_poop_on() else "🔴 Авто-💩: ВЫКЛ"
-
-    builder.button(text="💩 Поставить говно")
-    builder.button(text="🧹 Снять говно")
-    builder.button(text=auto_btn_text)
-    builder.button(text="🖼 Стикеры")
-    builder.button(text="👥 Сохранённые цели")
+    builder.button(text="🎯 Мои цели")
+    builder.button(text="➕ Добавить цель")
+    builder.button(text="💩 Забомбить N")
+    builder.button(text="🧹 Снять реакции")
     builder.button(text="ℹ️ Помощь")
-    builder.adjust(2, 2, 2)
+    builder.adjust(2, 2, 1)
     return builder.as_markup(resize_keyboard=True)
 
 
-def get_user_select_keyboard(chat_id: int, action: str = "poop") -> InlineKeyboardMarkup:
+def get_all_profiles_inline_keyboard() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
+    profiles = get_all_target_profiles()
 
-    all_users = set(TARGETS)
-    recent = get_recent_chat_users(chat_id, limit=6)
-    for r in recent:
-        all_users.add(r)
-
-    if all_users:
-        for u in sorted(list(all_users)):
+    if profiles:
+        for u, prof in sorted(profiles.items()):
+            auto_icon = "🟢" if prof.get("auto_poop") else "🔴"
+            stk_count = len(prof.get("stickers", []))
             builder.button(
-                text=f"👤 @{u}",
-                callback_data=f"sel_user:{action}:{u}"
+                text=f"{auto_icon} @{u} (🖼 {stk_count})",
+                callback_data=f"prof_view:{u}"
             )
         builder.adjust(2)
 
     builder.row(
-        InlineKeyboardButton(text="✍️ Ввести юзернейм вручную", callback_data=f"manual_user:{action}")
+        InlineKeyboardButton(text="➕ Добавить новую цель", callback_data="btn_add_target")
     )
+    return builder.as_markup()
+
+
+def get_profile_card_keyboard(username: str) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    prof = get_target_profile(username)
+    is_auto = prof.get("auto_poop", False) if prof else False
+
+    auto_text = "⚡ Авто-говно: 🟢 ВКЛ" if is_auto else "⚡ Авто-говно: 🔴 ВЫКЛ"
+
+    # Кнопка переключения авто-режима для этого человека
     builder.row(
-        InlineKeyboardButton(text="❌ Отмена", callback_data="btn_cancel")
+        InlineKeyboardButton(text=auto_text, callback_data=f"prof_toggle_auto:{username}")
+    )
+    # Кнопки бомбардировки N сообщениями
+    builder.row(
+        InlineKeyboardButton(text="💩 Забомбить N", callback_data=f"prof_poop_n:{username}"),
+        InlineKeyboardButton(text="🧹 Снять реакции", callback_data=f"prof_unpoop_n:{username}")
+    )
+    # Кнопки стикеров и триггеров
+    builder.row(
+        InlineKeyboardButton(text="🖼 Стикеры", callback_data=f"prof_stickers:{username}"),
+        InlineKeyboardButton(text="📝 Фразы-триггеры", callback_data=f"prof_triggers:{username}")
+    )
+    # Удаление и возврат
+    builder.row(
+        InlineKeyboardButton(text="❌ Удалить цель", callback_data=f"prof_delete:{username}"),
+        InlineKeyboardButton(text="⬅️ Все цели", callback_data="btn_show_all_profiles")
     )
     return builder.as_markup()
 
@@ -367,21 +263,24 @@ def get_count_select_keyboard(action: str, target: str) -> InlineKeyboardMarkup:
         InlineKeyboardButton(text="✍️ Ввести своё число (до 100)", callback_data=f"custom_count:{action}:{target}")
     )
     builder.row(
-        InlineKeyboardButton(text="⬅️ Назад", callback_data=f"back_to_users:{action}"),
-        InlineKeyboardButton(text="❌ Отмена", callback_data="btn_cancel")
+        InlineKeyboardButton(text="⬅️ Назад в профиль", callback_data=f"prof_view:{target}")
     )
     return builder.as_markup()
 
 
-def get_sticker_assignment_keyboard(file_id: str) -> InlineKeyboardMarkup:
+def get_triggers_menu_keyboard(username: str) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    liza_name = f"Лиза (@{get_liza_username()})"
-    tanya_u = get_tanya_username()
-    tanya_name = f"Таня (@{tanya_u})" if tanya_u else "Таня (юзернейм не задан)"
-
-    builder.row(InlineKeyboardButton(text=f"👱‍♀️ {liza_name}", callback_data=f"assign_stk:liza:{file_id}"))
-    builder.row(InlineKeyboardButton(text=f"👩 {tanya_name}", callback_data=f"assign_stk:tanya:{file_id}"))
-    builder.row(InlineKeyboardButton(text="❌ Отмена", callback_data="btn_cancel"))
+    builder.row(
+        InlineKeyboardButton(text="➕ Добавить фразу", callback_data=f"trg_add:{username}"),
+        InlineKeyboardButton(text="🗑 Очистить фразы", callback_data=f"trg_clear:{username}")
+    )
+    builder.row(
+        InlineKeyboardButton(text="👱‍♀️ Пресет Лизы", callback_data=f"trg_preset_liza:{username}"),
+        InlineKeyboardButton(text="👩 Пресет Тани", callback_data=f"trg_preset_tanya:{username}")
+    )
+    builder.row(
+        InlineKeyboardButton(text="⬅️ Назад в профиль", callback_data=f"prof_view:{username}")
+    )
     return builder.as_markup()
 
 
@@ -415,7 +314,7 @@ async def apply_reactions(chat_id: int, message_ids: list[int], add_poop: bool) 
     return success_count
 
 
-# --- Обработчики команд и текстовых кнопок ---
+# --- Главные команды ---
 
 @dp.message(CommandStart())
 async def cmd_start(message: types.Message):
@@ -430,22 +329,21 @@ async def cmd_start(message: types.Message):
         await message.reply(
             f"👑 <b>Поздравляю, {user.first_name}!</b>\n\n"
             f"Вы зарегистрированы как <b>владелец бота</b>.\n\n"
-            "Раздельные стикеры для Лизы и Тани активны! Чтобы загрузить стикер — просто отправьте его боту в личку.",
+            "Теперь вы можете добавлять <b>абсолютно любого пользователя</b> и настраивать для него:\n"
+            "• Индивидуальное авто-говно (вкл/выкл на каждое сообщение)\n"
+            "• Разовую бомбардировку N сообщениями\n"
+            "• Персональные стикеры на его коронные фразы!",
             reply_markup=get_main_reply_keyboard()
         )
         return
 
     if is_admin(user):
-        auto_status = "🟢 ВКЛЮЧЕНЫ" if is_auto_poop_on() else "🔴 ВЫКЛЮЧЕНЫ"
-        liza_count = len(get_user_stickers("liza"))
-        tanya_count = len(get_user_stickers("tanya"))
+        profiles = get_all_target_profiles()
         sent = await message.reply(
-            f"👑 <b>Панель управления реактором 💩</b>\n\n"
-            f"⚡ Постоянные авто-реакции: <b>{auto_status}</b>\n"
-            f"👱‍♀️ Стикеры Лизы: <b>{liza_count}</b> шт.\n"
-            f"👩 Стикеры Тани: <b>{tanya_count}</b> шт.\n\n"
-            "Выберите действие с помощью кнопок:",
-            reply_markup=get_main_reply_keyboard() if message.chat.type == "private" else None
+            f"👑 <b>Центр управления реактором 💩</b>\n\n"
+            f"Всего активных целей: <b>{len(profiles)}</b>\n\n"
+            "Выберите человека из списка ниже для детальной настройки:",
+            reply_markup=get_all_profiles_inline_keyboard()
         )
         schedule_delete(sent, delay=5)
     else:
@@ -453,114 +351,59 @@ async def cmd_start(message: types.Message):
         schedule_delete(sent, delay=5)
 
 
-# --- Загрузка и привязка стикеров (Кому: Лизе или Тане) ---
-
-@dp.message(F.sticker)
-async def handle_incoming_sticker(message: types.Message):
-    user = message.from_user
-    if not is_admin(user) or message.chat.type != "private":
-        return
-
-    file_id = message.sticker.file_id
-    await message.reply(
-        "🎯 <b>Для кого этот стикер?</b>\n"
-        "Выберите, на чьи коронные фразы бот должен его отправлять:",
-        reply_markup=get_sticker_assignment_keyboard(file_id)
-    )
-
-
-@dp.callback_query(F.data.startswith("assign_stk:"))
-async def cb_assign_sticker(callback: CallbackQuery):
-    if not is_admin(callback.from_user):
-        await callback.answer("⛔ Доступ запрещён", show_alert=True)
-        return
-
-    parts = callback.data.split(":")
-    persona = parts[1]  # "liza" или "tanya"
-    file_id = ":".join(parts[2:])
-
-    add_user_sticker(persona, file_id)
-    total = len(get_user_stickers(persona))
-    name = "Лизе 👱‍♀️" if persona == "liza" else "Тане 👩"
-
-    await callback.message.edit_text(
-        f"✅ <b>Стикер успешно сохранён для {name}!</b>\n\n"
-        f"📊 Всего стикеров у {name}: <b>{total} шт.</b>\n"
-        "Бот будет отправлять их на её фирменные фразы и слова.",
-        reply_markup=None
-    )
-    await callback.answer("Сохранено!")
-
-
-@dp.message(F.text == "🖼 Стикеры")
-@dp.message(Command(commands=["stickers"]))
-async def cmd_stickers(message: types.Message):
+# Список всех целей
+@dp.message(F.text == "🎯 Мои цели")
+@dp.message(Command(commands=["targets", "list"]))
+async def cmd_show_all_targets(message: types.Message):
     if not is_admin(message.from_user):
         await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
         return
 
-    liza_u = get_liza_username()
-    tanya_u = get_tanya_username() or "не задан"
-
-    liza_stickers = get_user_stickers("liza")
-    tanya_stickers = get_user_stickers("tanya")
-
-    builder = InlineKeyboardBuilder()
-    builder.row(
-        InlineKeyboardButton(text="🗑 Очистить стикеры Лизы", callback_data="clear_stk:liza"),
-        InlineKeyboardButton(text="🗑 Очистить стикеры Тани", callback_data="clear_stk:tanya")
-    )
-    builder.row(
-        InlineKeyboardButton(text="⚙️ Задать @username Тани", callback_data="btn_set_tanya")
-    )
-
+    profiles = get_all_target_profiles()
     text = (
-        "🖼 <b>Управление персональными стикерами:</b>\n\n"
-        f"👱‍♀️ <b>Лиза</b> (@{liza_u}): <b>{len(liza_stickers)}</b> стикеров\n"
-        f"👩 <b>Таня</b> (@{tanya_u}): <b>{len(tanya_stickers)}</b> стикеров\n\n"
-        "👉 Чтобы добавить новый стикер — <b>просто отправьте его боту в этот чат</b>, и он спросит, для кого этот стикер.\n\n"
-        "• <code>/set_tanya @username</code> — привязать юзернейм Тани\n"
-        "• <code>/set_liza @username</code> — привязать юзернейм Лизы"
+        "🎯 <b>Список ваших целей:</b>\n\n"
+        "🟢 — авто-говно включено на каждое сообщение\n"
+        "🔴 — авто-говно выключено (только по команде)\n\n"
+        "Нажмите на любого человека, чтобы настроить его параметры:"
     )
 
     if message.chat.type == "private":
-        await message.reply(text, reply_markup=builder.as_markup())
+        await message.reply(text, reply_markup=get_all_profiles_inline_keyboard())
     else:
-        sent = await message.reply(text, reply_markup=builder.as_markup())
+        sent = await message.reply(text, reply_markup=get_all_profiles_inline_keyboard())
         schedule_delete(sent, delay=15)
 
 
-@dp.callback_query(F.data.startswith("clear_stk:"))
-async def cb_clear_stickers(callback: CallbackQuery):
-    if not is_admin(callback.from_user):
-        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+# Добавление новой цели
+@dp.message(F.text == "➕ Добавить цель")
+@dp.message(Command(commands=["add", "target"]))
+async def cmd_add_target_prompt(message: types.Message, state: FSMContext):
+    if not is_admin(message.from_user):
         return
 
-    persona = callback.data.split(":")[1]
-    clear_user_stickers(persona)
-    name = "Лизы" if persona == "liza" else "Тани"
-    await callback.answer(f"Стикеры {name} очищены!")
-    await callback.message.edit_text(f"🗑 Стикеры {name} полностью удалены. Отправьте новые в личку боту.")
+    # Если передан аргумент: /add @username
+    parts = (message.text or "").split()[1:]
+    if parts:
+        clean = parts[0].strip().lstrip("@").lower()
+        if clean:
+            create_target_profile(clean)
+            await message.reply(
+                f"✅ Цель <b>@{clean}</b> успешно добавлена!\nОткрываю её карточку управления:",
+                reply_markup=get_profile_card_keyboard(clean)
+            )
+            return
 
-
-# --- Настройка юзернеймов Лизы и Тани ---
-
-@dp.callback_query(F.data == "btn_set_tanya")
-async def cb_prompt_set_tanya(callback: CallbackQuery, state: FSMContext):
-    if not is_admin(callback.from_user):
-        return
-    await state.set_state(PoopFlow.waiting_for_tanya_username)
+    await state.set_state(UserFlow.waiting_for_new_target)
     builder = InlineKeyboardBuilder()
     builder.button(text="❌ Отмена", callback_data="btn_cancel")
-    await callback.message.answer(
-        "✍️ <b>Отправьте юзернейм Тани</b> (например: <code>@tanya_username</code>):",
+    await message.reply(
+        "✍️ <b>Отправьте юзернейм нового человека</b> (например: <code>@username</code>):",
         reply_markup=builder.as_markup()
     )
-    await callback.answer()
 
 
-@dp.message(PoopFlow.waiting_for_tanya_username)
-async def process_tanya_username_input(message: types.Message, state: FSMContext):
+@dp.message(UserFlow.waiting_for_new_target)
+async def process_new_target_username(message: types.Message, state: FSMContext):
     if not is_admin(message.from_user):
         await state.clear()
         return
@@ -573,401 +416,401 @@ async def process_tanya_username_input(message: types.Message, state: FSMContext
 
     clean = raw.lstrip("@").lower()
     if clean:
-        set_setting("tanya_username", clean)
-        TARGETS.add(clean)
-        save_targets(TARGETS)
+        create_target_profile(clean)
         await state.clear()
-        await message.reply(f"✅ Юзернейм Тани успешно установлен: <b>@{clean}</b>!\nТеперь бот будет распознавать её сообщения.")
+        await message.reply(
+            f"✅ Цель <b>@{clean}</b> успешно создана!\nВот её карточка управления:",
+            reply_markup=get_profile_card_keyboard(clean)
+        )
     else:
         await message.reply("Некорректный юзернейм. Попробуйте еще раз.")
 
 
-@dp.message(Command(commands=["set_tanya"]))
-async def cmd_set_tanya(message: types.Message):
-    if not is_admin(message.from_user):
+# --- Управление карточкой профиля через Callback ---
+
+@dp.callback_query(F.data.startswith("prof_view:"))
+async def cb_view_profile(callback: CallbackQuery):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
         return
 
-    parts = (message.text or "").split()[1:]
-    if not parts:
-        await message.reply("Использование: <code>/set_tanya @username</code>")
-        return
+    username = callback.data.split(":")[1]
+    prof = get_target_profile(username)
+    if not prof:
+        prof = create_target_profile(username)
 
-    clean = parts[0].strip().lstrip("@").lower()
-    set_setting("tanya_username", clean)
-    TARGETS.add(clean)
-    save_targets(TARGETS)
-    await message.reply(f"✅ Юзернейм Тани установлен: <b>@{clean}</b>!")
+    is_auto = prof.get("auto_poop", False)
+    auto_status = "🟢 <b>ВКЛЮЧЕНО</b> (ставит 💩 на каждое новое сообщение)" if is_auto else "🔴 <b>ВЫКЛЮЧЕНО</b> (только разово)"
+    stk_count = len(prof.get("stickers", []))
+    trg_count = len(prof.get("triggers", []))
 
-
-@dp.message(Command(commands=["set_liza"]))
-async def cmd_set_liza(message: types.Message):
-    if not is_admin(message.from_user):
-        return
-
-    parts = (message.text or "").split()[1:]
-    if not parts:
-        await message.reply("Использование: <code>/set_liza @username</code>")
-        return
-
-    clean = parts[0].strip().lstrip("@").lower()
-    set_setting("liza_username", clean)
-    TARGETS.add(clean)
-    save_targets(TARGETS)
-    await message.reply(f"✅ Юзернейм Лизы установлен: <b>@{clean}</b>!")
-
-
-# --- Переключатель постоянных какашек ---
-
-@dp.message(F.text.contains("Авто-💩"))
-@dp.message(Command(commands=["autopoop"]))
-async def toggle_auto_poop_cmd(message: types.Message):
-    if not is_admin(message.from_user):
-        await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
-        return
-
-    parts = (message.text or "").split()
-    if len(parts) > 1:
-        arg = parts[1].lower()
-        if arg in ["on", "1", "вкл", "true"]:
-            set_setting("auto_poop", "true")
-        elif arg in ["off", "0", "выкл", "false"]:
-            set_setting("auto_poop", "false")
-    else:
-        current = is_auto_poop_on()
-        new_val = "false" if current else "true"
-        set_setting("auto_poop", new_val)
-
-    is_on = is_auto_poop_on()
-    status_text = "🟢 <b>ВКЛЮЧЕНЫ!</b> Теперь бот будет автоматически ставить 💩 на каждое новое сообщение цели." if is_on else "🔴 <b>ВЫКЛЮЧЕНЫ.</b> Бот ставит реакции только по вашей команде."
-
-    if message.chat.type == "private":
-        await message.reply(
-            f"⚡ Постоянные авто-реакции: {status_text}",
-            reply_markup=get_main_reply_keyboard()
-        )
-    else:
-        sent = await message.reply(f"⚡ Постоянные авто-реакции: {status_text}")
-        schedule_delete(sent, delay=5)
-
-
-@dp.message(F.text == "💩 Поставить говно")
-@dp.message(Command(commands=["poop", "menu"]))
-async def cmd_poop_start(message: types.Message):
-    if not is_admin(message.from_user):
-        await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
-        return
-
-    if message.reply_to_message and message.reply_to_message.from_user:
-        target_user = message.reply_to_message.from_user
-        username = target_user.username.lower() if target_user.username else str(target_user.id)
-        TARGETS.add(username)
-        save_targets(TARGETS)
-
-        parts = (message.text or "").split()
-        if len(parts) > 1 and parts[1].isdigit():
-            count = max(1, min(int(parts[1]), 100))
-            await execute_reaction_action(
-                message=message,
-                chat_id=message.chat.id,
-                target=username,
-                count=count,
-                is_poop=True
-            )
-            return
-
-        sent = await message.reply(
-            f"🎯 Выбран пользователь: <b>@{username}</b>\n"
-            "На скольких последних сообщениях поставить 💩?",
-            reply_markup=get_count_select_keyboard("poop", username)
-        )
-        schedule_delete(sent, delay=15)
-        return
-
-    parts = (message.text or "").split()[1:]
-    if parts:
-        target = None
-        count = 100
-        for p in parts:
-            if p.isdigit():
-                count = max(1, min(int(p), 100))
-            elif p.startswith("@") or p.isalnum() or "_" in p:
-                target = p.lstrip("@").lower()
-
-        if target:
-            TARGETS.add(target)
-            save_targets(TARGETS)
-            await execute_reaction_action(
-                message=message,
-                chat_id=message.chat.id,
-                target=target,
-                count=count,
-                is_poop=True
-            )
-            return
-
-    sent = await message.reply(
-        "💩 <b>Кому поставить реакцию 💩?</b>\n"
-        "Выберите из списка или введите юзернейм:",
-        reply_markup=get_user_select_keyboard(message.chat.id, action="poop")
+    text = (
+        f"👤 <b>Карточка цели: @{username}</b>\n\n"
+        f"⚡ <b>Авто-говно:</b> {auto_status}\n"
+        f"🖼 <b>Персональных стикеров:</b> {stk_count} шт.\n"
+        f"📝 <b>Фраз-триггеров:</b> {trg_count} шт.\n\n"
+        "Используйте кнопки ниже для управления этой целью:"
     )
-    schedule_delete(sent, delay=15)
 
-
-@dp.message(F.text == "🧹 Снять говно")
-@dp.message(Command(commands=["unpoop"]))
-async def cmd_unpoop_start(message: types.Message):
-    if not is_admin(message.from_user):
-        await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
-        return
-
-    if message.reply_to_message and message.reply_to_message.from_user:
-        target_user = message.reply_to_message.from_user
-        username = target_user.username.lower() if target_user.username else str(target_user.id)
-
-        parts = (message.text or "").split()
-        if len(parts) > 1 and parts[1].isdigit():
-            count = max(1, min(int(parts[1]), 100))
-            await execute_reaction_action(
-                message=message,
-                chat_id=message.chat.id,
-                target=username,
-                count=count,
-                is_poop=False
-            )
-            return
-
-        sent = await message.reply(
-            f"🧹 Выбран пользователь: <b>@{username}</b>\n"
-            "С какого количества сообщений снять реакции?",
-            reply_markup=get_count_select_keyboard("unpoop", username)
-        )
-        schedule_delete(sent, delay=15)
-        return
-
-    parts = (message.text or "").split()[1:]
-    if parts:
-        target = None
-        count = 100
-        for p in parts:
-            if p.isdigit():
-                count = max(1, min(int(p), 100))
-            elif p.startswith("@") or p.isalnum() or "_" in p:
-                target = p.lstrip("@").lower()
-
-        if target:
-            await execute_reaction_action(
-                message=message,
-                chat_id=message.chat.id,
-                target=target,
-                count=count,
-                is_poop=False
-            )
-            return
-
-    sent = await message.reply(
-        "🧹 <b>У кого снять реакции 💩?</b>\n"
-        "Выберите пользователя:",
-        reply_markup=get_user_select_keyboard(message.chat.id, action="unpoop")
-    )
-    schedule_delete(sent, delay=15)
-
-
-@dp.message(F.text == "👥 Сохранённые цели")
-async def cmd_show_targets(message: types.Message):
-    if not is_admin(message.from_user):
-        return
-
-    if not TARGETS:
-        await reply_with_autodelete(message, "Список сохранённых целей пока пуст.", delay=5)
-        return
-
-    builder = InlineKeyboardBuilder()
-    for t in sorted(TARGETS):
-        builder.button(text=f"💩 @{t}", callback_data=f"sel_user:poop:{t}")
-        builder.button(text=f"❌ Удалить", callback_data=f"del_target:{t}")
-    builder.adjust(2)
-
-    sent = await message.reply(
-        "👥 <b>Сохранённые пользователи:</b>\n"
-        "Нажмите на имя, чтобы выбрать количество сообщений для реакции:",
-        reply_markup=builder.as_markup()
-    )
-    schedule_delete(sent, delay=15)
-
-
-@dp.message(F.text == "ℹ️ Помощь")
-async def cmd_help(message: types.Message):
-    auto_status = "🟢 ВКЛ" if is_auto_poop_on() else "🔴 ВЫКЛ"
-    liza_u = get_liza_username()
-    tanya_u = get_tanya_username() or "не задан"
-    liza_c = len(get_user_stickers("liza"))
-    tanya_c = len(get_user_stickers("tanya"))
-
-    sent = await message.reply(
-        "📖 <b>Инструкция по управлению ботом:</b>\n\n"
-        f"⚡ <b>Авто-режим 💩:</b> {auto_status}\n\n"
-        "🎭 <b>Персональные стикеры:</b>\n"
-        f"• 👱‍♀️ Лиза (@{liza_u}): {liza_c} стикеров\n"
-        f"• 👩 Таня (@{tanya_u}): {tanya_c} стикеров\n"
-        "👉 Отправьте любой стикер боту в личку, и он предложит привязать его к Лизе или Тане!\n\n"
-        "🎯 <b>Разовая бомбардировка 💩:</b>\n"
-        "• Кнопка «💩 Поставить говно» или ответ <code>/poop 20</code>\n\n"
-        "• <code>/set_tanya @username</code> — задать юзернейм Тани\n"
-        "• <code>/set_liza @username</code> — задать юзернейм Лизы"
-    )
-    schedule_delete(sent, delay=10)
-
-
-# --- Callback Query Обработчики кнопок ---
-
-@dp.callback_query(F.data == "btn_cancel")
-async def cb_cancel(callback: CallbackQuery, state: FSMContext):
-    await state.clear()
-    await callback.answer("Отменено")
     try:
-        await callback.message.delete()
+        await callback.message.edit_text(text, reply_markup=get_profile_card_keyboard(username))
     except Exception:
-        pass
-
-
-@dp.callback_query(F.data.startswith("back_to_users:"))
-async def cb_back_to_users(callback: CallbackQuery):
-    action = callback.data.split(":")[1]
-    await callback.message.edit_text(
-        "Выберите пользователя из списка:",
-        reply_markup=get_user_select_keyboard(callback.message.chat.id, action=action)
-    )
-    schedule_delete(callback.message, delay=15)
+        await callback.message.answer(text, reply_markup=get_profile_card_keyboard(username))
     await callback.answer()
 
 
-@dp.callback_query(F.data.startswith("sel_user:"))
-async def cb_select_user(callback: CallbackQuery):
+@dp.callback_query(F.data == "btn_show_all_profiles")
+async def cb_show_all(callback: CallbackQuery):
     if not is_admin(callback.from_user):
         await callback.answer("⛔ Доступ запрещён", show_alert=True)
         return
 
-    parts = callback.data.split(":")
-    action = parts[1]
-    target = parts[2]
-
-    action_name = "поставить 💩" if action == "poop" else "снять реакции"
-    await callback.message.edit_text(
-        f"🎯 Выбран пользователь: <b>@{target}</b>\n\n"
-        f"На скольких последних сообщениях {action_name}?",
-        reply_markup=get_count_select_keyboard(action, target)
+    text = (
+        "🎯 <b>Список ваших целей:</b>\n\n"
+        "🟢 — авто-говно включено\n"
+        "🔴 — авто-говно выключено\n\n"
+        "Выберите человека:"
     )
-    schedule_delete(callback.message, delay=15)
+    await callback.message.edit_text(text, reply_markup=get_all_profiles_inline_keyboard())
     await callback.answer()
 
 
-@dp.callback_query(F.data.startswith("manual_user:"))
-async def cb_manual_user(callback: CallbackQuery, state: FSMContext):
+@dp.callback_query(F.data == "btn_add_target")
+async def cb_add_target_btn(callback: CallbackQuery, state: FSMContext):
     if not is_admin(callback.from_user):
-        await callback.answer("⛔ Доступ запрещён", show_alert=True)
         return
-
-    action = callback.data.split(":")[1]
-    await state.set_state(PoopFlow.waiting_for_user)
-    await state.update_data(action=action)
-
+    await state.set_state(UserFlow.waiting_for_new_target)
     builder = InlineKeyboardBuilder()
     builder.button(text="❌ Отмена", callback_data="btn_cancel")
-    sent = await callback.message.answer(
-        "✍️ <b>Отправьте юзернейм пользователя</b> (например: <code>@username</code>):",
+    await callback.message.answer(
+        "✍️ <b>Отправьте юзернейм нового человека</b> (например: <code>@username</code>):",
         reply_markup=builder.as_markup()
     )
-    schedule_delete(sent, delay=15)
     await callback.answer()
 
 
-@dp.message(PoopFlow.waiting_for_user)
-async def process_manual_user(message: types.Message, state: FSMContext):
-    if not is_admin(message.from_user):
-        await state.clear()
+# Переключение авто-говна конкретному пользователю
+@dp.callback_query(F.data.startswith("prof_toggle_auto:"))
+async def cb_toggle_profile_auto(callback: CallbackQuery):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
         return
+
+    username = callback.data.split(":")[1]
+    new_state = toggle_profile_auto_poop(username)
+    verb = "ВКЛЮЧЕНО 🟢" if new_state else "ВЫКЛЮЧЕНО 🔴"
+
+    await callback.answer(f"Авто-говно для @{username}: {verb}")
+    # Обновляем карточку
+    await cb_view_profile(callback)
+
+
+# Удаление профиля
+@dp.callback_query(F.data.startswith("prof_delete:"))
+async def cb_delete_profile(callback: CallbackQuery):
+    if not is_admin(callback.from_user):
+        return
+
+    username = callback.data.split(":")[1]
+    delete_target_profile(username)
+    await callback.answer(f"@{username} удалён из целей!")
+    await cb_show_all(callback)
+
+
+# Меню бомбардировки N сообщениями
+@dp.callback_query(F.data.startswith("prof_poop_n:"))
+async def cb_poop_n_menu(callback: CallbackQuery):
+    username = callback.data.split(":")[1]
+    await callback.message.edit_text(
+        f"💩 На скольких последних сообщениях <b>@{username}</b> поставить 💩?",
+        reply_markup=get_count_select_keyboard("poop", username)
+    )
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("prof_unpoop_n:"))
+async def cb_unpoop_n_menu(callback: CallbackQuery):
+    username = callback.data.split(":")[1]
+    await callback.message.edit_text(
+        f"🧹 С какого количества сообщений <b>@{username}</b> снять реакции?",
+        reply_markup=get_count_select_keyboard("unpoop", username)
+    )
+    await callback.answer()
+
+
+# Просмотр стикеров профиля
+@dp.callback_query(F.data.startswith("prof_stickers:"))
+async def cb_profile_stickers(callback: CallbackQuery):
+    username = callback.data.split(":")[1]
+    prof = get_target_profile(username)
+    stickers = prof.get("stickers", []) if prof else []
+
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(text="🗑 Очистить все стикеры", callback_data=f"clear_stk:{username}")
+    )
+    builder.row(
+        InlineKeyboardButton(text="⬅️ Назад в профиль", callback_data=f"prof_view:{username}")
+    )
+
+    text = (
+        f"🖼 <b>Стикеры для @{username}:</b>\n\n"
+        f"Загружено стикеров: <b>{len(stickers)} шт.</b>\n\n"
+        "👉 <b>Как добавить новый стикер:</b>\n"
+        "Просто отправьте любой стикер боту в личные сообщения, и выберите в меню «Привязать к @" + username + "»!"
+    )
+    await callback.message.edit_text(text, reply_markup=builder.as_markup())
+    if stickers and callback.message.chat.type == "private":
+        await bot.send_sticker(chat_id=callback.message.chat.id, sticker=stickers[0])
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("clear_stk:"))
+async def cb_clear_stickers_action(callback: CallbackQuery):
+    username = callback.data.split(":")[1]
+    clear_profile_stickers(username)
+    await callback.answer(f"Стикеры @{username} очищены!")
+    await cb_profile_stickers(callback)
+
+
+# Просмотр и редактирование фраз-триггеров
+@dp.callback_query(F.data.startswith("prof_triggers:"))
+async def cb_profile_triggers(callback: CallbackQuery):
+    username = callback.data.split(":")[1]
+    prof = get_target_profile(username)
+    triggers = prof.get("triggers", []) if prof else []
+
+    trg_list_text = ", ".join(f"«{t}»" for t in triggers[:15]) if triggers else "пока список пуст"
+    if len(triggers) > 15:
+        trg_list_text += f" ...и ещё {len(triggers)-15} шт."
+
+    text = (
+        f"📝 <b>Фразы-триггеры для @{username}:</b>\n\n"
+        f"Текущие слова/фразы: {trg_list_text}\n\n"
+        "Когда этот человек напишет любое из этих слов, бот скинет его стикер!\n"
+        "Вы можете применить готовый пресет (Лизы или Тани) или добавить свои слова:"
+    )
+    await callback.message.edit_text(text, reply_markup=get_triggers_menu_keyboard(username))
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("trg_preset_liza:"))
+async def cb_set_preset_liza(callback: CallbackQuery):
+    username = callback.data.split(":")[1]
+    set_profile_triggers(username, PRESET_LIZA)
+    await callback.answer("Установлен пресет Лизы!")
+    await cb_profile_triggers(callback)
+
+
+@dp.callback_query(F.data.startswith("trg_preset_tanya:"))
+async def cb_set_preset_tanya(callback: CallbackQuery):
+    username = callback.data.split(":")[1]
+    set_profile_triggers(username, PRESET_TANYA)
+    await callback.answer("Установлен пресет Тани!")
+    await cb_profile_triggers(callback)
+
+
+@dp.callback_query(F.data.startswith("trg_clear:"))
+async def cb_clear_triggers(callback: CallbackQuery):
+    username = callback.data.split(":")[1]
+    set_profile_triggers(username, [])
+    await callback.answer("Фразы очищены!")
+    await cb_profile_triggers(callback)
+
+
+@dp.callback_query(F.data.startswith("trg_add:"))
+async def cb_prompt_add_trigger(callback: CallbackQuery, state: FSMContext):
+    username = callback.data.split(":")[1]
+    await state.set_state(UserFlow.waiting_for_trigger_phrase)
+    await state.update_data(target=username)
+
+    builder = InlineKeyboardBuilder()
+    builder.button(text="❌ Отмена", callback_data=f"prof_triggers:{username}")
+    await callback.message.answer(
+        f"✍️ Напишите фразу или слово для <b>@{username}</b> (можно через запятую несколько):",
+        reply_markup=builder.as_markup()
+    )
+    await callback.answer()
+
+
+@dp.message(UserFlow.waiting_for_trigger_phrase)
+async def process_trigger_input(message: types.Message, state: FSMContext):
+    data = await state.get_data()
+    username = data.get("target")
+    await state.clear()
 
     raw = (message.text or "").strip()
     if raw.startswith("/") or raw == "❌ Отмена":
-        await state.clear()
-        sent = await message.reply("Отменено.")
-        schedule_delete(sent, delay=5)
+        await message.reply("Отменено.")
         return
 
-    clean = raw.lstrip("@").lower()
-    if clean:
-        TARGETS.add(clean)
-        save_targets(TARGETS)
+    new_triggers = [x.strip() for x in raw.split(",") if x.strip()]
+    prof = get_target_profile(username)
+    current = prof.get("triggers", []) if prof else []
+    for nt in new_triggers:
+        if nt not in current:
+            current.append(nt)
 
-        data = await state.get_data()
-        action = data.get("action", "poop")
-        await state.clear()
-
-        action_name = "поставить 💩" if action == "poop" else "снять реакции"
-        sent = await message.reply(
-            f"🎯 Выбран пользователь: <b>@{clean}</b>\n\n"
-            f"На скольких сообщениях {action_name}?",
-            reply_markup=get_count_select_keyboard(action, clean)
-        )
-        schedule_delete(sent, delay=15)
-    else:
-        sent = await message.reply("Некорректный юзернейм. Попробуйте еще раз.")
-        schedule_delete(sent, delay=5)
+    set_profile_triggers(username, current)
+    await message.reply(
+        f"✅ Фразы успешно добавлены для <b>@{username}</b>! (Всего: {len(current)} шт.)",
+        reply_markup=get_profile_card_keyboard(username)
+    )
 
 
-@dp.callback_query(F.data.startswith("custom_count:"))
-async def cb_custom_count(callback: CallbackQuery, state: FSMContext):
-    if not is_admin(callback.from_user):
-        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+# --- Загрузка стикера и привязка к ЛЮБОМУ юзеру ---
+
+@dp.message(F.sticker)
+async def handle_incoming_sticker(message: types.Message):
+    user = message.from_user
+    if not is_admin(user) or message.chat.type != "private":
         return
 
-    parts = callback.data.split(":")
-    action = parts[1]
-    target = parts[2]
-
-    await state.set_state(PoopFlow.waiting_for_custom_count)
-    await state.update_data(action=action, target=target, chat_id=callback.message.chat.id)
+    file_id = message.sticker.file_id
+    profiles = get_all_target_profiles()
 
     builder = InlineKeyboardBuilder()
-    builder.button(text="❌ Отмена", callback_data="btn_cancel")
-    sent = await callback.message.answer(
-        f"✍️ Напишите число сообщений для @{target} (от 1 до 100):",
+    for u in sorted(profiles.keys()):
+        builder.button(text=f"👤 @{u}", callback_data=f"bind_stk:{u}:{file_id}")
+    builder.adjust(2)
+    builder.row(InlineKeyboardButton(text="❌ Отмена", callback_data="btn_cancel"))
+
+    await message.reply(
+        "🎯 <b>Для какого человека этот стикер?</b>\n"
+        "Выберите из списка ваших целей:",
         reply_markup=builder.as_markup()
     )
-    schedule_delete(sent, delay=15)
-    await callback.answer()
 
 
-@dp.message(PoopFlow.waiting_for_custom_count)
-async def process_custom_count(message: types.Message, state: FSMContext):
+@dp.callback_query(F.data.startswith("bind_stk:"))
+async def cb_bind_sticker(callback: CallbackQuery):
+    parts = callback.data.split(":")
+    username = parts[1]
+    file_id = ":".join(parts[2:])
+
+    add_profile_sticker(username, file_id)
+    prof = get_target_profile(username)
+    total = len(prof.get("stickers", [])) if prof else 1
+
+    await callback.message.edit_text(
+        f"✅ <b>Стикер успешно привязан к @{username}!</b>\n\n"
+        f"📊 Всего стикеров у @{username}: <b>{total} шт.</b>\n"
+        "Бот будет отправлять его при срабатывании фраз-триггеров этого человека.",
+        reply_markup=None
+    )
+    await callback.answer("Стикер сохранён!")
+
+
+# --- Быстрые команды разовой бомбардировки ---
+
+@dp.message(F.text == "💩 Забомбить N")
+@dp.message(Command(commands=["poop"]))
+async def cmd_poop_shortcut(message: types.Message):
     if not is_admin(message.from_user):
-        await state.clear()
+        await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
         return
 
-    text = (message.text or "").strip()
-    if not text.isdigit():
-        sent = await message.reply("Пожалуйста, отправьте число (например: 15):")
-        schedule_delete(sent, delay=5)
+    # В ответ на сообщение
+    if message.reply_to_message and message.reply_to_message.from_user:
+        target_user = message.reply_to_message.from_user
+        username = target_user.username.lower() if target_user.username else str(target_user.id)
+        create_target_profile(username)
+
+        parts = (message.text or "").split()
+        count = 100
+        if len(parts) > 1 and parts[1].isdigit():
+            count = max(1, min(int(parts[1]), 100))
+
+        await execute_reaction_action(message, message.chat.id, username, count, is_poop=True)
         return
 
-    count = max(1, min(int(text), 100))
-    data = await state.get_data()
-    action = data.get("action", "poop")
-    target = data.get("target")
-    chat_id = data.get("chat_id", message.chat.id)
-    await state.clear()
+    # Команда вида: /poop @username 20 или /poop 20 @username
+    parts = (message.text or "").split()[1:]
+    if parts:
+        target = None
+        count = 100
+        for p in parts:
+            if p.isdigit():
+                count = max(1, min(int(p), 100))
+            elif p.startswith("@") or p.isalnum() or "_" in p:
+                target = p.lstrip("@").lower()
 
-    await execute_reaction_action(
-        message=message,
-        chat_id=chat_id,
-        target=target,
-        count=count,
-        is_poop=(action == "poop")
+        if target:
+            create_target_profile(target)
+            await execute_reaction_action(message, message.chat.id, target, count, is_poop=True)
+            return
+
+    await message.reply(
+        "💩 <b>Кого забомбить реакцией 💩?</b>\nВыберите человека:",
+        reply_markup=get_all_profiles_inline_keyboard()
     )
 
 
+@dp.message(F.text == "🧹 Снять реакции")
+@dp.message(Command(commands=["unpoop"]))
+async def cmd_unpoop_shortcut(message: types.Message):
+    if not is_admin(message.from_user):
+        await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
+        return
+
+    if message.reply_to_message and message.reply_to_message.from_user:
+        target_user = message.reply_to_message.from_user
+        username = target_user.username.lower() if target_user.username else str(target_user.id)
+
+        parts = (message.text or "").split()
+        count = 100
+        if len(parts) > 1 and parts[1].isdigit():
+            count = max(1, min(int(parts[1]), 100))
+
+        await execute_reaction_action(message, message.chat.id, username, count, is_poop=False)
+        return
+
+    parts = (message.text or "").split()[1:]
+    if parts:
+        target = None
+        count = 100
+        for p in parts:
+            if p.isdigit():
+                count = max(1, min(int(p), 100))
+            elif p.startswith("@") or p.isalnum() or "_" in p:
+                target = p.lstrip("@").lower()
+
+        if target:
+            await execute_reaction_action(message, message.chat.id, target, count, is_poop=False)
+            return
+
+    await message.reply(
+        "🧹 <b>У кого снять реакции?</b>\nВыберите человека:",
+        reply_markup=get_all_profiles_inline_keyboard()
+    )
+
+
+# Быстрая команда авто-говна для юзера: /autopoop @username
+@dp.message(Command(commands=["autopoop"]))
+async def cmd_autopoop_user(message: types.Message):
+    if not is_admin(message.from_user):
+        return
+
+    parts = (message.text or "").split()[1:]
+    target = None
+    if parts:
+        target = parts[0].strip().lstrip("@").lower()
+    elif message.reply_to_message and message.reply_to_message.from_user:
+        target = (message.reply_to_message.from_user.username or "").lower()
+
+    if not target:
+        await message.reply("Использование: <code>/autopoop @username</code> (или ответом на сообщение)")
+        return
+
+    new_val = toggle_profile_auto_poop(target)
+    status_text = "🟢 ВКЛЮЧЕНО (на каждое сообщение)" if new_val else "🔴 ВЫКЛЮЧЕНО"
+    sent = await message.reply(f"⚡ Авто-говно для <b>@{target}</b>: {status_text}")
+    schedule_delete(sent, delay=5)
+
+
+# Исполнение какашек по кнопке
 @dp.callback_query(F.data.startswith("exec:"))
-async def cb_execute(callback: CallbackQuery):
+async def cb_execute_count(callback: CallbackQuery):
     if not is_admin(callback.from_user):
         await callback.answer("⛔ Доступ запрещён", show_alert=True)
         return
@@ -982,7 +825,7 @@ async def cb_execute(callback: CallbackQuery):
     if callback.message.chat.type == "private":
         target_chat_id = get_last_chat_for_user(username=target)
         if not target_chat_id:
-            await callback.answer("В базе пока нет истории сообщений этого пользователя!", show_alert=True)
+            await callback.answer("В базе пока нет сообщений этого человека!", show_alert=True)
             return
         chat_id = target_chat_id
 
@@ -1006,22 +849,45 @@ async def cb_execute(callback: CallbackQuery):
     schedule_delete(callback.message, delay=1)
 
 
-@dp.callback_query(F.data.startswith("del_target:"))
-async def cb_del_saved_target(callback: CallbackQuery):
-    if not is_admin(callback.from_user):
-        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+@dp.callback_query(F.data.startswith("custom_count:"))
+async def cb_custom_count_prompt(callback: CallbackQuery, state: FSMContext):
+    parts = callback.data.split(":")
+    action = parts[1]
+    target = parts[2]
+
+    await state.set_state(UserFlow.waiting_for_custom_count)
+    await state.update_data(action=action, target=target, chat_id=callback.message.chat.id)
+
+    builder = InlineKeyboardBuilder()
+    builder.button(text="❌ Отмена", callback_data=f"prof_view:{target}")
+    sent = await callback.message.answer(
+        f"✍️ Напишите число сообщений для @{target} (от 1 до 100):",
+        reply_markup=builder.as_markup()
+    )
+    schedule_delete(sent, delay=15)
+    await callback.answer()
+
+
+@dp.message(UserFlow.waiting_for_custom_count)
+async def process_custom_count_input(message: types.Message, state: FSMContext):
+    if not is_admin(message.from_user):
+        await state.clear()
         return
 
-    target = callback.data.split(":")[1]
-    if target in TARGETS:
-        TARGETS.remove(target)
-        save_targets(TARGETS)
+    text = (message.text or "").strip()
+    if not text.isdigit():
+        sent = await message.reply("Пожалуйста, отправьте число (например: 15):")
+        schedule_delete(sent, delay=5)
+        return
 
-    await callback.answer(f"@{target} удалён!")
-    try:
-        await callback.message.delete()
-    except Exception:
-        pass
+    count = max(1, min(int(text), 100))
+    data = await state.get_data()
+    action = data.get("action", "poop")
+    target = data.get("target")
+    chat_id = data.get("chat_id", message.chat.id)
+    await state.clear()
+
+    await execute_reaction_action(message, chat_id, target, count, is_poop=(action == "poop"))
 
 
 async def execute_reaction_action(message: types.Message, chat_id: int, target: str, count: int, is_poop: bool):
@@ -1050,7 +916,37 @@ async def execute_reaction_action(message: types.Message, chat_id: int, target: 
     schedule_delete(status_msg, delay=5)
 
 
-# --- Фоновая обработка сообщений: Сохранение + Стикеры Лизы/Тани + Авто-💩 ---
+@dp.callback_query(F.data == "btn_cancel")
+async def cb_cancel_all(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await callback.answer("Отменено")
+    try:
+        await callback.message.delete()
+    except Exception:
+        pass
+
+
+@dp.message(F.text == "ℹ️ Помощь")
+async def cmd_help(message: types.Message):
+    sent = await message.reply(
+        "📖 <b>Центр помощи:</b>\n\n"
+        "1. <b>Кнопка «🎯 Мои цели»:</b>\n"
+        "   Открывает список всех людей. Нажав на любого, вы попадаете в его персональную карточку:\n"
+        "   • Включить/выключить авто-говно именно для него\n"
+        "   • Забомбить N сообщений именно ему\n"
+        "   • Посмотреть и очистить его стикеры\n"
+        "   • Настроить его фразы-триггеры (или применить пресет Лизы/Тани)\n\n"
+        "2. <b>Загрузка стикеров:</b>\n"
+        "   Просто отправьте боту любой стикер в личку — он спросит, к какому человеку его привязать.\n\n"
+        "3. <b>Быстрые команды:</b>\n"
+        "   • <code>/poop @username 20</code>\n"
+        "   • <code>/autopoop @username</code> — переключить авто-говно для человека\n"
+        "   • В группах сообщения бота удаляются через 5–10 секунд!"
+    )
+    schedule_delete(sent, delay=10)
+
+
+# --- Фоновая обработка сообщений: Сохранение + Стикеры + Авто-говно ---
 
 @dp.message()
 async def handle_incoming_chat_message(message: types.Message):
@@ -1058,7 +954,7 @@ async def handle_incoming_chat_message(message: types.Message):
     if not user:
         return
 
-    # 1. Сохраняем в базу данных
+    # 1. Сохраняем сообщение в базу данных
     save_message(
         chat_id=message.chat.id,
         message_id=message.message_id,
@@ -1066,48 +962,38 @@ async def handle_incoming_chat_message(message: types.Message):
         username=user.username
     )
 
+    username = (user.username or "").lower()
+    prof = get_target_profile(username)
+    if not prof:
+        return
+
     text_content = message.text or message.caption or ""
 
-    # 2. Проверка Лизы -> отправка стикера Лизы
-    if is_liza(user) and matches_liza_triggers(text_content):
-        liza_stickers = get_user_stickers("liza")
-        if liza_stickers:
-            sticker_id = random.choice(liza_stickers)
-            try:
-                sent_sticker = await message.reply_sticker(sticker=sticker_id)
-                schedule_delete(sent_sticker, delay=10)
-                logging.info(f"🎭 Отправлен стикер Лизы в чат {message.chat.id} на фразу '{text_content[:30]}...'")
-            except Exception as e:
-                logging.debug(f"Не удалось отправить стикер Лизы: {e}")
+    # 2. Проверка стикеров на частые фразы этого пользователя
+    stickers = prof.get("stickers", [])
+    triggers = prof.get("triggers", [])
 
-    # 3. Проверка Тани -> отправка стикера Тани
-    elif is_tanya(user) and matches_tanya_triggers(text_content):
-        tanya_stickers = get_user_stickers("tanya")
-        if tanya_stickers:
-            sticker_id = random.choice(tanya_stickers)
-            try:
-                sent_sticker = await message.reply_sticker(sticker=sticker_id)
-                schedule_delete(sent_sticker, delay=10)
-                logging.info(f"🎭 Отправлен стикер Тани в чат {message.chat.id} на фразу '{text_content[:30]}...'")
-            except Exception as e:
-                logging.debug(f"Не удалось отправить стикер Тани: {e}")
+    if stickers and triggers and matches_profile_triggers(text_content, triggers):
+        sticker_id = random.choice(stickers)
+        try:
+            sent_sticker = await message.reply_sticker(sticker=sticker_id)
+            schedule_delete(sent_sticker, delay=10)
+            logging.info(f"🎭 Отправлен персональный стикер для @{username} в чате {message.chat.id}")
+        except Exception as e:
+            logging.debug(f"Не удалось отправить стикер: {e}")
 
-    # 4. Если включен режим постоянных авто-какашек
-    if is_auto_poop_on():
-        username = (user.username or "").lower()
-        user_id_str = str(user.id)
-
-        if username in TARGETS or user_id_str in TARGETS:
-            try:
-                await bot.set_message_reaction(
-                    chat_id=message.chat.id,
-                    message_id=message.message_id,
-                    reaction=[ReactionTypeEmoji(emoji="💩")],
-                    is_big=False
-                )
-                logging.info(f"💩 Авто-реакция на сообщение от @{username} в чате {message.chat.id}")
-            except Exception as e:
-                logging.debug(f"Ошибка авто-реакции: {e}")
+    # 3. Проверка индивидуального авто-говна для этого пользователя
+    if prof.get("auto_poop", False):
+        try:
+            await bot.set_message_reaction(
+                chat_id=message.chat.id,
+                message_id=message.message_id,
+                reaction=[ReactionTypeEmoji(emoji="💩")],
+                is_big=False
+            )
+            logging.info(f"💩 Персональное авто-говно поставлено на сообщение @{username} в чате {message.chat.id}")
+        except Exception as e:
+            logging.debug(f"Ошибка авто-реакции: {e}")
 
 
 async def health_check(request):
@@ -1118,10 +1004,11 @@ async def main():
     init_db()
     bot_info = await bot.get_me()
     admin = get_admin_data()
+    profiles = get_all_target_profiles()
+
     logging.info(f"Бот запущен: @{bot_info.username} ({bot_info.first_name})")
     logging.info(f"Владелец: {admin['username'] or admin['id']}")
-    logging.info(f"Лиза: @{get_liza_username()} ({len(get_user_stickers('liza'))} стикеров)")
-    logging.info(f"Таня: @{get_tanya_username() or 'НЕ ЗАДАН'} ({len(get_user_stickers('tanya'))} стикеров)")
+    logging.info(f"Загружено целей: {len(profiles)} ({', '.join(profiles.keys())})")
 
     port = int(os.getenv("PORT", 8080))
     app = web.Application()
