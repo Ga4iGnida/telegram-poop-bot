@@ -26,6 +26,8 @@ from aiohttp import web
 
 from database import (
     init_db,
+    is_postgres,
+    get_pg_connection,
     save_message,
     get_user_messages,
     get_last_chat_for_user,
@@ -1246,6 +1248,30 @@ async def cmd_help(message: types.Message, state: FSMContext):
     schedule_delete(sent, delay=10)
 
 
+@dp.message(Command(commands=["menu"]))
+async def cmd_menu(message: types.Message, state: FSMContext):
+    await cmd_start(message, state)
+
+
+@dp.message(Command(commands=["debug"]))
+async def cmd_debug_tg(message: types.Message):
+    if not is_admin(message.from_user):
+        return
+    profiles = get_all_target_profiles()
+    lines = []
+    for u, p in sorted(profiles.items()):
+        lines.append(f"• @{u}: авто-говно={'ВКЛ 🟢' if p.get('auto_poop') else 'ВЫКЛ 🔴'}, стикеров={len(p.get('stickers', []))}, триггеров={len(p.get('triggers', []))}")
+
+    text = (
+        f"🛠 <b>Отладка бота:</b>\n"
+        f"Чат ID: <code>{message.chat.id}</code> ({message.chat.type})\n"
+        f"Отправитель: @{message.from_user.username} (ID: <code>{message.from_user.id}</code>)\n\n"
+        f"<b>Цели в базе:</b>\n" + "\n".join(lines)
+    )
+    sent = await message.reply(text)
+    schedule_delete(sent, delay=15)
+
+
 # --- Фоновая обработка сообщений: Сохранение + Стикеры + Авто-говно ---
 
 @dp.message()
@@ -1253,6 +1279,10 @@ async def handle_incoming_chat_message(message: types.Message):
     user = message.from_user
     if not user:
         return
+
+    # Логируем входящее сообщение
+    msg_preview = message.text or message.caption or f"[{message.content_type}]"
+    logging.info(f"📩 Чат {message.chat.id} ({message.chat.type}) | @{user.username} (id:{user.id}): {msg_preview}")
 
     # 1. Сохраняем сообщение в базу данных
     save_message(
@@ -1273,14 +1303,17 @@ async def handle_incoming_chat_message(message: types.Message):
     stickers = prof.get("stickers", [])
     triggers = prof.get("triggers", [])
 
-    if stickers and triggers and matches_profile_triggers(text_content, triggers):
-        sticker_id = random.choice(stickers)
-        try:
-            sent_sticker = await message.reply_sticker(sticker=sticker_id)
-            schedule_delete(sent_sticker, delay=10)
-            logging.info(f"🎭 Отправлен персональный стикер для @{username} в чате {message.chat.id}")
-        except Exception as e:
-            logging.debug(f"Не удалось отправить стикер: {e}")
+    if triggers and matches_profile_triggers(text_content, triggers):
+        if not stickers:
+            logging.info(f"⚠️ Триггер совпал для @{username} («{text_content}»), но стикеры у этой цели не загружены!")
+        else:
+            sticker_id = random.choice(stickers)
+            try:
+                sent_sticker = await message.reply_sticker(sticker=sticker_id)
+                schedule_delete(sent_sticker, delay=10)
+                logging.info(f"🎭 Отправлен персональный стикер для @{username} в чате {message.chat.id}")
+            except Exception as e:
+                logging.error(f"Не удалось отправить стикер в чат {message.chat.id}: {e}")
 
     # 3. Проверка индивидуального авто-говна для этого пользователя
     if prof.get("auto_poop", False):
@@ -1293,11 +1326,45 @@ async def handle_incoming_chat_message(message: types.Message):
             )
             logging.info(f"💩 Персональное авто-говно поставлено на сообщение @{username} в чате {message.chat.id}")
         except Exception as e:
-            logging.debug(f"Ошибка авто-реакции: {e}")
+            logging.error(f"Ошибка авто-реакции в чате {message.chat.id}: {e}")
 
 
 async def health_check(request):
     return web.Response(text="Bot is running!")
+
+
+async def debug_endpoint(request):
+    admin = get_admin_data()
+    profiles = get_all_target_profiles()
+    recent = []
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        SELECT chat_id, message_id, user_id, username, created_at
+                        FROM messages
+                        ORDER BY created_at DESC
+                        LIMIT 20;
+                    """)
+                    for row in cur.fetchall():
+                        recent.append({
+                            "chat_id": row[0],
+                            "message_id": row[1],
+                            "user_id": row[2],
+                            "username": row[3],
+                            "created_at": str(row[4])
+                        })
+        except Exception as e:
+            recent = [f"DB error: {e}"]
+    else:
+        recent = ["SQLite mode"]
+
+    return web.json_response({
+        "admin": admin,
+        "profiles": profiles,
+        "recent_messages": recent
+    })
 
 
 async def main():
@@ -1314,6 +1381,7 @@ async def main():
     app = web.Application()
     app.router.add_get("/", health_check)
     app.router.add_get("/health", health_check)
+    app.router.add_get("/debug", debug_endpoint)
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", port)
