@@ -21,7 +21,7 @@ def get_pg_connection():
     return psycopg2.connect(url)
 
 
-# Пресеты триггеров
+# Пресеты триггеров Лизы и Тани
 PRESET_LIZA = [
     "я бессердечная черствая тварь",
     "бессердечная черствая тварь",
@@ -113,7 +113,7 @@ def init_db():
                         );
                     """)
                 conn.commit()
-            logging.info("🐘 PostgreSQL: таблицы сообщений, настроек и профилей готовы!")
+            logging.info("🐘 PostgreSQL: таблицы готовы!")
         except Exception as e:
             logging.error(f"Ошибка инициализации PostgreSQL: {e}")
     else:
@@ -148,14 +148,16 @@ def init_db():
                 )
             """)
             conn.commit()
-        logging.info("📁 SQLite: таблицы инициализированы.")
+        logging.info("📁 SQLite: таблицы готовы.")
 
-    # Создаём базовый профиль для gromovae1v (Лиза), если его ещё нет
+    # Создаём базовые профили для Лизы (@gromovae1v) и Тани (@durman_zxz)
     if not get_target_profile("gromovae1v"):
         create_target_profile("gromovae1v", triggers=PRESET_LIZA)
+    if not get_target_profile("durman_zxz"):
+        create_target_profile("durman_zxz", triggers=PRESET_TANYA)
 
 
-# --- Управление профилями любых целей ---
+# --- Управление профилями целей ---
 
 def get_all_target_profiles() -> dict[str, dict]:
     global _PROFILES_CACHE

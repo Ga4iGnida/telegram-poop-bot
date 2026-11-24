@@ -100,7 +100,6 @@ def matches_profile_triggers(text: str, triggers: list[str]) -> bool:
             if t_lower in lower_text:
                 return True
         else:
-            # Одиночное слово / эмодзи
             if t_lower in lower_text:
                 return True
 
@@ -225,21 +224,17 @@ def get_profile_card_keyboard(username: str) -> InlineKeyboardMarkup:
 
     auto_text = "⚡ Авто-говно: 🟢 ВКЛ" if is_auto else "⚡ Авто-говно: 🔴 ВЫКЛ"
 
-    # Кнопка переключения авто-режима для этого человека
     builder.row(
         InlineKeyboardButton(text=auto_text, callback_data=f"prof_toggle_auto:{username}")
     )
-    # Кнопки бомбардировки N сообщениями
     builder.row(
         InlineKeyboardButton(text="💩 Забомбить N", callback_data=f"prof_poop_n:{username}"),
         InlineKeyboardButton(text="🧹 Снять реакции", callback_data=f"prof_unpoop_n:{username}")
     )
-    # Кнопки стикеров и триггеров
     builder.row(
         InlineKeyboardButton(text="🖼 Стикеры", callback_data=f"prof_stickers:{username}"),
         InlineKeyboardButton(text="📝 Фразы-триггеры", callback_data=f"prof_triggers:{username}")
     )
-    # Удаление и возврат
     builder.row(
         InlineKeyboardButton(text="❌ Удалить цель", callback_data=f"prof_delete:{username}"),
         InlineKeyboardButton(text="⬅️ Все цели", callback_data="btn_show_all_profiles")
@@ -314,7 +309,7 @@ async def apply_reactions(chat_id: int, message_ids: list[int], add_poop: bool) 
     return success_count
 
 
-# --- Главные команды ---
+# --- Главные команды и кнопки ---
 
 @dp.message(CommandStart())
 async def cmd_start(message: types.Message):
@@ -329,31 +324,29 @@ async def cmd_start(message: types.Message):
         await message.reply(
             f"👑 <b>Поздравляю, {user.first_name}!</b>\n\n"
             f"Вы зарегистрированы как <b>владелец бота</b>.\n\n"
-            "Теперь вы можете добавлять <b>абсолютно любого пользователя</b> и настраивать для него:\n"
-            "• Индивидуальное авто-говно (вкл/выкл на каждое сообщение)\n"
-            "• Разовую бомбардировку N сообщениями\n"
-            "• Персональные стикеры на его коронные фразы!",
+            "Внизу экрана доступна обновлённая панель кнопок!",
             reply_markup=get_main_reply_keyboard()
         )
         return
 
     if is_admin(user):
         profiles = get_all_target_profiles()
-        sent = await message.reply(
-            f"👑 <b>Центр управления реактором 💩</b>\n\n"
+        await message.reply(
+            f"👑 <b>Центр управления целями 💩</b>\n\n"
             f"Всего активных целей: <b>{len(profiles)}</b>\n\n"
-            "Выберите человека из списка ниже для детальной настройки:",
+            "Нажмите на любого человека ниже, чтобы настроить для него авто-говно, стикеры или фразы:",
             reply_markup=get_all_profiles_inline_keyboard()
         )
-        schedule_delete(sent, delay=5)
+        if message.chat.type == "private":
+            await message.answer("👇 Обновлённое меню кнопок активно внизу экрана:", reply_markup=get_main_reply_keyboard())
     else:
         sent = await message.reply("👋 Привет! Я бот-реактор 💩. Управлять ботом может только владелец.")
         schedule_delete(sent, delay=5)
 
 
-# Список всех целей
-@dp.message(F.text == "🎯 Мои цели")
-@dp.message(Command(commands=["targets", "list"]))
+# Список всех целей (поддерживает и новую кнопку, и старые названия кнопок)
+@dp.message(F.text.in_({"🎯 Мои цели", "👥 Сохранённые цели", "👥 Список целей", "🎯 Список целей", "🖼 Стикеры", "🖼 Стикеры Лизы"}))
+@dp.message(Command(commands=["targets", "list", "stickers"]))
 async def cmd_show_all_targets(message: types.Message):
     if not is_admin(message.from_user):
         await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
@@ -362,33 +355,33 @@ async def cmd_show_all_targets(message: types.Message):
     profiles = get_all_target_profiles()
     text = (
         "🎯 <b>Список ваших целей:</b>\n\n"
-        "🟢 — авто-говно включено на каждое сообщение\n"
-        "🔴 — авто-говно выключено (только по команде)\n\n"
-        "Нажмите на любого человека, чтобы настроить его параметры:"
+        "🟢 — авто-говно включено\n"
+        "🔴 — авто-говно выключено\n\n"
+        "Нажмите на любого человека, чтобы открыть его карточку (настроить авто-говно, фразы или стикеры):"
     )
 
     if message.chat.type == "private":
         await message.reply(text, reply_markup=get_all_profiles_inline_keyboard())
+        await message.answer("👇 Панель управления целями:", reply_markup=get_main_reply_keyboard())
     else:
         sent = await message.reply(text, reply_markup=get_all_profiles_inline_keyboard())
         schedule_delete(sent, delay=15)
 
 
 # Добавление новой цели
-@dp.message(F.text == "➕ Добавить цель")
+@dp.message(F.text.in_({"➕ Добавить цель", "➕ Добавить человека"}))
 @dp.message(Command(commands=["add", "target"]))
 async def cmd_add_target_prompt(message: types.Message, state: FSMContext):
     if not is_admin(message.from_user):
         return
 
-    # Если передан аргумент: /add @username
     parts = (message.text or "").split()[1:]
     if parts:
         clean = parts[0].strip().lstrip("@").lower()
         if clean:
             create_target_profile(clean)
             await message.reply(
-                f"✅ Цель <b>@{clean}</b> успешно добавлена!\nОткрываю её карточку управления:",
+                f"✅ Цель <b>@{clean}</b> успешно добавлена!\nОткрываю карточку управления:",
                 reply_markup=get_profile_card_keyboard(clean)
             )
             return
@@ -411,7 +404,7 @@ async def process_new_target_username(message: types.Message, state: FSMContext)
     raw = (message.text or "").strip()
     if raw.startswith("/") or raw == "❌ Отмена":
         await state.clear()
-        await message.reply("Отменено.")
+        await message.reply("Отменено.", reply_markup=get_main_reply_keyboard())
         return
 
     clean = raw.lstrip("@").lower()
@@ -424,6 +417,43 @@ async def process_new_target_username(message: types.Message, state: FSMContext)
         )
     else:
         await message.reply("Некорректный юзернейм. Попробуйте еще раз.")
+
+
+# Команды быстрой привязки Тани и Лизы
+@dp.message(Command(commands=["set_tanya"]))
+async def cmd_set_tanya(message: types.Message):
+    if not is_admin(message.from_user):
+        return
+    parts = (message.text or "").split()[1:]
+    target = "durman_zxz"
+    if parts:
+        target = parts[0].strip().lstrip("@").lower()
+
+    create_target_profile(target, triggers=PRESET_TANYA)
+    await message.reply(
+        f"✅ Таня (<b>@{target}</b>) успешно добавлена с готовым пресетом её фраз!\n"
+        "Открываю её карточку управления:",
+        reply_markup=get_profile_card_keyboard(target)
+    )
+    if message.chat.type == "private":
+        await message.answer("👇 Панель обновлена:", reply_markup=get_main_reply_keyboard())
+
+
+@dp.message(Command(commands=["set_liza"]))
+async def cmd_set_liza(message: types.Message):
+    if not is_admin(message.from_user):
+        return
+    parts = (message.text or "").split()[1:]
+    target = "gromovae1v"
+    if parts:
+        target = parts[0].strip().lstrip("@").lower()
+
+    create_target_profile(target, triggers=PRESET_LIZA)
+    await message.reply(
+        f"✅ Лиза (<b>@{target}</b>) успешно добавлена с готовым пресетом её фраз!\n"
+        "Открываю карточку управления:",
+        reply_markup=get_profile_card_keyboard(target)
+    )
 
 
 # --- Управление карточкой профиля через Callback ---
@@ -440,7 +470,7 @@ async def cb_view_profile(callback: CallbackQuery):
         prof = create_target_profile(username)
 
     is_auto = prof.get("auto_poop", False)
-    auto_status = "🟢 <b>ВКЛЮЧЕНО</b> (ставит 💩 на каждое новое сообщение)" if is_auto else "🔴 <b>ВЫКЛЮЧЕНО</b> (только разово)"
+    auto_status = "🟢 <b>ВКЛЮЧЕНО</b> (ставит 💩 на каждое сообщение)" if is_auto else "🔴 <b>ВЫКЛЮЧЕНО</b> (только разово)"
     stk_count = len(prof.get("stickers", []))
     trg_count = len(prof.get("triggers", []))
 
@@ -449,7 +479,7 @@ async def cb_view_profile(callback: CallbackQuery):
         f"⚡ <b>Авто-говно:</b> {auto_status}\n"
         f"🖼 <b>Персональных стикеров:</b> {stk_count} шт.\n"
         f"📝 <b>Фраз-триггеров:</b> {trg_count} шт.\n\n"
-        "Используйте кнопки ниже для управления этой целью:"
+        "Выберите действие для этой цели:"
     )
 
     try:
@@ -489,7 +519,6 @@ async def cb_add_target_btn(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 
-# Переключение авто-говна конкретному пользователю
 @dp.callback_query(F.data.startswith("prof_toggle_auto:"))
 async def cb_toggle_profile_auto(callback: CallbackQuery):
     if not is_admin(callback.from_user):
@@ -501,11 +530,9 @@ async def cb_toggle_profile_auto(callback: CallbackQuery):
     verb = "ВКЛЮЧЕНО 🟢" if new_state else "ВЫКЛЮЧЕНО 🔴"
 
     await callback.answer(f"Авто-говно для @{username}: {verb}")
-    # Обновляем карточку
     await cb_view_profile(callback)
 
 
-# Удаление профиля
 @dp.callback_query(F.data.startswith("prof_delete:"))
 async def cb_delete_profile(callback: CallbackQuery):
     if not is_admin(callback.from_user):
@@ -517,7 +544,6 @@ async def cb_delete_profile(callback: CallbackQuery):
     await cb_show_all(callback)
 
 
-# Меню бомбардировки N сообщениями
 @dp.callback_query(F.data.startswith("prof_poop_n:"))
 async def cb_poop_n_menu(callback: CallbackQuery):
     username = callback.data.split(":")[1]
@@ -538,7 +564,6 @@ async def cb_unpoop_n_menu(callback: CallbackQuery):
     await callback.answer()
 
 
-# Просмотр стикеров профиля
 @dp.callback_query(F.data.startswith("prof_stickers:"))
 async def cb_profile_stickers(callback: CallbackQuery):
     username = callback.data.split(":")[1]
@@ -556,8 +581,8 @@ async def cb_profile_stickers(callback: CallbackQuery):
     text = (
         f"🖼 <b>Стикеры для @{username}:</b>\n\n"
         f"Загружено стикеров: <b>{len(stickers)} шт.</b>\n\n"
-        "👉 <b>Как добавить новый стикер:</b>\n"
-        "Просто отправьте любой стикер боту в личные сообщения, и выберите в меню «Привязать к @" + username + "»!"
+        f"👉 <b>Как добавить новый стикер:</b>\n"
+        f"Просто отправьте любой стикер боту в этот чат, и нажмите «Привязать к @{username}»!"
     )
     await callback.message.edit_text(text, reply_markup=builder.as_markup())
     if stickers and callback.message.chat.type == "private":
@@ -573,7 +598,6 @@ async def cb_clear_stickers_action(callback: CallbackQuery):
     await cb_profile_stickers(callback)
 
 
-# Просмотр и редактирование фраз-триггеров
 @dp.callback_query(F.data.startswith("prof_triggers:"))
 async def cb_profile_triggers(callback: CallbackQuery):
     username = callback.data.split(":")[1]
@@ -676,8 +700,8 @@ async def handle_incoming_sticker(message: types.Message):
     builder.row(InlineKeyboardButton(text="❌ Отмена", callback_data="btn_cancel"))
 
     await message.reply(
-        "🎯 <b>Для какого человека этот стикер?</b>\n"
-        "Выберите из списка ваших целей:",
+        "🎯 <b>Для кого этот стикер?</b>\n"
+        "Выберите человека из списка ваших целей:",
         reply_markup=builder.as_markup()
     )
 
@@ -703,14 +727,13 @@ async def cb_bind_sticker(callback: CallbackQuery):
 
 # --- Быстрые команды разовой бомбардировки ---
 
-@dp.message(F.text == "💩 Забомбить N")
+@dp.message(F.text.in_({"💩 Забомбить N", "💩 Поставить говно", "💩 Забомбить 100"}))
 @dp.message(Command(commands=["poop"]))
 async def cmd_poop_shortcut(message: types.Message):
     if not is_admin(message.from_user):
         await reply_with_autodelete(message, "⛔ Доступ только для владельца бота.", delay=5)
         return
 
-    # В ответ на сообщение
     if message.reply_to_message and message.reply_to_message.from_user:
         target_user = message.reply_to_message.from_user
         username = target_user.username.lower() if target_user.username else str(target_user.id)
@@ -724,7 +747,6 @@ async def cmd_poop_shortcut(message: types.Message):
         await execute_reaction_action(message, message.chat.id, username, count, is_poop=True)
         return
 
-    # Команда вида: /poop @username 20 или /poop 20 @username
     parts = (message.text or "").split()[1:]
     if parts:
         target = None
@@ -746,7 +768,7 @@ async def cmd_poop_shortcut(message: types.Message):
     )
 
 
-@dp.message(F.text == "🧹 Снять реакции")
+@dp.message(F.text.in_({"🧹 Снять реакции", "🧹 Снять говно", "🧹 Очистить 100"}))
 @dp.message(Command(commands=["unpoop"]))
 async def cmd_unpoop_shortcut(message: types.Message):
     if not is_admin(message.from_user):
@@ -785,7 +807,7 @@ async def cmd_unpoop_shortcut(message: types.Message):
     )
 
 
-# Быстрая команда авто-говна для юзера: /autopoop @username
+# Быстрая команда авто-говна: /autopoop @username
 @dp.message(Command(commands=["autopoop"]))
 async def cmd_autopoop_user(message: types.Message):
     if not is_admin(message.from_user):
@@ -941,7 +963,10 @@ async def cmd_help(message: types.Message):
         "3. <b>Быстрые команды:</b>\n"
         "   • <code>/poop @username 20</code>\n"
         "   • <code>/autopoop @username</code> — переключить авто-говно для человека\n"
-        "   • В группах сообщения бота удаляются через 5–10 секунд!"
+        "   • <code>/set_tanya @username</code>\n"
+        "   • <code>/set_liza @username</code>\n"
+        "   • В группах сообщения бота удаляются через 5–10 секунд!",
+        reply_markup=get_main_reply_keyboard()
     )
     schedule_delete(sent, delay=10)
 
