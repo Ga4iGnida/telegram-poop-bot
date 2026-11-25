@@ -42,6 +42,10 @@ from game_data import (
     sign_game_token,
     verify_game_token,
     get_client_game_config,
+    summarize_game_overrides,
+    HERO_TANYA,
+    ALLIES,
+    CARDS,
     BOSSES
 )
 
@@ -71,6 +75,13 @@ from database import (
     get_game_leaderboard,
     get_game_leaderboard_meta,
     get_player_game_stats,
+    get_game_overrides,
+    save_game_overrides,
+    reset_all_game_scores_keep_names,
+    admin_reset_single_player_keep_name,
+    admin_delete_game_player,
+    admin_update_player_score,
+    get_game_aggregate_stats,
     PRESET_LIZA,
     PRESET_TANYA
 )
@@ -159,6 +170,10 @@ class UserFlow(StatesGroup):
     waiting_for_new_target = State()
     waiting_for_trigger_phrase = State()
     waiting_for_custom_count = State()
+
+
+class GameAdminFlow(StatesGroup):
+    waiting_for_value = State()
 
 
 # --- Проверка фраз-триггеров ---
@@ -313,13 +328,35 @@ def is_admin(user: types.User | None) -> bool:
     return False
 
 
+def _is_admin_identity(user_id: int | None, username: str | None = "") -> bool:
+    if user_id and int(user_id) == DEFAULT_ADMIN_ID:
+        return True
+    uname = (username or "").strip().lstrip("@").lower()
+    if uname and uname == DEFAULT_ADMIN_USERNAME:
+        return True
+    admin = get_admin_data()
+    if admin.get("id") and user_id and int(user_id) == int(admin["id"]):
+        return True
+    if admin.get("username") and uname and uname == str(admin["username"]).lower():
+        return True
+    return False
+
+
 # --- Клавиатуры ---
 
-def get_main_reply_keyboard() -> ReplyKeyboardMarkup:
-    """Расширенная панель нижних кнопок для быстрого управления"""
+def get_root_reply_keyboard() -> ReplyKeyboardMarkup:
+    """Верхнеуровневый выбор режима управления: Реакции или Игры."""
     builder = ReplyKeyboardBuilder()
-    builder.button(text="🎮 Игра")
-    builder.button(text="🏆 Рейтинг")
+    builder.button(text="💩 Реакции")
+    builder.button(text="🎮 Игры")
+    builder.button(text="ℹ️ Помощь")
+    builder.adjust(2, 1)
+    return builder.as_markup(resize_keyboard=True)
+
+
+def get_reactions_reply_keyboard() -> ReplyKeyboardMarkup:
+    """Панель нижних кнопок раздела Реакции и стикеры."""
+    builder = ReplyKeyboardBuilder()
     builder.button(text="👱‍♀️ Лиза")
     builder.button(text="👩 Таня")
     builder.button(text="🎯 Мои цели")
@@ -328,9 +365,34 @@ def get_main_reply_keyboard() -> ReplyKeyboardMarkup:
     builder.button(text="🖼 Стикеры")
     builder.button(text="💩 Забомбить N")
     builder.button(text="🧹 Снять реакции")
-    builder.button(text="ℹ️ Помощь")
-    builder.adjust(2, 2, 2, 2, 2, 1)
+    builder.button(text="⬅️ Выбор режима")
+    builder.adjust(2, 2, 2, 2, 1)
     return builder.as_markup(resize_keyboard=True)
+
+
+def get_games_reply_keyboard() -> ReplyKeyboardMarkup:
+    """Панель нижних кнопок раздела Игры и админ-панель."""
+    builder = ReplyKeyboardBuilder()
+    builder.button(text="🎮 Запустить игру")
+    builder.button(text="🏆 Глобальный рейтинг")
+    builder.button(text="🛠 Админ-панель игры")
+    builder.button(text="⚙️ Баланс (ХП/Урон)")
+    builder.button(text="🧹 Сбросить рейтинг")
+    builder.button(text="📊 Сводка игроков")
+    builder.button(text="⬅️ Выбор режима")
+    builder.adjust(2, 2, 2, 1)
+    return builder.as_markup(resize_keyboard=True)
+
+
+def get_main_reply_keyboard() -> ReplyKeyboardMarkup:
+    return get_reactions_reply_keyboard()
+
+
+def get_root_admin_inline_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="💩 Реакции и стикеры", callback_data="menu_mode:reactions")],
+        [InlineKeyboardButton(text="🎮 Игры и админ-панель", callback_data="menu_mode:games")],
+    ])
 
 
 def get_all_profiles_inline_keyboard() -> InlineKeyboardMarkup:
@@ -349,6 +411,9 @@ def get_all_profiles_inline_keyboard() -> InlineKeyboardMarkup:
 
     builder.row(
         InlineKeyboardButton(text="➕ Добавить новую цель", callback_data="btn_add_target")
+    )
+    builder.row(
+        InlineKeyboardButton(text="⬅️ Выбор режима", callback_data="menu_mode:root")
     )
     return builder.as_markup()
 
@@ -453,6 +518,31 @@ async def apply_reactions(chat_id: int, message_ids: list[int], add_poop: bool) 
 
 # --- Команда /start ---
 
+def _get_root_menu_text() -> str:
+    profiles = get_all_target_profiles()
+    auto_on = sum(1 for p in profiles.values() if p.get("auto_poop"))
+    agg = get_game_aggregate_stats()
+    cfg = get_client_game_config()
+    st = cfg.get("admin_settings", {})
+    maint_txt = "🔴 ТЕХРАБОТЫ" if st.get("maintenance") else "🟢 онлайн"
+    return (
+        "🎛 <b>Главное меню управления ботом</b>\n\n"
+        f"💩 <b>Реакции и стикеры:</b> целей {len(profiles)} (авто-💩 вкл: {auto_on})\n"
+        f"🎮 <b>Игры («Таня vs Бывшие»):</b> статус {maint_txt} · игроков {agg['total_players']} · побед {agg['total_wins']}\n\n"
+        "👇 <b>Выберите раздел для управления:</b>"
+    )
+
+
+def _get_reactions_menu_text() -> str:
+    return (
+        "💩 <b>Раздел управления: Реакции и стикеры</b>\n\n"
+        "• Авто-💩 на новые сообщения целей\n"
+        "• Бомбардировка / снятие на 5–100 последних сообщений\n"
+        "• Стикеры и фразы-триггеры Лизы, Тани и других целей\n\n"
+        "👇 Нажмите на цель для настройки:"
+    )
+
+
 @dp.message(CommandStart(), any_state)
 async def cmd_start(message: types.Message, state: FSMContext):
     await state.clear()
@@ -463,27 +553,14 @@ async def cmd_start(message: types.Message, state: FSMContext):
         admin = get_admin_data()
 
     if is_admin(message.from_user):
-        text = (
-            "💩 <b>Бот-реактор активен и на связи!</b>\n\n"
-            "🎯 <b>Ваши цели:</b>\n"
-            "• 👱‍♀️ <b>Лиза:</b> <code>@gromovae1v</code>\n"
-            "• 👩 <b>Таня:</b> <code>@durman_zxz</code>\n"
-            "• А также любые другие пользователи (через кнопку «➕ Добавить цель»)\n\n"
-            "⚡ <b>Возможности бота:</b>\n"
-            "1. <b>Авто-говно:</b> ставить 💩 на каждое новое сообщение человека\n"
-            "2. <b>Забомбить N:</b> поставить 💩 на последние 5–100 сообщений\n"
-            "3. <b>Персональные стикеры:</b> бот скидывает стикер человека в ответ на его коронные фразы\n"
-            "4. В групповых чатах ответы бота удаляются через 5–10 секунд для скрытности\n\n"
-            "👇 <b>Используйте кнопки меню внизу экрана для управления:</b>"
-        )
         await message.reply(
-            text,
-            reply_markup=get_all_profiles_inline_keyboard()
+            _get_root_menu_text(),
+            reply_markup=get_root_admin_inline_keyboard()
         )
         if message.chat.type == "private":
-            await message.answer("👇 Панель управления целями готова:", reply_markup=get_main_reply_keyboard())
+            await message.answer("👇 Выберите режим управления:", reply_markup=get_root_reply_keyboard())
     else:
-        sent = await message.reply("👋 Привет! Я бот-реактор 💩. Управлять ботом может только владелец.")
+        sent = await message.reply("👋 Привет! Я бот-реактор 💩. Для запуска игры используй <code>/game</code> или <code>/top</code>, управление ботом доступно только владельцу.")
         schedule_delete(sent, delay=5)
 
 
@@ -1601,28 +1678,24 @@ async def cb_cancel_all(callback: CallbackQuery, state: FSMContext):
 @dp.message(F.text.in_({"ℹ️ Помощь", "Помощь", "help"}), any_state)
 async def cmd_help(message: types.Message, state: FSMContext):
     await state.clear()
+    kb = get_root_reply_keyboard() if is_admin(message.from_user) else None
     sent = await message.reply(
         "📖 <b>Центр помощи:</b>\n\n"
-        "1. <b>Кнопки быстрого доступа внизу:</b>\n"
-        "   • «👱‍♀️ Лиза» — карточка Лизы (@gromovae1v)\n"
-        "   • «👩 Таня» — карточка Тани (@durman_zxz)\n"
-        "   • «🎯 Мои цели» — список всех целей\n"
-        "   • «➕ Добавить цель» — добавить любого пользователя\n"
-        "   • «⚡ Авто-говно» — быстрое вкл/выкл авто-реакций\n"
-        "   • «🖼 Стикеры» — управление стикерами целей\n"
-        "   • «💩 Забомбить N» / «🧹 Снять реакции» — массовые действия\n\n"
+        "1. <b>Выбор режима (/start, /menu):</b>\n"
+        "   • «💩 Реакции» — Лиза, Таня, цели, авто-💩, бомбардировка и стикеры\n"
+        "   • «🎮 Игры» — админ-панель игры «Таня vs Бывшие»: правка ХП/урона/ОД/множителей в БД, игроки, режимы, сброс очков с сохранением имён\n\n"
         "2. <b>Загрузка стикеров:</b>\n"
-        "   Просто отправьте боту любой стикер, фото или анимацию в личные сообщения — он спросит, к кому их привязать!\n\n"
+        "   Отправьте боту стикер, фото или анимацию в личные сообщения — он спросит, к кому привязать!\n\n"
         "3. <b>Команды в группах:</b>\n"
         "   • <code>/everyone</code> [текст] — тегнуть всех участников (для админов группы)\n"
         "   • <code>/game</code> и <code>/top</code> — мини-игра «Таня vs Бывшие» и рейтинг\n"
         "   • Сообщения админ-меню бота исчезают через 5–10 секунд!",
-        reply_markup=get_main_reply_keyboard()
+        reply_markup=kb
     )
     schedule_delete(sent, delay=10)
 
 
-@dp.message(Command(commands=["menu"]))
+@dp.message(Command(commands=["menu"]), any_state)
 async def cmd_menu(message: types.Message, state: FSMContext):
     await cmd_start(message, state)
 
@@ -1751,28 +1824,31 @@ def format_leaderboard_alert(
     return candidates[-1][:200]
 
 
-@dp.message(F.text.in_({"🎮 Игра", "Игра"}), any_state)
-@dp.message(Command(commands=["game"]), any_state)
-async def cmd_game(message: types.Message, state: FSMContext):
-    await state.clear()
+async def _launch_game_in_chat(chat: types.Chat, caller: types.User, reply_to: types.Message):
+    cfg = get_client_game_config()
+    st = cfg.get("admin_settings", {})
+    if st.get("maintenance") and not is_admin(caller):
+        sent = await reply_to.reply(f"🛠 {html.escape(st.get('maintenance_msg') or 'Игра на техобслуживании!')}")
+        schedule_delete(sent, delay=8)
+        return
     short_name = get_game_short_name()
     kb = build_game_reply_markup()
     try:
         await bot.send_game(
-            chat_id=message.chat.id,
+            chat_id=chat.id,
             game_short_name=short_name,
             reply_markup=kb
         )
     except TelegramBadRequest as e:
         logging.warning(f"send_game fallback (short_name={short_name}): {e.message}")
-        direct_url = build_user_game_url(message.from_user, chat_id=message.chat.id)
+        direct_url = build_user_game_url(caller, chat_id=chat.id)
         fallback_rows = []
-        if message.chat.type == "private":
+        if chat.type == "private":
             fallback_rows.append([InlineKeyboardButton(text="🎮 Открыть игру (WebApp)", web_app=WebAppInfo(url=direct_url))])
         else:
             fallback_rows.append([InlineKeyboardButton(text="🎮 Открыть игру (HTML5)", url=direct_url)])
         fallback_rows.append([InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")])
-        await message.reply(
+        await reply_to.reply(
             "🃏 <b>Таня vs Бывшие (90-е Edition)</b>\n\n"
             "Чтобы игра открывалась через встроенную карточку Telegram (<code>sendGame</code>) для всех участников группы:\n"
             "1. Откройте @BotFather → <code>/newgame</code>\n"
@@ -1782,8 +1858,20 @@ async def cmd_game(message: types.Message, state: FSMContext):
         )
 
 
+@dp.message(F.text.in_({"🎮 Игра", "🎮 Запустить игру", "Игра"}), any_state)
+@dp.message(Command(commands=["game"]), any_state)
+async def cmd_game(message: types.Message, state: FSMContext):
+    await state.clear()
+    await _launch_game_in_chat(message.chat, message.from_user, message)
+
+
 @dp.callback_query(F.game_short_name)
 async def cb_launch_html5_game(callback: CallbackQuery):
+    cfg = get_client_game_config()
+    st = cfg.get("admin_settings", {})
+    if st.get("maintenance") and not is_admin(callback.from_user):
+        await callback.answer(f"🛠 {st.get('maintenance_msg') or 'Игра на техобслуживании!'}"[:200], show_alert=True)
+        return
     url = build_user_game_url(
         user=callback.from_user,
         chat_id=callback.message.chat.id if callback.message else None,
@@ -1830,7 +1918,7 @@ async def inline_game_query(inline_query: InlineQuery):
     await inline_query.answer(results=results, cache_time=5, is_personal=True)
 
 
-@dp.message(F.text.in_({"🏆 Рейтинг", "Рейтинг"}), any_state)
+@dp.message(F.text.in_({"🏆 Рейтинг", "🏆 Глобальный рейтинг", "Рейтинг"}), any_state)
 @dp.message(Command(commands=["top", "rating"]), any_state)
 async def cmd_game_leaderboard(message: types.Message, state: FSMContext):
     await state.clear()
@@ -1878,6 +1966,1072 @@ async def cb_game_leaderboard_refresh(callback: CallbackQuery):
         else:
             logging.debug(f"game_leaderboard_refresh note: {e.message}")
             await callback.answer()
+
+
+# --- Режимы меню и Админ-панель игры ---
+
+_CARD_FIELD_META = {
+    "cost": ("💰 ОД", 1, 0, 6),
+    "dmg": ("⚔️ Урон", 2, 0, 500),
+    "base": ("⚔️ Баз. урон", 2, 0, 500),
+    "block": ("🛡 Щит", 2, 0, 500),
+    "poison": ("☠️ Яд", 2, 0, 200),
+    "heal": ("💚 Хил", 2, 0, 500),
+    "self_dmg": ("🩸 Себе урон", 1, 0, 90),
+}
+
+_HERO_FIELD_META = {
+    "max_hp": ("❤️ Макс. HP", 10, 10, 999),
+    "energy_per_turn": ("⚡ ОД за ход", 1, 1, 10),
+    "ult_dmg": ("🔥 Ульта (база)", 3, 1, 999),
+    "ult_dmg_high": ("🔥 Ульта (8-10/10)", 3, 1, 999),
+    "ult_block": ("🛡 Ульта (щит)", 2, 0, 500),
+}
+
+_ALLY_FIELD_META = {
+    "liza": [
+        ("cooldown", "⏳ Кулдаун (х.)", 1, 1, 10),
+        ("required_uses", "🎯 До ульты", 1, 1, 10),
+        ("skill1_block", "🛡 Скилл 1 Щит", 2, 0, 200),
+        ("skill1_dmg", "⚔️ Скилл 1 Урон", 2, 0, 200),
+        ("skill2_dmg", "⚔️ Скилл 2 Урон", 2, 0, 200),
+        ("ult_dmg", "☠️ Ульта Урон", 3, 1, 500),
+        ("ult_poison", "☠️ Ульта Яд", 1, 0, 100),
+    ],
+    "rita": [
+        ("cooldown", "⏳ Кулдаун (х.)", 1, 1, 10),
+        ("required_uses", "🎯 До ульты", 1, 1, 10),
+        ("skill1_dmg", "🏏 Бита (база)", 2, 1, 500),
+        ("skill1_dmg_high", "🏏 Бита (8-10/10)", 2, 1, 500),
+        ("skill2_heal", "🍝 Карбонара Хил", 2, 0, 500),
+        ("ult_heal", "💚 Ульта Хил", 2, 0, 500),
+        ("ult_block", "🛡 Ульта Щит", 2, 0, 500),
+        ("ult_dmg", "⚔️ Ульта (база)", 3, 1, 500),
+        ("ult_dmg_high", "⚔️ Ульта (8-10/10)", 3, 1, 500),
+    ],
+}
+
+_MULT_FIELD_META = {
+    "enemy_hp": ("❤️ ХП врагов", 0.1, 10.0),
+    "enemy_dmg": ("⚔️ Урон врагов", 0.1, 10.0),
+    "player_dmg": ("💥 Урон Тани", 0.1, 10.0),
+    "score": ("🏆 Очки", 0.0, 20.0),
+}
+
+
+def _find_enemy_in_cfg(cfg: dict, enemy_id: str) -> tuple[dict | None, int, bool]:
+    for s_idx, b in enumerate(cfg.get("bosses", [])):
+        if b["id"] == enemy_id:
+            return b, s_idx, False
+        for cr in b.get("creeps", []):
+            if cr["id"] == enemy_id:
+                return cr, s_idx, True
+    return None, 0, False
+
+
+def _get_base_cfg_no_mult(ov: dict) -> dict:
+    clean_ov = dict(ov or {})
+    clean_ov["multipliers"] = {}
+    return get_client_game_config(clean_ov)
+
+
+def _spec_back_cb(spec: str) -> str:
+    parts = spec.split(":")
+    kind = parts[0]
+    if kind == "hero":
+        return "gadmin:bal:hero"
+    if kind in ("ehp", "esc"):
+        return f"gadmin:en:{parts[1]}"
+    if kind == "mv":
+        return f"gadmin:mv:{parts[1]}:{parts[2]}"
+    if kind == "cd":
+        return f"gadmin:cd:{parts[1]}"
+    if kind == "al":
+        return f"gadmin:al:{parts[1]}"
+    if kind == "mult":
+        return "gadmin:bal:mult"
+    if kind == "pl":
+        return f"gadmin:pl:{parts[1]}"
+    if kind == "st":
+        return "gadmin:settings"
+    return "gadmin:home"
+
+
+def _read_spec_info(spec: str) -> tuple[str, object, str, int | float, int | float]:
+    """Возвращает (label, current_val, kind_type['int'|'float'|'str'], lo, hi) для любой настройки."""
+    parts = spec.split(":")
+    kind = parts[0]
+    ov = get_game_overrides()
+    base_cfg = _get_base_cfg_no_mult(ov)
+
+    if kind == "hero":
+        field = parts[1]
+        label, _, lo, hi = _HERO_FIELD_META[field]
+        hero = base_cfg["hero"]
+        val_map = {
+            "max_hp": hero["max_hp"],
+            "energy_per_turn": hero["energy_per_turn"],
+            "ult_dmg": hero["ult"]["dmg"],
+            "ult_dmg_high": hero["ult"]["dmg_high"],
+            "ult_block": hero["ult"]["block"],
+        }
+        return f"Таня · {label}", val_map[field], "int", lo, hi
+
+    if kind in ("ehp", "esc"):
+        eid = parts[1]
+        enemy, _, _ = _find_enemy_in_cfg(base_cfg, eid)
+        if not enemy:
+            return eid, 0, "int", 1, 9999
+        if kind == "ehp":
+            return f"{enemy['name']} · ❤️ Макс. HP", enemy["max_hp"], "int", 1, 9999
+        return f"{enemy['name']} · 🏆 Награда очков", enemy.get("score_reward", 0), "int", 0, 99999
+
+    if kind == "mv":
+        eid, idx, field = parts[1], int(parts[2]), parts[3]
+        enemy, _, _ = _find_enemy_in_cfg(base_cfg, eid)
+        mv = enemy["moves"][idx] if enemy and idx < len(enemy.get("moves", [])) else {}
+        fld_lbl = {"dmg": "⚔️ Урон", "block": "🛡 Щит", "heal": "💚 Хил"}.get(field, field)
+        return f"{enemy['name'] if enemy else eid} · {mv.get('name', idx)} · {fld_lbl}", mv.get(field, 0), "int", 0, 999
+
+    if kind == "cd":
+        cid, field = parts[1], parts[2]
+        card = base_cfg["cards"][cid]
+        label, _, lo, hi = _CARD_FIELD_META[field]
+        val = card["cost"] if field == "cost" else card["levels"][0].get(field, 0)
+        return f"{card['name']} · {label} (Lv1)", val, "int", lo, hi
+
+    if kind == "al":
+        aid, field = parts[1], parts[2]
+        ally = base_cfg["allies"][aid]
+        meta_row = next((m for m in _ALLY_FIELD_META[aid] if m[0] == field), (field, field, 1, 0, 500))
+        val_map = {
+            "cooldown": ally["cooldown"],
+            "required_uses": ally["ult"]["required_uses"],
+            "skill1_block": ally["skills"][0].get("block", 14),
+            "skill1_dmg": ally["skills"][0].get("dmg", 6),
+            "skill2_dmg": ally["skills"][1].get("dmg", 8),
+            "ult_dmg": ally["ult"].get("poison_instant", ally["ult"].get("dmg", 20)),
+            "ult_poison": ally["ult"].get("poison_stacks", 6),
+            "skill1_dmg_high": ally["skills"][0].get("dmg_high", 26),
+            "skill2_heal": ally["skills"][1].get("heal", 18),
+            "ult_heal": ally["ult"].get("heal", 22),
+            "ult_block": ally["ult"].get("block", 16),
+            "ult_dmg_high": ally["ult"].get("dmg_high", 30),
+        }
+        return f"{ally['name']} · {meta_row[1]}", val_map.get(field, 0), "int", meta_row[3], meta_row[4]
+
+    if kind == "mult":
+        key = parts[1]
+        label, lo, hi = _MULT_FIELD_META[key]
+        val = float((ov.get("multipliers") or {}).get(key, 1.0))
+        return f"Множитель · {label}", val, "float", lo, hi
+
+    if kind == "pl":
+        uid, field = int(parts[1]), parts[2]
+        st = get_player_game_stats(uid) or {}
+        if field == "display_name":
+            return f"Игрок #{uid} · Имя", st.get("display_name", ""), "str", 1, 120
+        bounds = {"best_score": ("Очки", 0, 999999), "max_stage": ("Макс. этап (0-8)", 0, 8), "wins_count": ("Победы", 0, 99999), "best_turns": ("Лучшие ходы", 1, 9999)}
+        lbl, lo, hi = bounds.get(field, (field, 0, 999999))
+        return f"{st.get('display_name', uid)} · {lbl}", st.get(field, 0), "int", lo, hi
+
+    if kind == "st":
+        field = parts[1]
+        cfg = get_client_game_config(ov)
+        st = cfg["admin_settings"]
+        lbl = "Текст техработ" if field == "maintenance_msg" else "Баннер события"
+        return lbl, st.get(field, ""), "str", 0, 180
+
+    return spec, "", "str", 0, 120
+
+
+def _write_spec_value(spec: str, new_val) -> tuple[bool, str]:
+    """Применяет новое значение в БД (settings.game_overrides или game_scores) с валидацией."""
+    label, _, kind_type, lo, hi = _read_spec_info(spec)
+    if kind_type == "int":
+        parsed = max(int(lo), min(int(hi), int(round(float(str(new_val).replace(",", "."))))))
+    elif kind_type == "float":
+        parsed = round(max(float(lo), min(float(hi), float(str(new_val).replace(",", ".")))), 2)
+    else:
+        parsed = str(new_val or "").strip()[:int(hi)]
+        if lo and len(parsed) < lo:
+            return False, "Значение не может быть пустым."
+
+    parts = spec.split(":")
+    kind = parts[0]
+    if kind == "pl":
+        uid, field = int(parts[1]), parts[2]
+        res = admin_update_player_score(uid, field, parsed)
+        if not res:
+            return False, "Игрок не найден в БД."
+        return True, f"{label} -> <b>{html.escape(str(parsed))}</b>"
+
+    ov = get_game_overrides()
+    if kind == "hero":
+        ov.setdefault("hero", {})[parts[1]] = parsed
+    elif kind in ("ehp", "esc"):
+        eid = parts[1]
+        key = "max_hp" if kind == "ehp" else "score_reward"
+        ov.setdefault("enemies", {}).setdefault(eid, {})[key] = parsed
+    elif kind == "mv":
+        eid, idx, field = parts[1], parts[2], parts[3]
+        ov.setdefault("enemies", {}).setdefault(eid, {}).setdefault("moves", {}).setdefault(idx, {})[field] = parsed
+    elif kind == "cd":
+        cid, field = parts[1], parts[2]
+        ov.setdefault("cards", {}).setdefault(cid, {})[field] = parsed
+    elif kind == "al":
+        aid, field = parts[1], parts[2]
+        ov.setdefault("allies", {}).setdefault(aid, {})[field] = parsed
+    elif kind == "mult":
+        ov.setdefault("multipliers", {})[parts[1]] = parsed
+    elif kind == "st":
+        ov.setdefault("settings", {})[parts[1]] = parsed
+
+    save_game_overrides(ov)
+    return True, f"{label} -> <b>{html.escape(str(parsed))}</b>"
+
+
+def _render_gadmin_home() -> tuple[str, InlineKeyboardMarkup]:
+    ov = get_game_overrides()
+    cfg = get_client_game_config(ov)
+    agg = get_game_aggregate_stats()
+    st = cfg["admin_settings"]
+    mult = cfg["multipliers"]
+    diffs = summarize_game_overrides(ov)
+
+    maint_lbl = "🔴 ВКЛ" if st["maintenance"] else "🟢 ВЫКЛ"
+    freeze_lbl = "❄️ ВКЛ" if st["freeze_leaderboard"] else "🟢 ВЫКЛ"
+    ann_txt = f"«{html.escape(st['announcement'])}»" if st["announcement"] else "нет"
+    mult_txt = f"ХП врагов x{mult['enemy_hp']} · Урон врагов x{mult['enemy_dmg']} · Таня x{mult['player_dmg']} · Очки x{mult['score']}"
+
+    text = (
+        "🛠 <b>АДМИН-ПАНЕЛЬ ИГРЫ «ТАНЯ VS БЫВШИЕ»</b>\n\n"
+        f"👥 Игроков в рейтинге: <b>{agg['total_players']}</b> (забегов: {agg['total_runs']}, побед: {agg['total_wins']})\n"
+        f"⚙️ Правок баланса в БД: <b>{len(diffs)}</b>\n"
+        f"⚡ Множители: <code>{mult_txt}</code>\n"
+        f"🚧 Техработы: <b>{maint_lbl}</b> · Заморозка рейтинга: <b>{freeze_lbl}</b>\n"
+        f"📢 Баннер в игре: {ann_txt}\n\n"
+        "👇 <b>Выберите раздел управления:</b>"
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⚙️ Баланс в БД (ХП, Урон, ОД)", callback_data="gadmin:balance")],
+        [InlineKeyboardButton(text="👥 Игроки и очки в БД", callback_data="gadmin:players:0")],
+        [InlineKeyboardButton(text="🧹 Обнулить рейтинг (оставить имена)", callback_data="gadmin:reset_prompt")],
+        [
+            InlineKeyboardButton(text="🎛 Режимы и ивент", callback_data="gadmin:settings"),
+            InlineKeyboardButton(text="📊 Сводка БД", callback_data="gadmin:stats"),
+        ],
+        [
+            InlineKeyboardButton(text="🎮 Запустить в чат", callback_data="gadmin:launch_here"),
+            InlineKeyboardButton(text="⬅️ Выбор режима", callback_data="menu_mode:root"),
+        ],
+    ])
+    return text, kb
+
+
+def _render_gadmin_balance() -> tuple[str, InlineKeyboardMarkup]:
+    ov = get_game_overrides()
+    diffs = summarize_game_overrides(ov)
+    text = (
+        "⚙️ <b>РЕДАКТОР БАЛАНСА ИГРЫ В БД</b>\n\n"
+        f"Активных правок: <b>{len(diffs)}</b>.\n"
+        "Все изменения сохраняются в БД (<code>settings</code>) и <b>сразу действуют</b> в игре при следующем входе!"
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="👩 Таня (ХП / ОД / Ульта)", callback_data="gadmin:bal:hero")],
+        [
+            InlineKeyboardButton(text="😈 Боссы и Шестёрки", callback_data="gadmin:bal:enemies"),
+            InlineKeyboardButton(text="🃏 Карты Тани", callback_data="gadmin:bal:cards:0"),
+        ],
+        [
+            InlineKeyboardButton(text="👯 Лиза и Рита", callback_data="gadmin:bal:allies"),
+            InlineKeyboardButton(text="⚡ Множители xN", callback_data="gadmin:bal:mult"),
+        ],
+        [
+            InlineKeyboardButton(text=f"📋 Правки ({len(diffs)})", callback_data="gadmin:bal:diff"),
+            InlineKeyboardButton(text="♻️ Сброс к базе", callback_data="gadmin:bal:reset_prompt"),
+        ],
+        [InlineKeyboardButton(text="⬅️ Админ-панель игры", callback_data="gadmin:home")],
+    ])
+    return text, kb
+
+
+def _render_gadmin_hero() -> tuple[str, InlineKeyboardMarkup]:
+    ov = get_game_overrides()
+    cfg = _get_base_cfg_no_mult(ov)
+    h = cfg["hero"]
+    u = h["ult"]
+    text = (
+        "👩 <b>ГЕРОИНЯ ТАНЯ (базовые статы в БД)</b>\n\n"
+        f"❤️ Макс. HP: <b>{h['max_hp']}</b> (стандарт: {HERO_TANYA['max_hp']})\n"
+        f"⚡ Энергия за ход: <b>{h['energy_per_turn']}</b> (стандарт: {HERO_TANYA['energy_per_turn']})\n"
+        f"🔥 Ульта «{u['name']}»: <b>{u['dmg']}</b> ур. (по 8-10/10: <b>{u['dmg_high']}</b>), щит <b>+{u['block']}</b>\n"
+    )
+    rows = []
+    vals = {
+        "max_hp": h["max_hp"],
+        "energy_per_turn": h["energy_per_turn"],
+        "ult_dmg": u["dmg"],
+        "ult_dmg_high": u["dmg_high"],
+        "ult_block": u["block"],
+    }
+    for field, (lbl, step, _, _) in _HERO_FIELD_META.items():
+        cur = vals[field]
+        rows.append([
+            InlineKeyboardButton(text=f"-{step}", callback_data=f"gadmin:bp:hero:{field}:-{step}"),
+            InlineKeyboardButton(text=f"✏️ {lbl}: {cur}", callback_data=f"gadmin:ed:hero:{field}"),
+            InlineKeyboardButton(text=f"+{step}", callback_data=f"gadmin:bp:hero:{field}:{step}"),
+        ])
+    rows.append([InlineKeyboardButton(text="⬅️ Баланс", callback_data="gadmin:balance")])
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _render_gadmin_stages() -> tuple[str, InlineKeyboardMarkup]:
+    ov = get_game_overrides()
+    cfg = _get_base_cfg_no_mult(ov)
+    lines = ["😈 <b>БОССЫ И ШЕСТЁРКИ (этапы 1–8)</b>\nВыберите этап для правки ХП и урона:\n"]
+    builder = InlineKeyboardBuilder()
+    for idx, b in enumerate(cfg["bosses"]):
+        cr_hp = "/".join(str(c["max_hp"]) for c in b.get("creeps", []))
+        lines.append(f"{b['stage']}. <b>{b['name']}</b> ({b['rating']}/10) — HP {b['max_hp']} | Крипы: {cr_hp}")
+        builder.button(text=f"{b['stage']}. {b['name']} ({b['max_hp']} HP)", callback_data=f"gadmin:st:{idx}")
+    builder.adjust(2)
+    builder.row(InlineKeyboardButton(text="⬅️ Баланс", callback_data="gadmin:balance"))
+    return "\n".join(lines), builder.as_markup()
+
+
+def _render_gadmin_stage_detail(stage_idx: int) -> tuple[str, InlineKeyboardMarkup]:
+    ov = get_game_overrides()
+    cfg = _get_base_cfg_no_mult(ov)
+    b = cfg["bosses"][max(0, min(len(cfg["bosses"]) - 1, stage_idx))]
+    lines = [f"😈 <b>ЭТАП {b['stage']}/8 · {b['name']} ({b['rating']}/10)</b>\n"]
+    builder = InlineKeyboardBuilder()
+    for cr_i, cr in enumerate(b.get("creeps", []), 1):
+        lines.append(f"• Крип {cr_i}: <b>{cr['name']}</b> — HP {cr['max_hp']}, очки {cr.get('score_reward', 0)}")
+        builder.row(InlineKeyboardButton(text=f"👾 Крип {cr_i}: {cr['name']} ({cr['max_hp']} HP)", callback_data=f"gadmin:en:{cr['id']}"))
+    lines.append(f"• БОСС: <b>{b['name']}</b> — HP {b['max_hp']}, очки {b.get('score_reward', 0)}")
+    builder.row(InlineKeyboardButton(text=f"👑 Босс: {b['name']} ({b['max_hp']} HP)", callback_data=f"gadmin:en:{b['id']}"))
+    builder.row(InlineKeyboardButton(text="⬅️ К этапам", callback_data="gadmin:bal:enemies"))
+    return "\n".join(lines), builder.as_markup()
+
+
+def _render_gadmin_enemy(enemy_id: str) -> tuple[str, InlineKeyboardMarkup]:
+    ov = get_game_overrides()
+    cfg = _get_base_cfg_no_mult(ov)
+    enemy, s_idx, is_creep = _find_enemy_in_cfg(cfg, enemy_id)
+    if not enemy:
+        return "Враг не найден.", InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="gadmin:bal:enemies")]])
+
+    kind_lbl = "Шестёрка (крип)" if is_creep else "БОСС"
+    lines = [
+        f"🎯 <b>{enemy['name']}</b> ({kind_lbl}, этап {s_idx + 1}/8)",
+        f"❤️ Макс. HP: <b>{enemy['max_hp']}</b>",
+        f"🏆 Очки за победу: <b>{enemy.get('score_reward', 0)}</b>\n",
+        "<b>Атаки врага:</b>",
+    ]
+    rows = [
+        [
+            InlineKeyboardButton(text="-10", callback_data=f"gadmin:bp:ehp:{enemy_id}:-10"),
+            InlineKeyboardButton(text=f"✏️ ❤️ HP: {enemy['max_hp']}", callback_data=f"gadmin:ed:ehp:{enemy_id}"),
+            InlineKeyboardButton(text="+10", callback_data=f"gadmin:bp:ehp:{enemy_id}:10"),
+        ],
+        [
+            InlineKeyboardButton(text="-25", callback_data=f"gadmin:bp:esc:{enemy_id}:-25"),
+            InlineKeyboardButton(text=f"✏️ 🏆 Очки: {enemy.get('score_reward', 0)}", callback_data=f"gadmin:ed:esc:{enemy_id}"),
+            InlineKeyboardButton(text="+25", callback_data=f"gadmin:bp:esc:{enemy_id}:25"),
+        ],
+    ]
+    for m_idx, mv in enumerate(enemy.get("moves", [])):
+        extra = []
+        if mv.get("block"):
+            extra.append(f"щит +{mv['block']}")
+        if mv.get("heal"):
+            extra.append(f"хил +{mv['heal']}")
+        ext_txt = f" ({', '.join(extra)})" if extra else ""
+        lines.append(f"{m_idx + 1}. <b>{mv['name']}</b>: урон <b>{mv.get('dmg', 0)}</b>{ext_txt}")
+        rows.append([InlineKeyboardButton(text=f"⚔️ {mv['name']} ({mv.get('dmg', 0)} ур.)", callback_data=f"gadmin:mv:{enemy_id}:{m_idx}")])
+    rows.append([InlineKeyboardButton(text=f"⬅️ Этап {s_idx + 1}", callback_data=f"gadmin:st:{s_idx}")])
+    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _render_gadmin_move(enemy_id: str, mv_idx: int) -> tuple[str, InlineKeyboardMarkup]:
+    ov = get_game_overrides()
+    cfg = _get_base_cfg_no_mult(ov)
+    enemy, _, _ = _find_enemy_in_cfg(cfg, enemy_id)
+    if not enemy or mv_idx >= len(enemy.get("moves", [])):
+        return "Атака не найдена.", InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data=f"gadmin:en:{enemy_id}")]])
+    mv = enemy["moves"][mv_idx]
+    text = (
+        f"⚔️ <b>{enemy['name']} · {mv['name']}</b>\n"
+        f"Тип: <code>{mv.get('type', 'attack')}</code>\n"
+        f"Урон: <b>{mv.get('dmg', 0)}</b>"
+        + (f" · Щит: <b>{mv['block']}</b>" if "block" in mv else "")
+        + (f" · Хил: <b>{mv['heal']}</b>" if "heal" in mv else "")
+    )
+    rows = [[
+        InlineKeyboardButton(text="-2", callback_data=f"gadmin:bp:mv:{enemy_id}:{mv_idx}:dmg:-2"),
+        InlineKeyboardButton(text=f"✏️ Урон: {mv.get('dmg', 0)}", callback_data=f"gadmin:ed:mv:{enemy_id}:{mv_idx}:dmg"),
+        InlineKeyboardButton(text="+2", callback_data=f"gadmin:bp:mv:{enemy_id}:{mv_idx}:dmg:2"),
+    ]]
+    for extra_field, lbl in (("block", "🛡 Щит"), ("heal", "💚 Хил")):
+        if extra_field in mv:
+            rows.append([
+                InlineKeyboardButton(text="-2", callback_data=f"gadmin:bp:mv:{enemy_id}:{mv_idx}:{extra_field}:-2"),
+                InlineKeyboardButton(text=f"✏️ {lbl}: {mv[extra_field]}", callback_data=f"gadmin:ed:mv:{enemy_id}:{mv_idx}:{extra_field}"),
+                InlineKeyboardButton(text="+2", callback_data=f"gadmin:bp:mv:{enemy_id}:{mv_idx}:{extra_field}:2"),
+            ])
+    rows.append([InlineKeyboardButton(text=f"⬅️ {enemy['name']}", callback_data=f"gadmin:en:{enemy_id}")])
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _render_gadmin_cards(page: int = 0) -> tuple[str, InlineKeyboardMarkup]:
+    ov = get_game_overrides()
+    cfg = _get_base_cfg_no_mult(ov)
+    all_cards = list(cfg["cards"].values())
+    per_page = 6
+    max_page = max(0, (len(all_cards) - 1) // per_page)
+    page = max(0, min(max_page, page))
+    chunk = all_cards[page * per_page:(page + 1) * per_page]
+
+    lines = [f"🃏 <b>КАРТЫ ТАНИ ({page + 1}/{max_page + 1})</b>\nВыберите карту для правки статов (Lv2/Lv3 масштабируются автоматически):\n"]
+    builder = InlineKeyboardBuilder()
+    for c in chunk:
+        lines.append(f"• <b>{c['name']}</b> ({c['cost']} ОД) — {c['short_desc']}")
+        builder.button(text=f"🃏 {c['name']} ({c['cost']} ОД)", callback_data=f"gadmin:cd:{c['id']}")
+    builder.adjust(2)
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton(text="◀️ Стр. 1", callback_data=f"gadmin:bal:cards:{page - 1}"))
+    if page < max_page:
+        nav.append(InlineKeyboardButton(text="Стр. 2 ▶️", callback_data=f"gadmin:bal:cards:{page + 1}"))
+    if nav:
+        builder.row(*nav)
+    builder.row(InlineKeyboardButton(text="⬅️ Баланс", callback_data="gadmin:balance"))
+    return "\n".join(lines), builder.as_markup()
+
+
+def _render_gadmin_card_detail(card_id: str) -> tuple[str, InlineKeyboardMarkup]:
+    ov = get_game_overrides()
+    cfg = _get_base_cfg_no_mult(ov)
+    card = cfg["cards"].get(card_id)
+    if not card:
+        return "Карта не найдена.", InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ К картам", callback_data="gadmin:bal:cards:0")]])
+
+    lv0 = card["levels"][0]
+    lines = [
+        f"🃏 <b>{card['name']}</b> ({'стартовая' if card.get('starter') else 'награда'})",
+        f"💰 Цена: <b>{card['cost']} ОД</b>",
+        f"📝 Lv1: {lv0['desc']}",
+    ]
+    if len(card["levels"]) >= 3:
+        lines.append(f"✨ Lv2: {card['levels'][1]['short_desc']} · Lv3: {card['levels'][2]['short_desc']}")
+
+    rows = [[
+        InlineKeyboardButton(text="-1", callback_data=f"gadmin:bp:cd:{card_id}:cost:-1"),
+        InlineKeyboardButton(text=f"✏️ 💰 ОД: {card['cost']}", callback_data=f"gadmin:ed:cd:{card_id}:cost"),
+        InlineKeyboardButton(text="+1", callback_data=f"gadmin:bp:cd:{card_id}:cost:1"),
+    ]]
+    for field, (lbl, step, _, _) in _CARD_FIELD_META.items():
+        if field != "cost" and field in lv0:
+            cur = lv0[field]
+            rows.append([
+                InlineKeyboardButton(text=f"-{step}", callback_data=f"gadmin:bp:cd:{card_id}:{field}:-{step}"),
+                InlineKeyboardButton(text=f"✏️ {lbl}: {cur}", callback_data=f"gadmin:ed:cd:{card_id}:{field}"),
+                InlineKeyboardButton(text=f"+{step}", callback_data=f"gadmin:bp:cd:{card_id}:{field}:{step}"),
+            ])
+    rows.append([InlineKeyboardButton(text="⬅️ К картам", callback_data="gadmin:bal:cards:0")])
+    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _render_gadmin_allies() -> tuple[str, InlineKeyboardMarkup]:
+    ov = get_game_overrides()
+    cfg = _get_base_cfg_no_mult(ov)
+    liza, rita = cfg["allies"]["liza"], cfg["allies"]["rita"]
+    text = (
+        "👯 <b>ПОДРУГИ: ЛИЗА И РИТА</b>\n\n"
+        f"👱‍♀️ <b>Лиза:</b> КД {liza['cooldown']} х., до ульты {liza['ult']['required_uses']} исп., ульта -{liza['ult']['poison_instant']} + {liza['ult']['poison_stacks']} яда\n"
+        f"💃 <b>Рита:</b> КД {rita['cooldown']} х., до ульты {rita['ult']['required_uses']} исп., ульта +{rita['ult']['heal']} HP / +{rita['ult']['block']} щита / -{rita['ult']['dmg']} ур."
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="👱‍♀️ Настроить Лизу", callback_data="gadmin:al:liza"),
+            InlineKeyboardButton(text="💃 Настроить Риту", callback_data="gadmin:al:rita"),
+        ],
+        [InlineKeyboardButton(text="⬅️ Баланс", callback_data="gadmin:balance")],
+    ])
+    return text, kb
+
+
+def _render_gadmin_ally_detail(ally_id: str) -> tuple[str, InlineKeyboardMarkup]:
+    ov = get_game_overrides()
+    cfg = _get_base_cfg_no_mult(ov)
+    ally = cfg["allies"][ally_id]
+    text = (
+        f"👯 <b>{ally['name']}</b> — {ally['title']}\n\n"
+        f"• Скилл 1: {ally['skills'][0]['desc']}\n"
+        f"• Скилл 2: {ally['skills'][1]['desc']}\n"
+        f"• Ульта: {ally['ult']['desc']}"
+    )
+    rows = []
+    for field, lbl, step, _, _ in _ALLY_FIELD_META[ally_id]:
+        _, cur, _, _, _ = _read_spec_info(f"al:{ally_id}:{field}")
+        rows.append([
+            InlineKeyboardButton(text=f"-{step}", callback_data=f"gadmin:bp:al:{ally_id}:{field}:-{step}"),
+            InlineKeyboardButton(text=f"✏️ {lbl}: {cur}", callback_data=f"gadmin:ed:al:{ally_id}:{field}"),
+            InlineKeyboardButton(text=f"+{step}", callback_data=f"gadmin:bp:al:{ally_id}:{field}:{step}"),
+        ])
+    rows.append([InlineKeyboardButton(text="⬅️ Подруги", callback_data="gadmin:bal:allies")])
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _render_gadmin_multipliers() -> tuple[str, InlineKeyboardMarkup]:
+    ov = get_game_overrides()
+    mult = get_client_game_config(ov)["multipliers"]
+    lines = ["⚡ <b>ГЛОБАЛЬНЫЕ МНОЖИТЕЛИ ИГРЫ</b>\nПозволяют сразу поменять сложность или запустить ивент x2 очков:\n"]
+    rows = []
+    for key, (lbl, _, _) in _MULT_FIELD_META.items():
+        val = mult[key]
+        lines.append(f"• {lbl}: <b>x{val}</b>")
+        rows.append([InlineKeyboardButton(text=f"✏️ {lbl} (сейчас x{val})", callback_data=f"gadmin:ed:mult:{key}")])
+        rows.append([
+            InlineKeyboardButton(text="0.75x", callback_data=f"gadmin:mset:{key}:0.75"),
+            InlineKeyboardButton(text="1.0x", callback_data=f"gadmin:mset:{key}:1.0"),
+            InlineKeyboardButton(text="1.5x", callback_data=f"gadmin:mset:{key}:1.5"),
+            InlineKeyboardButton(text="2.0x", callback_data=f"gadmin:mset:{key}:2.0"),
+        ])
+    rows.append([InlineKeyboardButton(text="⬅️ Баланс", callback_data="gadmin:balance")])
+    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _render_gadmin_players(page: int = 0) -> tuple[str, InlineKeyboardMarkup]:
+    players = get_game_leaderboard(limit=200)
+    if not players:
+        return (
+            "👥 <b>ИГРОКИ В БД</b>\n\nТаблица лидеров пока пуста.",
+            InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Админ-панель игры", callback_data="gadmin:home")]]),
+        )
+    per_page = 6
+    max_page = max(0, (len(players) - 1) // per_page)
+    page = max(0, min(max_page, page))
+    chunk = players[page * per_page:(page + 1) * per_page]
+
+    lines = [f"👥 <b>ИГРОКИ В БД ({len(players)} чел., стр. {page + 1}/{max_page + 1})</b>\nНажмите на игрока для редактирования:\n"]
+    builder = InlineKeyboardBuilder()
+    for p in chunk:
+        uname = f"@{html.escape(p['username'])}" if p["username"] else f"id:{p['user_id']}"
+        lines.append(f"{p['rank']}. <b>{html.escape(p['display_name'])}</b> ({uname}) — <b>{p['best_score']}</b> очк. · эт.{p['max_stage']}/8 · поб.{p['wins_count']}")
+        builder.row(InlineKeyboardButton(
+            text=f"#{p['rank']} {p['display_name'][:18]} · {p['best_score']} очк.",
+            callback_data=f"gadmin:pl:{p['user_id']}"
+        ))
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton(text="◀️ Назад", callback_data=f"gadmin:players:{page - 1}"))
+    if page < max_page:
+        nav.append(InlineKeyboardButton(text="Дальше ▶️", callback_data=f"gadmin:players:{page + 1}"))
+    if nav:
+        builder.row(*nav)
+    builder.row(InlineKeyboardButton(text="⬅️ Админ-панель игры", callback_data="gadmin:home"))
+    return "\n".join(lines), builder.as_markup()
+
+
+def _render_gadmin_player_detail(uid: int) -> tuple[str, InlineKeyboardMarkup]:
+    p = get_player_game_stats(uid)
+    if not p:
+        return "Игрок не найден в БД.", InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ К игрокам", callback_data="gadmin:players:0")]])
+    uname = f"@{html.escape(p['username'])}" if p["username"] else "без username"
+    turns = p["best_turns"] if p.get("best_turns") else "—"
+    text = (
+        f"👤 <b>{html.escape(p['display_name'])}</b> ({uname})\n"
+        f"🆔 ID: <code>{p['user_id']}</code>\n\n"
+        f"🏆 Лучшие очки: <b>{p['best_score']}</b>\n"
+        f"📍 Макс. этап: <b>{p['max_stage']} / 8</b>\n"
+        f"👑 Побед: <b>{p['wins_count']}</b> · Лучший забег: <b>{turns}</b> х.\n"
+        f"🎮 Всего забегов: <b>{p['total_runs']}</b> · Урон: <b>{p['total_damage']}</b>"
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="-100 очк.", callback_data=f"gadmin:pladd:{uid}:-100"),
+            InlineKeyboardButton(text="+100 очк.", callback_data=f"gadmin:pladd:{uid}:100"),
+            InlineKeyboardButton(text="+500 очк.", callback_data=f"gadmin:pladd:{uid}:500"),
+        ],
+        [
+            InlineKeyboardButton(text="✏️ Очки", callback_data=f"gadmin:ed:pl:{uid}:best_score"),
+            InlineKeyboardButton(text="✏️ Этап (0-8)", callback_data=f"gadmin:ed:pl:{uid}:max_stage"),
+        ],
+        [
+            InlineKeyboardButton(text="✏️ Победы", callback_data=f"gadmin:ed:pl:{uid}:wins_count"),
+            InlineKeyboardButton(text="✏️ Имя в топе", callback_data=f"gadmin:ed:pl:{uid}:display_name"),
+        ],
+        [
+            InlineKeyboardButton(text="🧹 Обнулить (оставить имя)", callback_data=f"gadmin:plreset:{uid}"),
+            InlineKeyboardButton(text="🗑 Удалить", callback_data=f"gadmin:pldel:{uid}"),
+        ],
+        [InlineKeyboardButton(text="⬅️ К списку игроков", callback_data="gadmin:players:0")],
+    ])
+    return text, kb
+
+
+def _render_gadmin_settings() -> tuple[str, InlineKeyboardMarkup]:
+    cfg = get_client_game_config()
+    st = cfg["admin_settings"]
+    maint_txt = "🔴 ВКЛ (игроки не могут начать)" if st["maintenance"] else "🟢 ВЫКЛ"
+    freeze_txt = "❄️ ВКЛ (очки временно не пишутся)" if st["freeze_leaderboard"] else "🟢 ВЫКЛ"
+    ann_txt = html.escape(st["announcement"]) if st["announcement"] else "не задан"
+    text = (
+        "🎛 <b>РЕЖИМЫ ИГРЫ И ИВЕНТЫ</b>\n\n"
+        f"🚧 <b>Техработы:</b> {maint_txt}\n"
+        f"💬 <b>Сообщение техработ:</b> {html.escape(st['maintenance_msg'])}\n\n"
+        f"❄️ <b>Заморозка рейтинга:</b> {freeze_txt}\n"
+        f"📢 <b>Баннер в меню игры:</b> {ann_txt}"
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"🚧 Техработы: {'ВЫКЛЮЧИТЬ' if st['maintenance'] else 'ВКЛЮЧИТЬ'}", callback_data="gadmin:tog:maint")],
+        [InlineKeyboardButton(text="✏️ Текст техработ", callback_data="gadmin:ed:st:maintenance_msg")],
+        [InlineKeyboardButton(text=f"❄️ Заморозка топа: {'РАЗМОРОЗИТЬ' if st['freeze_leaderboard'] else 'ЗАМОРОЗИТЬ'}", callback_data="gadmin:tog:freeze")],
+        [
+            InlineKeyboardButton(text="📢 Задать баннер", callback_data="gadmin:ed:st:announcement"),
+            InlineKeyboardButton(text="🗑 Убрать баннер", callback_data="gadmin:clr:ann"),
+        ],
+        [InlineKeyboardButton(text="⬅️ Админ-панель игры", callback_data="gadmin:home")],
+    ])
+    return text, kb
+
+
+def _render_gadmin_stats() -> tuple[str, InlineKeyboardMarkup]:
+    agg = get_game_aggregate_stats()
+    stage_names = {0: "Старт (0)"}
+    for b in BOSSES:
+        stage_names[b["stage"]] = f"{b['stage']}. {b['name']}"
+    funnel = [f"• {stage_names.get(k, f'Этап {k}')}: <b>{v}</b> чел." for k, v in sorted(agg["stage_counts"].items())]
+    text = (
+        "📊 <b>СВОДКА ИГРОВОЙ БД</b>\n\n"
+        f"👥 Всего игроков: <b>{agg['total_players']}</b>\n"
+        f"🎮 Всего забегов: <b>{agg['total_runs']}</b>\n"
+        f"👑 Игроков дошедших до победы: <b>{agg['winners_count']}</b> (всего побед: {agg['total_wins']})\n"
+        f"🏆 Абсолютный рекорд: <b>{agg['top_score']} очк.</b>\n"
+        f"💥 Суммарный урон по бывшим: <b>{agg['total_damage']}</b>\n\n"
+        "<b>Распределение по макс. этапу:</b>\n" + ("\n".join(funnel) if funnel else "пока пусто")
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔄 Обновить сводку", callback_data="gadmin:stats")],
+        [InlineKeyboardButton(text="⬅️ Админ-панель игры", callback_data="gadmin:home")],
+    ])
+    return text, kb
+
+
+def _render_gadmin_reset_scores_prompt() -> tuple[str, InlineKeyboardMarkup]:
+    agg = get_game_aggregate_stats()
+    text = (
+        "🧹 <b>ОБНУЛЕНИЕ РЕЙТИНГА (С СОХРАНЕНИЕМ ИМЁН)</b>\n\n"
+        f"Сейчас в таблице лидеров: <b>{agg['total_players']}</b> игроков.\n\n"
+        "При подтверждении у ВСЕХ игроков обнулятся:\n"
+        "• очки (<code>best_score = 0</code>)\n"
+        "• макс. этап (<code>max_stage = 0</code>)\n"
+        "• победы, забеги, урон и лучшие ходы\n\n"
+        "✅ <b>Имена и @username останутся в таблице лидеров!</b>"
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Да, обнулить всем (имена оставить)", callback_data="gadmin:reset_confirm")],
+        [InlineKeyboardButton(text="❌ Отмена", callback_data="gadmin:home")],
+    ])
+    return text, kb
+
+
+async def _edit_callback_screen(callback: CallbackQuery, text: str, kb: InlineKeyboardMarkup):
+    try:
+        await callback.message.edit_text(text, reply_markup=kb)
+    except TelegramBadRequest as e:
+        if "message is not modified" not in str(e.message).lower():
+            logging.debug(f"gadmin edit note: {e.message}")
+
+
+# --- Навигация выбора режима (Реакции vs Игры) ---
+
+@dp.message(F.text.in_({"⬅️ Выбор режима", "🔙 Выбор режима", "Выбор режима"}), any_state)
+async def cmd_switch_root_mode(message: types.Message, state: FSMContext):
+    await state.clear()
+    if not is_admin(message.from_user):
+        return
+    await message.reply(_get_root_menu_text(), reply_markup=get_root_admin_inline_keyboard())
+    if message.chat.type == "private":
+        await message.answer("👇 Выберите режим:", reply_markup=get_root_reply_keyboard())
+
+
+@dp.message(F.text.in_({"💩 Реакции", "Реакции"}), any_state)
+async def cmd_mode_reactions(message: types.Message, state: FSMContext):
+    await state.clear()
+    if not is_admin(message.from_user):
+        return
+    await message.reply(_get_reactions_menu_text(), reply_markup=get_all_profiles_inline_keyboard())
+    if message.chat.type == "private":
+        await message.answer("👇 Кнопки раздела «Реакции» готовы:", reply_markup=get_reactions_reply_keyboard())
+
+
+@dp.message(F.text.in_({"🎮 Игры", "Игры"}), any_state)
+async def cmd_mode_games(message: types.Message, state: FSMContext):
+    await state.clear()
+    if not is_admin(message.from_user):
+        return
+    text, kb = _render_gadmin_home()
+    await message.reply(text, reply_markup=kb)
+    if message.chat.type == "private":
+        await message.answer("👇 Кнопки раздела «Игры и Админка» готовы:", reply_markup=get_games_reply_keyboard())
+
+
+@dp.message(F.text == "🛠 Админ-панель игры", any_state)
+async def cmd_game_admin_reply(message: types.Message, state: FSMContext):
+    await state.clear()
+    if not is_admin(message.from_user):
+        return
+    text, kb = _render_gadmin_home()
+    await message.reply(text, reply_markup=kb)
+
+
+@dp.message(F.text == "⚙️ Баланс (ХП/Урон)", any_state)
+async def cmd_game_balance_reply(message: types.Message, state: FSMContext):
+    await state.clear()
+    if not is_admin(message.from_user):
+        return
+    text, kb = _render_gadmin_balance()
+    await message.reply(text, reply_markup=kb)
+
+
+@dp.message(F.text == "🧹 Сбросить рейтинг", any_state)
+async def cmd_game_reset_reply(message: types.Message, state: FSMContext):
+    await state.clear()
+    if not is_admin(message.from_user):
+        return
+    text, kb = _render_gadmin_reset_scores_prompt()
+    await message.reply(text, reply_markup=kb)
+
+
+@dp.message(F.text == "📊 Сводка игроков", any_state)
+async def cmd_game_stats_reply(message: types.Message, state: FSMContext):
+    await state.clear()
+    if not is_admin(message.from_user):
+        return
+    text, kb = _render_gadmin_stats()
+    await message.reply(text, reply_markup=kb)
+
+
+@dp.callback_query(F.data.startswith("menu_mode:"))
+async def cb_menu_mode(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ только для владельца", show_alert=True)
+        return
+    mode = callback.data.split(":", 1)[1]
+    if mode == "reactions":
+        await _edit_callback_screen(callback, _get_reactions_menu_text(), get_all_profiles_inline_keyboard())
+        if callback.message and callback.message.chat.type == "private":
+            await callback.message.answer("👇 Клавиатура «Реакции» включена:", reply_markup=get_reactions_reply_keyboard())
+    elif mode == "games":
+        text, kb = _render_gadmin_home()
+        await _edit_callback_screen(callback, text, kb)
+        if callback.message and callback.message.chat.type == "private":
+            await callback.message.answer("👇 Клавиатура «Игры и Админка» включена:", reply_markup=get_games_reply_keyboard())
+    else:
+        await _edit_callback_screen(callback, _get_root_menu_text(), get_root_admin_inline_keyboard())
+        if callback.message and callback.message.chat.type == "private":
+            await callback.message.answer("👇 Главное меню выбора режима:", reply_markup=get_root_reply_keyboard())
+    await callback.answer()
+
+
+# --- Callback'и Админ-панели Игры ---
+
+@dp.callback_query(F.data.startswith("gadmin:"))
+async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ только для владельца", show_alert=True)
+        return
+
+    parts = callback.data.split(":")
+    action = parts[1] if len(parts) > 1 else "home"
+
+    if action != "ed":
+        await state.clear()
+
+    if action == "home":
+        text, kb = _render_gadmin_home()
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+    if action == "launch_here":
+        await _launch_game_in_chat(callback.message.chat, callback.from_user, callback.message)
+        await callback.answer("Карточка игры отправлена!")
+        return
+
+    if action == "balance":
+        text, kb = _render_gadmin_balance()
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+    if action == "bal":
+        sub = parts[2] if len(parts) > 2 else "hero"
+        if sub == "hero":
+            text, kb = _render_gadmin_hero()
+        elif sub == "enemies":
+            text, kb = _render_gadmin_stages()
+        elif sub == "cards":
+            page = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
+            text, kb = _render_gadmin_cards(page)
+        elif sub == "allies":
+            text, kb = _render_gadmin_allies()
+        elif sub == "mult":
+            text, kb = _render_gadmin_multipliers()
+        elif sub == "diff":
+            diffs = summarize_game_overrides(get_game_overrides())
+            text = "📋 <b>АКТИВНЫЕ ПРАВКИ БАЛАНСА В БД:</b>\n\n" + ("\n".join(diffs) if diffs else "Все настройки по умолчанию.")
+            kb = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="♻️ Сбросить всё к базе", callback_data="gadmin:bal:reset_prompt")],
+                [InlineKeyboardButton(text="⬅️ Баланс", callback_data="gadmin:balance")],
+            ])
+        elif sub == "reset_prompt":
+            text = "⚠️ <b>Сбросить баланс (ХП, урон, ОД, множители) к заводским значениям?</b>"
+            kb = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="✅ Да, сбросить баланс", callback_data="gadmin:bal:reset_confirm")],
+                [InlineKeyboardButton(text="❌ Отмена", callback_data="gadmin:balance")],
+            ])
+        elif sub == "reset_confirm":
+            ov = get_game_overrides()
+            kept_settings = ov.get("settings")
+            save_game_overrides({"settings": kept_settings} if kept_settings else {})
+            text, kb = _render_gadmin_balance()
+            await _edit_callback_screen(callback, f"✅ Баланс сброшен к стандартному!\n\n{text}", kb)
+            await callback.answer("Баланс сброшен!")
+            return
+        else:
+            text, kb = _render_gadmin_balance()
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+    if action == "st":
+        text, kb = _render_gadmin_stage_detail(int(parts[2]))
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+    if action == "en":
+        text, kb = _render_gadmin_enemy(parts[2])
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+    if action == "mv":
+        text, kb = _render_gadmin_move(parts[2], int(parts[3]))
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+    if action == "cd":
+        text, kb = _render_gadmin_card_detail(parts[2])
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+    if action == "al":
+        text, kb = _render_gadmin_ally_detail(parts[2])
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+    if action == "mset":
+        key, val = parts[2], float(parts[3])
+        _write_spec_value(f"mult:{key}", val)
+        text, kb = _render_gadmin_multipliers()
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer(f"Множитель x{val}")
+        return
+
+    if action == "bp":
+        delta = int(parts[-1])
+        spec = ":".join(parts[2:-1])
+        _, cur_val, _, _, _ = _read_spec_info(spec)
+        ok, summary = _write_spec_value(spec, int(cur_val) + delta)
+        back = _spec_back_cb(spec)
+        text, kb = _render_gadmin_by_cb(back)
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer(re.sub(r"<[^>]+>", "", summary) if ok else summary)
+        return
+
+    if action == "ed":
+        spec = ":".join(parts[2:])
+        label, cur_val, kind_type, lo, hi = _read_spec_info(spec)
+        back = _spec_back_cb(spec)
+        await state.set_state(GameAdminFlow.waiting_for_value)
+        await state.update_data(spec=spec, back=back)
+        hint = f"число от {lo} до {hi}" if kind_type in ("int", "float") else f"текст (до {hi} симв.)"
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data=back)]])
+        await callback.message.answer(
+            f"✍️ <b>Редактирование в БД:</b> {html.escape(label)}\n"
+            f"Текущее значение: <code>{html.escape(str(cur_val))}</code>\n\n"
+            f"Отправьте новое значение ({hint}):",
+            reply_markup=kb,
+        )
+        await callback.answer()
+        return
+
+    if action == "players":
+        page = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+        text, kb = _render_gadmin_players(page)
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+    if action == "pl":
+        text, kb = _render_gadmin_player_detail(int(parts[2]))
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+    if action == "pladd":
+        uid, delta = int(parts[2]), int(parts[3])
+        p = get_player_game_stats(uid)
+        if p:
+            admin_update_player_score(uid, "best_score", p["best_score"] + delta)
+        text, kb = _render_gadmin_player_detail(uid)
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer(f"Очки {'+' if delta >= 0 else ''}{delta}")
+        return
+
+    if action == "plreset":
+        uid = int(parts[2])
+        admin_reset_single_player_keep_name(uid)
+        text, kb = _render_gadmin_player_detail(uid)
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer("Очки игрока обнулены, имя оставлено!")
+        return
+
+    if action == "pldel":
+        uid = int(parts[2])
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🗑 Да, удалить полностью", callback_data=f"gadmin:pldelok:{uid}")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data=f"gadmin:pl:{uid}")],
+        ])
+        await _edit_callback_screen(callback, f"⚠️ Полностью удалить игрока <code>{uid}</code> из таблицы <code>game_scores</code>?", kb)
+        await callback.answer()
+        return
+
+    if action == "pldelok":
+        uid = int(parts[2])
+        admin_delete_game_player(uid)
+        text, kb = _render_gadmin_players(0)
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer("Игрок удалён из БД!")
+        return
+
+    if action == "reset_prompt":
+        text, kb = _render_gadmin_reset_scores_prompt()
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+    if action == "reset_confirm":
+        count = reset_all_game_scores_keep_names()
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🏆 Посмотреть таблицу лидеров", callback_data="gadmin:players:0")],
+            [InlineKeyboardButton(text="⬅️ Админ-панель игры", callback_data="gadmin:home")],
+        ])
+        await _edit_callback_screen(
+            callback,
+            f"✅ <b>Рейтинг обнулён у {count} игроков!</b>\n\n"
+            "Все имена и <code>@username</code> сохранены в таблице с результатом <b>0 очк.</b>",
+            kb,
+        )
+        await callback.answer(f"Обнулено игроков: {count}", show_alert=True)
+        return
+
+    if action == "settings":
+        text, kb = _render_gadmin_settings()
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+    if action == "tog":
+        flag = parts[2]
+        ov = get_game_overrides()
+        st = ov.setdefault("settings", {})
+        if flag == "maint":
+            st["maintenance"] = not bool(st.get("maintenance", False))
+        elif flag == "freeze":
+            st["freeze_leaderboard"] = not bool(st.get("freeze_leaderboard", False))
+        save_game_overrides(ov)
+        text, kb = _render_gadmin_settings()
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer("Настройка переключена!")
+        return
+
+    if action == "clr":
+        ov = get_game_overrides()
+        ov.setdefault("settings", {})["announcement"] = ""
+        save_game_overrides(ov)
+        text, kb = _render_gadmin_settings()
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer("Баннер очищен!")
+        return
+
+    if action == "stats":
+        text, kb = _render_gadmin_stats()
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+
+def _render_gadmin_by_cb(cb_str: str) -> tuple[str, InlineKeyboardMarkup]:
+    parts = cb_str.split(":")
+    act = parts[1] if len(parts) > 1 else "home"
+    if act == "bal" and len(parts) > 2 and parts[2] == "hero":
+        return _render_gadmin_hero()
+    if act == "en":
+        return _render_gadmin_enemy(parts[2])
+    if act == "mv":
+        return _render_gadmin_move(parts[2], int(parts[3]))
+    if act == "cd":
+        return _render_gadmin_card_detail(parts[2])
+    if act == "al":
+        return _render_gadmin_ally_detail(parts[2])
+    if act == "bal" and len(parts) > 2 and parts[2] == "mult":
+        return _render_gadmin_multipliers()
+    if act == "pl":
+        return _render_gadmin_player_detail(int(parts[2]))
+    if act == "settings":
+        return _render_gadmin_settings()
+    return _render_gadmin_home()
+
+
+@dp.message(GameAdminFlow.waiting_for_value, F.text)
+async def process_game_admin_value(message: types.Message, state: FSMContext):
+    if not is_admin(message.from_user):
+        await state.clear()
+        return
+    data = await state.get_data()
+    spec = data.get("spec", "")
+    back = data.get("back", "gadmin:home")
+    raw = (message.text or "").strip()
+
+    if raw.lower() in ("/cancel", "отмена", "❌ отмена"):
+        await state.clear()
+        text, kb = _render_gadmin_by_cb(back)
+        await message.reply(f"Отменено.\n\n{text}", reply_markup=kb)
+        return
+
+    try:
+        ok, summary = _write_spec_value(spec, raw)
+    except ValueError:
+        await message.reply("⚠️ Введите корректное число (или /cancel для отмены).")
+        return
+
+    if not ok:
+        await message.reply(f"⚠️ {summary}")
+        return
+
+    await state.clear()
+    text, kb = _render_gadmin_by_cb(back)
+    await message.reply(f"✅ <b>Сохранено в БД:</b> {summary}\n\n{text}", reply_markup=kb)
 
 
 @dp.message(Command(commands=["debug"]))
@@ -2049,8 +3203,10 @@ async def game_config_api(request):
     user_payload = verify_game_token(token)
     player_stats = None
     uid = None
+    un = ""
     if user_payload and user_payload.get("uid"):
         uid = int(user_payload["uid"])
+        un = str(user_payload.get("un", ""))
         player_stats = get_player_game_stats(uid)
 
     lb_meta = get_game_leaderboard_meta(uid)
@@ -2058,9 +3214,10 @@ async def game_config_api(request):
         "ok": True,
         "player": {
             "user_id": user_payload.get("uid") if user_payload else 0,
-            "username": user_payload.get("un", "") if user_payload else "",
+            "username": un,
             "display_name": user_payload.get("fn", "Гость") if user_payload else "Гость",
             "authorized": bool(user_payload),
+            "is_admin": _is_admin_identity(uid, un),
             "stats": player_stats,
         },
         "game": get_client_game_config(),
@@ -2099,6 +3256,19 @@ async def game_score_api(request):
     won = bool(body.get("won", False))
     turns = max(1, min(9999, int(body.get("turns", 1))))
     damage = max(0, min(999999, int(body.get("damage", 0))))
+
+    cfg = get_client_game_config()
+    if cfg.get("admin_settings", {}).get("freeze_leaderboard"):
+        lb_meta = get_game_leaderboard_meta(uid)
+        return web.json_response({
+            "ok": True,
+            "frozen": True,
+            "stats": get_player_game_stats(uid),
+            "tg_synced": False,
+            "leaderboard": get_game_leaderboard(limit=50),
+            "total_players": lb_meta["total_players"],
+            "player_rank": lb_meta["player_rank"],
+        })
 
     stats = submit_game_run(
         user_id=uid,

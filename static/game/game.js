@@ -153,6 +153,32 @@
     const best = PLAYER.stats ? PLAYER.stats.best_score : 0;
     const wins = PLAYER.stats ? PLAYER.stats.wins_count : 0;
     $("player-best-label").textContent = `Рекорд: ${best} · Побед: ${wins}`;
+
+    const banner = $("admin-event-banner");
+    const st = (CONFIG && CONFIG.admin_settings) || {};
+    const mult = (CONFIG && CONFIG.multipliers) || {};
+    const maint = !!st.maintenance && !PLAYER.is_admin;
+    const notes = [];
+    if (st.maintenance) {
+      notes.push(PLAYER.is_admin ? "РЕЖИМ ТЕХРАБОТ (тест для админа)" : (st.maintenance_msg || "Техработы — скоро вернёмся!"));
+    }
+    if (st.freeze_leaderboard) notes.push("Рейтинг заморожен (очки временно не пишутся)");
+    if (mult.score && mult.score !== 1) notes.push(`Очки x${mult.score}`);
+    if (st.announcement) notes.push(st.announcement);
+
+    if (banner) {
+      if (notes.length) {
+        banner.className = maint ? "event-banner is-maint" : "event-banner";
+        banner.innerHTML = `${ico(maint ? "lock" : "trophy", "px-ico-sm")}<span>${escHtml(notes.join(" · "))}</span>`;
+      } else {
+        banner.className = "event-banner hidden";
+        banner.innerHTML = "";
+      }
+    }
+    const startBtn = $("btn-start-run");
+    const tutBtn = $("btn-tutorial");
+    if (startBtn) startBtn.disabled = maint;
+    if (tutBtn) tutBtn.disabled = maint;
   }
 
   function renderStoryLinesHtml(lines) {
@@ -567,6 +593,7 @@
 
   function startNewRun(forceTut = false) {
     if (!CONFIG) return;
+    if (CONFIG.admin_settings && CONFIG.admin_settings.maintenance && !PLAYER.is_admin) return;
     window.GameSFX.click();
     const starterDeck = [];
     const cardLevels = {};
@@ -1067,7 +1094,8 @@
     if (!overlay) return;
     const fxDesc = $("ult-fx-desc");
     if (fxDesc) {
-      fxDesc.textContent = `-${dealt} ур. сквозь броню · +12 Щит · СТАН (1 ход)`;
+      const ult = getUltInfo();
+      fxDesc.textContent = `-${dealt} ур. сквозь броню · +${ult.block} Щит · СТАН (1 ход)`;
     }
     overlay.classList.remove("hidden");
     triggerAnim(overlay, "ult-overlay");
@@ -1212,24 +1240,28 @@
         ultNote = " -> УЛЬТА ПОДРУГИ ГОТОВА!";
       }
 
+      const sk = (ally.skills || []).find((s) => s.id === skillId) || {};
       if (skillId === "liza_shield") {
-        addHeroBlock(14);
+        const blk = sk.block ?? 14;
+        const dmgVal = sk.dmg ?? 6;
+        addHeroBlock(blk);
         h.reflectTurns = 1;
-        const dealt = dealDamageToBoss(6, { pierce: true, direct: false, applyDepression: false });
+        const dealt = dealDamageToBoss(dmgVal, { pierce: true, direct: false, applyDepression: false });
         cutinTitle = "Черствая тварь";
-        cutinEffect = `+14 Щита, Отражение 50% и -${dealt} HP!${ultNote}`;
-        msg = `Лиза: «Я бессердечная черствая тварь!» (+14 Брони, Отражение, -${dealt} HP)${ultNote}`;
+        cutinEffect = `+${blk} Щита, Отражение 50% и -${dealt} HP!${ultNote}`;
+        msg = `Лиза: «Я бессердечная черствая тварь!» (+${blk} Брони, Отражение, -${dealt} HP)${ultNote}`;
       } else if (skillId === "liza_table") {
         b.block = 0;
         b.atkBonus = 0;
         b.weakTurns = Math.max(b.weakTurns, 2);
-        const dealt = dealDamageToBoss(8, { pierce: true, direct: false, applyDepression: false });
+        const dmgVal = sk.dmg ?? 8;
+        const dealt = dealDamageToBoss(dmgVal, { pierce: true, direct: false, applyDepression: false });
         window.GameSFX.hit();
         cutinTitle = "Где табличка?!";
         cutinEffect = `Сняла броню/ярость, -${dealt} HP и -35% АТК!${ultNote}`;
         msg = `Лиза: «Где табличка?! А минусы будут?!» (снята броня/ярость, -${dealt} HP, враг ослаблен)${ultNote}`;
       } else if (skillId === "rita_bat") {
-        const base = (!b.isCreep && b.rating >= 8) ? 26 : 18;
+        const base = (!b.isCreep && b.rating >= 8) ? (sk.dmg_high ?? 26) : (sk.dmg ?? 18);
         const dealt = dealDamageToBoss(base, { pierce: true, direct: false, applyDepression: false });
         b.weakTurns = Math.max(b.weakTurns, 2);
         window.GameSFX.heavyHit();
@@ -1237,7 +1269,7 @@
         cutinEffect = `-${dealt} HP сквозь броню и -35% АТК врага!${ultNote}`;
         msg = `Рита с битой от бабушки! -${dealt} HP сквозь броню + враг ослаблен!${ultNote}`;
       } else if (skillId === "rita_carbonara") {
-        const healed = healHero(18);
+        const healed = healHero(sk.heal ?? 18);
         h.poison = 0;
         h.burn = 0;
         h.vulnerableTurns = 0;
@@ -1592,7 +1624,8 @@
       ? CONFIG.bosses.length
       : (state.boss && state.boss.isCreep ? state.stageIndex : state.stageIndex + 1);
     if (won) {
-      state.score += 500;
+      const scoreMult = (CONFIG.multipliers && CONFIG.multipliers.score != null) ? CONFIG.multipliers.score : 1;
+      state.score += Math.round(500 * scoreMult);
       window.GameSFX.win();
       $("end-badge").innerHTML = `${ico("trophy", "px-ico-sm")} ПОЛНАЯ ПОБЕДА!`;
       $("end-title").innerHTML = `ВСЕ БЫВШИЕ ОПУЩЕНЫ В ${ico("poop", "px-ico-md")}!`;

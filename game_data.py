@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import hmac
 import json
@@ -1357,12 +1358,297 @@ TUTORIAL_STEPS = [
 ]
 
 
-def get_client_game_config() -> dict:
+def _load_db_overrides() -> dict:
+    """Лениво загружает переопределения баланса из БД без жёсткой циклической зависимости."""
+    try:
+        from database import get_game_overrides
+        return get_game_overrides()
+    except Exception:
+        return {}
+
+
+def _scale_stat_positive(val: int | float, mult: float) -> int:
+    if val <= 0:
+        return int(val)
+    return max(1, int(round(val * mult)))
+
+
+def _rebuild_card_level_texts(card_id: str, lv: dict, base_desc: str, base_short: str) -> tuple[str, str]:
+    """Синхронизирует описания уровня карты с актуальными числовыми статами."""
+    if card_id == "chair_pgvgv":
+        d, st = int(lv.get("dmg", 15)), int(round(float(lv.get("stun", 0.25)) * 100))
+        return f"{d} ур. · {st}% стан", f"{d} урона. Шанс {st}% оглушить врага на 1 ход."
+    if card_id == "idi_v_pen":
+        d, b, a = int(lv.get("dmg", 6)), int(lv.get("block", 7)), int(lv.get("atk_strip", 3))
+        return f"{d} ур. · +{b} щит", f"{d} урона, +{b} Брони и снимает до {a} усиления атаки врага."
+    if card_id == "fact":
+        d, e, pct = int(lv.get("dmg", 5)), int(lv.get("energy", 1)), int(round(float(lv.get("hp_pct", 0.5)) * 100))
+        return f"{d} пробив · +{e} ОД", f"{d} урона сквозь броню. Если у врага <= {pct}% HP: +{e} ОД."
+    if card_id == "tarelochnitsa":
+        d, w = int(lv.get("dmg", 4)), int(lv.get("weak", 2))
+        return f"{d} ур. · {w}х -35% АТК", f"{d} урона и ослабляет атаки врага на 35% на {w} хода."
+    if card_id == "steal_plates":
+        d, b = int(lv.get("dmg", 9)), int(lv.get("block", 5))
+        return f"Кража+{b} · {d} ур.", f"Крадёт всю броню врага себе, ещё +{b} Брони и {d} урона."
+    if card_id == "balms_6":
+        p = int(lv.get("poison", 5))
+        return f"{p} стаков Яда", f"Вешает {p} стаков Яда (враг теряет HP каждый ход)."
+    if card_id == "true_crime":
+        hl, b, rg = int(lv.get("heal", 6)), int(lv.get("block", 5)), int(lv.get("rage", 15))
+        return f"+{hl} HP · +{b} щит", f"+{hl} HP Выдержки, +{b} Брони и +{rg}% Ярости Бийска."
+    if card_id == "upsell_inflave":
+        b, hl, dr = int(lv.get("block", 10)), int(lv.get("heal", 8)), int(lv.get("draw", 2))
+        return f"+{b} щит · +{hl} HP · +{dr}к", f"+{b} Брони, +{hl} HP и добор {dr} карт."
+    if card_id == "threat_contract":
+        bs, mu, rg = int(lv.get("base", 12)), round(float(lv.get("mult", 1.5)), 2), int(lv.get("rage", 15))
+        return f"{bs}+{mu}x уёб. ур.", f"{bs} + ({mu} × рейтинг врага) урона. +{rg}% Ярости."
+    if card_id == "biysk_bar":
+        d, sd, e, rg = int(lv.get("dmg", 13)), int(lv.get("self_dmg", 5)), int(lv.get("energy", 2)), int(lv.get("rage", 25))
+        return f"{d} ур. · +{e} ОД · -{sd} HP", f"{d} урона, себе -{sd} HP, +{e} Энергии и +{rg}% Ярости!"
+    if card_id == "poop_stamp":
+        d, vl, dr = int(lv.get("dmg", 0)), int(lv.get("vuln", 2)), int(lv.get("draw", 1))
+        dmg_part = f"{d} ур. и " if d > 0 else ""
+        short_pre = f"{d} ур. · " if d > 0 else ""
+        return f"{short_pre}{vl}х +35% · +{dr}к", f"{dmg_part}Метка: враг получает +35% урона на {vl} х. + {dr} карта."
+    if card_id == "pohui":
+        b, dr, rg = int(lv.get("block", 15)), int(lv.get("draw", 1)), int(lv.get("rage", 0))
+        rg_txt = f" и +{rg}% Ярости" if rg > 0 else ""
+        return f"+{b} щит · +{dr}к · чист.", f"+{b} Брони, снимает все дебаффы, +{dr} карты{rg_txt}."
+    return base_short, base_desc
+
+
+def _apply_enemy_override(enemy: dict, ov: dict | None, hp_mult: float, dmg_mult: float, score_mult: float):
+    """Применяет правки ХП, очков и атак + глобальные множители к боссу или крипу."""
+    ov = ov or {}
+    if "max_hp" in ov:
+        enemy["max_hp"] = max(1, int(ov["max_hp"]))
+    if hp_mult != 1.0:
+        enemy["max_hp"] = _scale_stat_positive(enemy["max_hp"], hp_mult)
+
+    if "score_reward" in ov:
+        enemy["score_reward"] = max(0, int(ov["score_reward"]))
+    if score_mult != 1.0:
+        enemy["score_reward"] = max(0, int(round(enemy.get("score_reward", 0) * score_mult)))
+
+    move_ovs = ov.get("moves") if isinstance(ov.get("moves"), dict) else {}
+    for idx, mv in enumerate(enemy.get("moves", [])):
+        m_ov = move_ovs.get(str(idx)) or move_ovs.get(mv.get("id", "")) or {}
+        if "dmg" in m_ov:
+            mv["dmg"] = max(0, int(m_ov["dmg"]))
+        if "block" in m_ov:
+            mv["block"] = max(0, int(m_ov["block"]))
+        if "heal" in m_ov:
+            mv["heal"] = max(0, int(m_ov["heal"]))
+        if dmg_mult != 1.0 and mv.get("dmg", 0) > 0:
+            mv["dmg"] = _scale_stat_positive(mv["dmg"], dmg_mult)
+
+
+def summarize_game_overrides(overrides: dict | None) -> list[str]:
+    """Возвращает человекочитаемый список всех активных правок баланса из БД."""
+    if not overrides:
+        return []
+    lines: list[str] = []
+    mult = overrides.get("multipliers") or {}
+    mult_labels = {
+        "enemy_hp": "ХП врагов",
+        "enemy_dmg": "Урон врагов",
+        "player_dmg": "Урон Тани",
+        "score": "Множитель очков",
+    }
+    for k, label in mult_labels.items():
+        if k in mult and float(mult[k]) != 1.0:
+            lines.append(f"• Множитель {label}: <b>x{float(mult[k]):.2f}</b>")
+
+    hero_ov = overrides.get("hero") or {}
+    hero_labels = {
+        "max_hp": "Таня Макс. HP",
+        "energy_per_turn": "Таня ОД за ход",
+        "ult_dmg": "Ульта Тани (база)",
+        "ult_dmg_high": "Ульта Тани (8-10/10)",
+        "ult_block": "Ульта Тани (щит)",
+    }
+    for k, label in hero_labels.items():
+        if k in hero_ov:
+            lines.append(f"• {label}: <b>{hero_ov[k]}</b>")
+
+    for cid, c_ov in (overrides.get("cards") or {}).items():
+        if not c_ov:
+            continue
+        cname = CARDS.get(cid, {}).get("name", cid)
+        parts = [f"{k}={v}" for k, v in c_ov.items()]
+        lines.append(f"• Карта «{cname}»: <b>{', '.join(parts)}</b>")
+
+    enemy_names = {}
+    for b in BOSSES:
+        enemy_names[b["id"]] = f"Босс {b['name']}"
+        for cr in b.get("creeps", []):
+            enemy_names[cr["id"]] = f"Крип {cr['name']}"
+    for eid, e_ov in (overrides.get("enemies") or {}).items():
+        if not e_ov:
+            continue
+        ename = enemy_names.get(eid, eid)
+        parts = []
+        if "max_hp" in e_ov:
+            parts.append(f"HP={e_ov['max_hp']}")
+        if "score_reward" in e_ov:
+            parts.append(f"очки={e_ov['score_reward']}")
+        if isinstance(e_ov.get("moves"), dict) and e_ov["moves"]:
+            parts.append(f"атак изм.: {len(e_ov['moves'])}")
+        if parts:
+            lines.append(f"• {ename}: <b>{', '.join(parts)}</b>")
+
+    for aid, a_ov in (overrides.get("allies") or {}).items():
+        if not a_ov:
+            continue
+        aname = ALLIES.get(aid, {}).get("name", aid)
+        parts = [f"{k}={v}" for k, v in a_ov.items()]
+        lines.append(f"• Подруга {aname}: <b>{', '.join(parts)}</b>")
+
+    return lines
+
+
+def get_client_game_config(overrides: dict | None = None) -> dict:
+    """Возвращает конфиг игры с учётом динамических правок баланса и настроек из БД."""
+    ov = _load_db_overrides() if overrides is None else (overrides or {})
+    hero = copy.deepcopy(HERO_TANYA)
+    allies = copy.deepcopy(ALLIES)
+    cards = copy.deepcopy(CARDS)
+    bosses = copy.deepcopy(BOSSES)
+
+    mult_ov = ov.get("multipliers") or {}
+    enemy_hp_mult = max(0.1, min(10.0, float(mult_ov.get("enemy_hp", 1.0))))
+    enemy_dmg_mult = max(0.1, min(10.0, float(mult_ov.get("enemy_dmg", 1.0))))
+    player_dmg_mult = max(0.1, min(10.0, float(mult_ov.get("player_dmg", 1.0))))
+    score_mult = max(0.0, min(20.0, float(mult_ov.get("score", 1.0))))
+
+    hero_ov = ov.get("hero") or {}
+    if "max_hp" in hero_ov:
+        hero["max_hp"] = max(10, int(hero_ov["max_hp"]))
+    if "energy_per_turn" in hero_ov:
+        hero["energy_per_turn"] = max(1, min(10, int(hero_ov["energy_per_turn"])))
+    if "ult_dmg" in hero_ov:
+        hero["ult"]["dmg"] = max(1, int(hero_ov["ult_dmg"]))
+    if "ult_dmg_high" in hero_ov:
+        hero["ult"]["dmg_high"] = max(1, int(hero_ov["ult_dmg_high"]))
+    if "ult_block" in hero_ov:
+        hero["ult"]["block"] = max(0, int(hero_ov["ult_block"]))
+    if player_dmg_mult != 1.0:
+        hero["ult"]["dmg"] = _scale_stat_positive(hero["ult"]["dmg"], player_dmg_mult)
+        hero["ult"]["dmg_high"] = _scale_stat_positive(hero["ult"]["dmg_high"], player_dmg_mult)
+    if hero_ov or player_dmg_mult != 1.0:
+        u = hero["ult"]
+        u["desc"] = f"{u['dmg']} чистого урона сквозь броню ({u['dmg_high']} по бывшим 8-10/10!), +{u['block']} Щита и 100% СТАН на 1 ход."
+
+    cards_ov = ov.get("cards") or {}
+    scalable_keys = ("dmg", "base", "block", "poison", "heal", "self_dmg")
+    for cid, card in cards.items():
+        c_ov = cards_ov.get(cid) or {}
+        if "cost" in c_ov:
+            card["cost"] = max(0, min(6, int(c_ov["cost"])))
+        levels = card.get("levels", [])
+        base_lv = levels[0] if levels else {}
+        changed_stats = False
+        for sk in scalable_keys:
+            if sk in c_ov and levels:
+                changed_stats = True
+                orig_v = float(base_lv.get(sk, 0))
+                new_v = max(0, int(c_ov[sk]))
+                for idx, lv in enumerate(levels):
+                    if idx == 0 or orig_v <= 0:
+                        lv[sk] = new_v + (int(lv.get(sk, 0)) - int(orig_v) if idx > 0 and orig_v == 0 and sk in lv else 0)
+                    else:
+                        lv[sk] = max(0, int(round(float(lv.get(sk, 0)) * (new_v / orig_v))))
+        if player_dmg_mult != 1.0:
+            for lv in levels:
+                if "dmg" in lv and lv["dmg"] > 0:
+                    lv["dmg"] = _scale_stat_positive(lv["dmg"], player_dmg_mult)
+                    changed_stats = True
+                if "base" in lv and lv["base"] > 0:
+                    lv["base"] = _scale_stat_positive(lv["base"], player_dmg_mult)
+                    changed_stats = True
+        if changed_stats and levels:
+            for lv in levels:
+                sd, ld = _rebuild_card_level_texts(cid, lv, lv.get("desc", ""), lv.get("short_desc", ""))
+                lv["short_desc"] = sd
+                lv["desc"] = ld
+            card["short_desc"] = levels[0]["short_desc"]
+            card["desc"] = levels[0]["desc"]
+
+    enemies_ov = ov.get("enemies") or {}
+    for b in bosses:
+        _apply_enemy_override(b, enemies_ov.get(b["id"]), enemy_hp_mult, enemy_dmg_mult, score_mult)
+        for cr in b.get("creeps", []):
+            _apply_enemy_override(cr, enemies_ov.get(cr["id"]), enemy_hp_mult, enemy_dmg_mult, score_mult)
+
+    allies_ov = ov.get("allies") or {}
+    if "liza" in allies_ov:
+        lov = allies_ov["liza"]
+        liza = allies["liza"]
+        if "cooldown" in lov:
+            liza["cooldown"] = max(1, min(10, int(lov["cooldown"])))
+        if "required_uses" in lov:
+            liza["ult"]["required_uses"] = max(1, min(10, int(lov["required_uses"])))
+        if "ult_dmg" in lov:
+            liza["ult"]["poison_instant"] = max(1, int(lov["ult_dmg"]))
+        if "ult_poison" in lov:
+            liza["ult"]["poison_stacks"] = max(0, int(lov["ult_poison"]))
+        if "skill1_block" in lov:
+            liza["skills"][0]["block"] = max(0, int(lov["skill1_block"]))
+        if "skill1_dmg" in lov:
+            liza["skills"][0]["dmg"] = max(0, int(lov["skill1_dmg"]))
+        if "skill2_dmg" in lov:
+            liza["skills"][1]["dmg"] = max(0, int(lov["skill2_dmg"]))
+        s0, s1, lu = liza["skills"][0], liza["skills"][1], liza["ult"]
+        s0["desc"] = f"+{s0.get('block', 14)} Брони, Отражение 50% урона на 1 ход и {s0.get('dmg', 6)} урона язвой"
+        s1["desc"] = f"Снимает броню и ярость босса, {s1.get('dmg', 8)} урона и -35% атаки врага (2 х.)"
+        lu["desc"] = f"Депрессия Тане (-25% урона от карт на {lu.get('depression_turns', 3)} х.), а врагу — Венерический букет: {lu['poison_instant']} урона ядом сквозь броню и +{lu['poison_stacks']} стаков Яда!"
+
+    if "rita" in allies_ov:
+        rov = allies_ov["rita"]
+        rita = allies["rita"]
+        if "cooldown" in rov:
+            rita["cooldown"] = max(1, min(10, int(rov["cooldown"])))
+        if "required_uses" in rov:
+            rita["ult"]["required_uses"] = max(1, min(10, int(rov["required_uses"])))
+        if "ult_heal" in rov:
+            rita["ult"]["heal"] = max(0, int(rov["ult_heal"]))
+        if "ult_block" in rov:
+            rita["ult"]["block"] = max(0, int(rov["ult_block"]))
+        if "ult_dmg" in rov:
+            rita["ult"]["dmg"] = max(1, int(rov["ult_dmg"]))
+        if "ult_dmg_high" in rov:
+            rita["ult"]["dmg_high"] = max(1, int(rov["ult_dmg_high"]))
+        if "skill1_dmg" in rov:
+            rita["skills"][0]["dmg"] = max(1, int(rov["skill1_dmg"]))
+        if "skill1_dmg_high" in rov:
+            rita["skills"][0]["dmg_high"] = max(1, int(rov["skill1_dmg_high"]))
+        if "skill2_heal" in rov:
+            rita["skills"][1]["heal"] = max(0, int(rov["skill2_heal"]))
+        s0, s1, ru = rita["skills"][0], rita["skills"][1], rita["ult"]
+        s0["desc"] = f"{s0.get('dmg', 18)} урона ({s0.get('dmg_high', 26)} по 8-10/10!) сквозь броню и -35% атаки врага (2 х.)"
+        s1["desc"] = f"Лечит +{s1.get('heal', 18)} HP (спасает от гастрита) и снимает все дебаффы"
+        ru["desc"] = f"+{ru['heal']} HP, +{ru['block']} Щита, +{ru['energy']} ОД, снимает ВСЕ дебаффы (вкл. Депрессию!), {ru['dmg']} ({ru['dmg_high']} по 8-10/10!) ур. сквозь броню и СТАН!"
+
+    settings_ov = ov.get("settings") or {}
+    admin_settings = {
+        "maintenance": bool(settings_ov.get("maintenance", False)),
+        "maintenance_msg": str(settings_ov.get("maintenance_msg") or "Игра на техобслуживании — скоро вернёмся!"),
+        "freeze_leaderboard": bool(settings_ov.get("freeze_leaderboard", False)),
+        "announcement": str(settings_ov.get("announcement") or "").strip(),
+    }
+
     return {
-        "hero": HERO_TANYA,
-        "allies": ALLIES,
-        "cards": CARDS,
-        "bosses": BOSSES,
+        "hero": hero,
+        "allies": allies,
+        "cards": cards,
+        "bosses": bosses,
         "story": STORY,
-        "tutorial": TUTORIAL_STEPS
+        "tutorial": TUTORIAL_STEPS,
+        "multipliers": {
+            "enemy_hp": enemy_hp_mult,
+            "enemy_dmg": enemy_dmg_mult,
+            "player_dmg": player_dmg_mult,
+            "score": score_mult,
+        },
+        "admin_settings": admin_settings,
     }

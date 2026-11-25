@@ -464,6 +464,26 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   gap: 8px;
 }
 
+.event-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(90deg, #2b1d12, #1b1713);
+  border: 2px solid #c9973b;
+  color: #f6dc9e;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+  font-family: var(--font-compact);
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.event-banner.is-maint {
+  background: linear-gradient(90deg, #351616, #1f1212);
+  border-color: #d65549;
+  color: #ffd0ca;
+}
+
 .menu-buttons {
   display: flex;
   flex-direction: column;

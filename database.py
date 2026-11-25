@@ -1093,3 +1093,141 @@ def get_game_leaderboard_meta(user_id: int | None = None) -> dict:
     if user_id and user_id in ids:
         player_rank = ids.index(user_id) + 1
     return {"total_players": len(ids), "player_rank": player_rank}
+
+
+# --- Админ-управление базой данных игры ---
+
+def get_game_overrides() -> dict:
+    """Читает JSON-настройки баланса и режимов игры из settings."""
+    raw = get_setting("game_overrides", "")
+    if raw:
+        try:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                return data
+        except Exception as e:
+            logging.error(f"Ошибка парсинга game_overrides: {e}")
+    return {}
+
+
+def save_game_overrides(overrides: dict):
+    """Сохраняет JSON-настройки баланса и режимов игры в settings."""
+    set_setting("game_overrides", json.dumps(overrides or {}, ensure_ascii=False))
+
+
+def reset_all_game_scores_keep_names() -> int:
+    """Обнуляет очки и прогресс всех игроков в game_scores, сохраняя имена и ID в таблице."""
+    cnt_rows = _db_run("SELECT COUNT(*) FROM game_scores;", "SELECT COUNT(*) FROM game_scores;", fetch=True)
+    total = int(cnt_rows[0][0]) if cnt_rows else 0
+    sql = """
+        UPDATE game_scores
+        SET best_score = 0,
+            max_stage = 0,
+            wins_count = 0,
+            best_turns = 9999,
+            total_runs = 0,
+            total_damage = 0,
+            updated_at = CURRENT_TIMESTAMP;
+    """
+    _db_run(sql, sql)
+    return total
+
+
+def admin_reset_single_player_keep_name(user_id: int) -> dict | None:
+    """Обнуляет показатели одного игрока, сохраняя его имя в таблице лидеров."""
+    _db_run(
+        """
+            UPDATE game_scores
+            SET best_score = 0, max_stage = 0, wins_count = 0,
+                best_turns = 9999, total_runs = 0, total_damage = 0,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = %s;
+        """,
+        """
+            UPDATE game_scores
+            SET best_score = 0, max_stage = 0, wins_count = 0,
+                best_turns = 9999, total_runs = 0, total_damage = 0,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = ?;
+        """,
+        (user_id,),
+    )
+    return get_player_game_stats(user_id)
+
+
+def admin_delete_game_player(user_id: int) -> bool:
+    """Полностью удаляет запись игрока из таблицы game_scores."""
+    before = get_player_game_stats(user_id)
+    if not before:
+        return False
+    _db_run(
+        "DELETE FROM game_scores WHERE user_id = %s;",
+        "DELETE FROM game_scores WHERE user_id = ?;",
+        (user_id,),
+    )
+    return True
+
+
+_PLAYER_EDITABLE_FIELDS = {
+    "display_name": ("str", 1, 120),
+    "best_score": ("int", 0, 999999),
+    "max_stage": ("int", 0, 8),
+    "wins_count": ("int", 0, 99999),
+    "best_turns": ("int", 1, 9999),
+    "total_runs": ("int", 0, 99999),
+    "total_damage": ("int", 0, 9999999),
+}
+
+
+def admin_update_player_score(user_id: int, field: str, value) -> dict | None:
+    """Безопасно обновляет одно поле статистики игрока в game_scores."""
+    if field not in _PLAYER_EDITABLE_FIELDS:
+        raise ValueError(f"Недопустимое поле игрока: {field}")
+    kind, lo, hi = _PLAYER_EDITABLE_FIELDS[field]
+    if kind == "int":
+        clean_val = max(lo, min(hi, int(value)))
+    else:
+        clean_val = str(value or "").strip()[:hi]
+        if not clean_val:
+            raise ValueError("Пустое имя недопустимо")
+
+    _db_run(
+        f"UPDATE game_scores SET {field} = %s, updated_at = CURRENT_TIMESTAMP WHERE user_id = %s;",
+        f"UPDATE game_scores SET {field} = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?;",
+        (clean_val, user_id),
+    )
+    return get_player_game_stats(user_id)
+
+
+def get_game_aggregate_stats() -> dict:
+    """Возвращает сводную статистику по таблице game_scores."""
+    rows = _db_run(
+        """
+            SELECT COUNT(*), COALESCE(SUM(total_runs), 0), COALESCE(SUM(wins_count), 0),
+                   COALESCE(SUM(total_damage), 0), COALESCE(MAX(best_score), 0),
+                   COALESCE(SUM(CASE WHEN wins_count > 0 THEN 1 ELSE 0 END), 0)
+            FROM game_scores;
+        """,
+        """
+            SELECT COUNT(*), COALESCE(SUM(total_runs), 0), COALESCE(SUM(wins_count), 0),
+                   COALESCE(SUM(total_damage), 0), COALESCE(MAX(best_score), 0),
+                   COALESCE(SUM(CASE WHEN wins_count > 0 THEN 1 ELSE 0 END), 0)
+            FROM game_scores;
+        """,
+        fetch=True,
+    )
+    r = rows[0] if rows else (0, 0, 0, 0, 0, 0)
+    stage_rows = _db_run(
+        "SELECT max_stage, COUNT(*) FROM game_scores GROUP BY max_stage ORDER BY max_stage;",
+        "SELECT max_stage, COUNT(*) FROM game_scores GROUP BY max_stage ORDER BY max_stage;",
+        fetch=True,
+    )
+    return {
+        "total_players": int(r[0] or 0),
+        "total_runs": int(r[1] or 0),
+        "total_wins": int(r[2] or 0),
+        "total_damage": int(r[3] or 0),
+        "top_score": int(r[4] or 0),
+        "winners_count": int(r[5] or 0),
+        "stage_counts": {int(sr[0] or 0): int(sr[1] or 0) for sr in stage_rows},
+    }
