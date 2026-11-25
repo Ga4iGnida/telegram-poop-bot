@@ -15,6 +15,37 @@
   <div id="anime-speedlines" class="anime-speedlines hidden" aria-hidden="true"></div>
   <div id="anime-impact-flash" class="anime-impact-flash hidden" aria-hidden="true"></div>
 
+  <!-- VHS Intro Prehistory Video Overlay -->
+  <div id="intro-overlay" class="intro-overlay hidden" aria-hidden="true">
+    <div class="intro-stage">
+      <video id="intro-video" class="intro-video" playsinline preload="metadata" src="/game/assets/intro.mp4"></video>
+      <div class="intro-top-bar">
+        <span class="intro-rec-badge">VHS·94 · ПРЕДЫСТОРИЯ</span>
+        <div class="intro-top-btns">
+          <button id="btn-intro-mute" class="btn-small intro-ctrl-btn" title="Включить/выключить звук">ЗВУК: ВКЛ</button>
+          <button id="btn-intro-skip" class="btn-small intro-skip-btn">ПРОПУСТИТЬ &gt;&gt;</button>
+        </div>
+      </div>
+      <div id="intro-title-card" class="intro-title-card hidden">
+        <div class="poster-tag">БИЙСКАЯ ЗАКАЛКА · VHS·94</div>
+        <h2>ТАНЯ ПРОТИВ<br/>ВСЕХ БЫВШИХ</h2>
+      </div>
+      <div id="intro-sub-box" class="intro-sub-box hidden">
+        <span id="intro-sub-speaker" class="intro-sub-speaker"></span>
+        <span id="intro-sub-text"></span>
+      </div>
+      <div id="intro-tap-gate" class="intro-tap-gate hidden">
+        <div class="intro-cassette-box">
+          <div class="poster-tag">VHS·94 · ПРЕДЫСТОРИЯ</div>
+          <h3>КАССЕТА ГОТОВА</h3>
+          <p class="muted">Узнай, как все 8 бывших собрались у Немировича 147.</p>
+          <button id="btn-intro-play-tap" class="btn-primary">▶ ВСТАВИТЬ КАССЕТУ</button>
+          <button id="btn-intro-gate-skip" class="btn-secondary menu-wide-btn">ПРОПУСТИТЬ В МЕНЮ &gt;&gt;</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Ally cut-in banner -->
   <div id="ally-cutin" class="ally-cutin hidden" aria-hidden="true">
     <img id="cutin-avatar" src="/game/assets/chars/liza.jpg" alt="" />
@@ -81,7 +112,10 @@
             <button id="btn-dossier" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_poop.png" class="px-ico-md" alt="" /></span><span>ДОСЬЕ (1-10)</span></button>
             <button id="btn-leaderboard" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_trophy.png" class="px-ico-md" alt="" /></span><span>РЕЙТИНГ</span></button>
           </div>
-          <button id="btn-menu-settings" class="btn-secondary menu-wide-btn"><span class="btn-ico"><img src="/game/assets/icons/icon_settings.png" class="px-ico-md" alt="" /></span><span>НАСТРОЙКИ · ЗВУК И ШРИФТ</span></button>
+          <div class="menu-row-2">
+            <button id="btn-watch-intro" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_music.png" class="px-ico-md" alt="" /></span><span>ИНТРО · VHS</span></button>
+            <button id="btn-menu-settings" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_settings.png" class="px-ico-md" alt="" /></span><span>НАСТРОЙКИ</span></button>
+          </div>
         </div>
       </div>
     </section>
@@ -297,6 +331,17 @@
             <div class="seg-group">
               <button id="btn-font-pixel" class="seg-btn active" data-font="pixel">ПИКСЕЛЬНЫЙ</button>
               <button id="btn-font-normal" class="seg-btn" data-font="normal">ОБЫЧНЫЙ</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <span>Интро при запуске</span>
+              <strong id="val-intro-mode">Включено</strong>
+            </div>
+            <div class="seg-group">
+              <button id="btn-intro-on" class="seg-btn active" data-intro="on">ВКЛЮЧЕНО</button>
+              <button id="btn-intro-off" class="seg-btn" data-intro="off">ОТКЛЮЧЕНО</button>
             </div>
           </div>
 

@@ -18,6 +18,7 @@ window.GameSFX = (() => {
   let stepIndex = 0;
   let hitCombo = 0;
   let unlocked = false;
+  let mutedByVideo = false;
 
   function loadAudioPrefs() {
     try {
@@ -58,7 +59,7 @@ window.GameSFX = (() => {
   function syncBusGains() {
     if (!ctx) return;
     const now = ctx.currentTime;
-    const active = masterEnabled && !document.hidden;
+    const active = masterEnabled && !document.hidden && !mutedByVideo;
     if (sfxGainNode) {
       sfxGainNode.gain.setTargetAtTime(active ? sfxVolume : 0, now, 0.015);
     }
@@ -312,6 +313,10 @@ window.GameSFX = (() => {
     setMusicMood(mood) {
       if (mood === musicMood) return;
       musicMood = mood || "menu";
+      syncBusGains();
+    },
+    setMutedByVideo(flag) {
+      mutedByVideo = !!flag;
       syncBusGains();
     },
 

@@ -27,7 +27,7 @@
   }
 
   const UI_PREFS_KEY = "tanya_ui_prefs_v1";
-  let uiPrefs = { fontMode: "pixel", fontScalePct: 100 };
+  let uiPrefs = { fontMode: "pixel", fontScalePct: 100, introEnabled: true };
 
   function loadUiPrefs() {
     try {
@@ -38,6 +38,7 @@
       if (typeof p.fontScalePct === "number") {
         uiPrefs.fontScalePct = Math.max(80, Math.min(135, Math.round(p.fontScalePct)));
       }
+      if (typeof p.introEnabled === "boolean") uiPrefs.introEnabled = p.introEnabled;
     } catch (_) {}
   }
 
@@ -88,6 +89,10 @@
     if ($("btn-font-pixel")) $("btn-font-pixel").classList.toggle("active", uiPrefs.fontMode === "pixel");
     if ($("btn-font-normal")) $("btn-font-normal").classList.toggle("active", uiPrefs.fontMode === "normal");
 
+    if ($("val-intro-mode")) $("val-intro-mode").textContent = uiPrefs.introEnabled ? "Включено" : "Отключено";
+    if ($("btn-intro-on")) $("btn-intro-on").classList.toggle("active", !!uiPrefs.introEnabled);
+    if ($("btn-intro-off")) $("btn-intro-off").classList.toggle("active", !uiPrefs.introEnabled);
+
     if ($("val-font-scale")) $("val-font-scale").textContent = `${uiPrefs.fontScalePct}%`;
     if ($("set-font-scale")) $("set-font-scale").value = String(uiPrefs.fontScalePct);
 
@@ -133,6 +138,13 @@
     if (tutActive) positionTutorialUI();
   }
 
+  function setIntroEnabled(enabled) {
+    uiPrefs.introEnabled = !!enabled;
+    saveUiPrefs();
+    syncSettingsUI();
+    sfx("click");
+  }
+
   loadUiPrefs();
 
   function hasSeenTutorial() {
@@ -147,6 +159,109 @@
     try {
       if (window.localStorage) window.localStorage.setItem("tanya_tut_seen_v2", "1");
     } catch (_) {}
+  }
+
+  const INTRO_SUBS = [
+    { start: 0.35, end: 4.75, speaker: "", text: "Немировича 147. Старое дерьмо должно было остаться в прошлом…" },
+    { start: 5.15, end: 9.70, speaker: "", text: "Но годы контроля, вечных ссор и чипсов в запеканке вернулись." },
+    { start: 10.10, end: 14.65, speaker: "", text: "Слежки в телефоне, слухи за спиной, измены и угрозы." },
+    { start: 15.05, end: 19.65, speaker: "", danger: "Никита 10/10", text: "Все 8 бывших у подъезда. А за ними — Никита 10/10." },
+    { start: 20.05, end: 24.60, speaker: "Лиза:", text: "Ц. Я сверила табличку — плюсов ноль." },
+    { start: 25.00, end: 29.55, speaker: "Рита:", text: "Карбонара на плите. Бабушкина бита при мне." },
+    { start: 29.95, end: 34.55, speaker: "Таня:", text: "Пора закрыть эту шкалу. Иди в пень. Факт." }
+  ];
+
+  function syncIntroVolume() {
+    const vid = $("intro-video");
+    const muteBtn = $("btn-intro-mute");
+    if (!vid) return;
+    const enabled = !(window.GameSFX && typeof window.GameSFX.isEnabled === "function") || window.GameSFX.isEnabled();
+    const musVol = (window.GameSFX && typeof window.GameSFX.getMusicVolume === "function") ? window.GameSFX.getMusicVolume() : 0.45;
+    const targetVol = enabled ? Math.max(0.25, Math.min(1, musVol * 1.45)) : 0;
+    try {
+      vid.muted = !enabled || targetVol <= 0;
+      vid.volume = targetVol;
+    } catch (_) {}
+    if (muteBtn) {
+      muteBtn.textContent = vid.muted ? "ЗВУК: ВЫКЛ" : "ЗВУК: ВКЛ";
+    }
+  }
+
+  function updateIntroSubtitles(t) {
+    const subBox = $("intro-sub-box");
+    const spkEl = $("intro-sub-speaker");
+    const txtEl = $("intro-sub-text");
+    const titleEl = $("intro-title-card");
+    if (!subBox || !txtEl) return;
+
+    if (titleEl) {
+      titleEl.classList.toggle("hidden", !(t >= 34.72));
+    }
+
+    const active = INTRO_SUBS.find((s) => t >= s.start && t <= s.end);
+    if (!active) {
+      subBox.classList.add("hidden");
+      return;
+    }
+    if (spkEl) {
+      spkEl.textContent = active.speaker || "";
+      spkEl.classList.toggle("hidden", !active.speaker);
+      spkEl.classList.remove("is-danger");
+    }
+    if (active.danger && active.text.includes(active.danger)) {
+      const parts = active.text.split(active.danger);
+      txtEl.innerHTML = `${escHtml(parts[0])}<span class="intro-sub-speaker is-danger">${escHtml(active.danger)}</span>${escHtml(parts[1] || "")}`;
+    } else {
+      txtEl.textContent = active.text;
+    }
+    subBox.classList.remove("hidden");
+  }
+
+  function closeIntroVideo() {
+    const overlay = $("intro-overlay");
+    const vid = $("intro-video");
+    const tapGate = $("intro-tap-gate");
+    if (vid && typeof vid.pause === "function") {
+      try { vid.pause(); } catch (_) {}
+    }
+    if (tapGate) tapGate.classList.add("hidden");
+    if (overlay) overlay.classList.add("hidden");
+    sfx("setMutedByVideo", false);
+    syncMusicMood("menu");
+  }
+
+  function openIntroVideo() {
+    const overlay = $("intro-overlay");
+    const vid = $("intro-video");
+    const tapGate = $("intro-tap-gate");
+    if (!overlay || !vid || typeof vid.play !== "function") {
+      return;
+    }
+
+    sfx("setMutedByVideo", true);
+    overlay.classList.remove("hidden");
+    if (tapGate) tapGate.classList.add("hidden");
+    if ($("intro-title-card")) $("intro-title-card").classList.add("hidden");
+    if ($("intro-sub-box")) $("intro-sub-box").classList.add("hidden");
+
+    try { vid.currentTime = 0; } catch (_) {}
+    syncIntroVolume();
+    updateIntroSubtitles(0);
+
+    vid.ontimeupdate = () => updateIntroSubtitles(vid.currentTime || 0);
+    vid.onended = () => closeIntroVideo();
+    vid.onerror = () => closeIntroVideo();
+
+    try {
+      const res = vid.play();
+      if (res && typeof res.catch === "function") {
+        res.catch(() => {
+          if (tapGate) tapGate.classList.remove("hidden");
+        });
+      }
+    } catch (_) {
+      if (tapGate) tapGate.classList.remove("hidden");
+    }
   }
 
   function escHtml(s) {
@@ -421,6 +536,10 @@
     renderStoryChronicle();
     renderDossier();
     renderLeaderboard();
+
+    if (uiPrefs.introEnabled) {
+      openIntroVideo(false);
+    }
   }
 
   function renderMenuProfile() {
@@ -2374,11 +2493,14 @@
       };
     });
   }
+  if ($("btn-intro-on")) $("btn-intro-on").onclick = () => setIntroEnabled(true);
+  if ($("btn-intro-off")) $("btn-intro-off").onclick = () => setIntroEnabled(false);
+
   if ($("btn-reset-settings")) {
     $("btn-reset-settings").onclick = () => {
       sfx("setSfxVolume", 0.75);
       sfx("setMusicVolume", 0.45);
-      uiPrefs = { fontMode: "pixel", fontScalePct: 100 };
+      uiPrefs = { fontMode: "pixel", fontScalePct: 100, introEnabled: true };
       saveUiPrefs();
       applyUiSettings();
       sfx("click");
@@ -2398,6 +2520,36 @@
     renderStoryChronicle();
     showScreen("story");
   };
+  if ($("btn-watch-intro")) {
+    $("btn-watch-intro").onclick = () => {
+      sfx("click");
+      openIntroVideo(true);
+    };
+  }
+  if ($("btn-intro-play-tap")) {
+    $("btn-intro-play-tap").onclick = () => {
+      const vid = $("intro-video");
+      const tapGate = $("intro-tap-gate");
+      if (tapGate) tapGate.classList.add("hidden");
+      syncIntroVolume();
+      if (vid && typeof vid.play === "function") {
+        try { vid.play().catch(() => closeIntroVideo()); } catch (_) { closeIntroVideo(); }
+      }
+    };
+  }
+  if ($("btn-intro-mute")) {
+    $("btn-intro-mute").onclick = () => {
+      const vid = $("intro-video");
+      if (!vid) return;
+      try {
+        vid.muted = !vid.muted;
+        if (!vid.muted && vid.volume <= 0) vid.volume = 0.65;
+      } catch (_) {}
+      $("btn-intro-mute").textContent = vid.muted ? "ЗВУК: ВЫКЛ" : "ЗВУК: ВКЛ";
+    };
+  }
+  if ($("btn-intro-skip")) $("btn-intro-skip").onclick = () => { sfx("unlockAudio"); sfx("click"); closeIntroVideo(); };
+  if ($("btn-intro-gate-skip")) $("btn-intro-gate-skip").onclick = () => { sfx("unlockAudio"); sfx("click"); closeIntroVideo(); };
   $("btn-dossier").onclick = () => { window.GameSFX.click(); showScreen("dossier"); };
 
   $("btn-story-next").onclick = () => {
