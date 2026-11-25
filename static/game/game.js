@@ -218,6 +218,7 @@
     state.stageIndex = idx;
     state.battleTurn = 1;
     state.totalTurns += 1;
+    state.busy = false;
     selectedHandIdx = null;
     state.lockedCardIdx = -1;
 
@@ -621,178 +622,197 @@
   }
 
   async function endTurn() {
-    if (state.busy) return;
+    if (!state || state.busy) return;
     state.busy = true;
     selectedHandIdx = null;
     renderBattle();
 
-    const h = state.hero;
-    const b = state.boss;
+    let finished = false;
+    try {
+      const h = state.hero;
+      const b = state.boss;
 
-    state.discardPile.push(...state.hand);
-    state.hand = [];
-    state.lockedCardIdx = -1;
+      state.discardPile.push(...state.hand);
+      state.hand = [];
+      state.lockedCardIdx = -1;
 
-    if (h.burn > 0) {
-      if (b.block <= 0 && b.id === "denis") {
-        h.burn = 0;
-        logMsg("💨 Броня Дениса пробита — вентилятор отбит обратно!");
-      } else {
-        h.hp = Math.max(0, h.hp - h.burn);
-        spawnFloat("hero-float-layer", `🥵 -${h.burn}`, "dmg");
+      if (h.burn > 0) {
+        if (b.block <= 0 && b.id === "denis") {
+          h.burn = 0;
+          logMsg("💨 Броня Дениса пробита — вентилятор отбит обратно!");
+        } else {
+          h.hp = Math.max(0, h.hp - h.burn);
+          spawnFloat("hero-float-layer", `🥵 -${h.burn}`, "dmg");
+        }
       }
-    }
-    if (h.poison > 0) {
-      h.hp = Math.max(0, h.hp - h.poison);
-      spawnFloat("hero-float-layer", `☠️ -${h.poison}`, "dmg");
-      h.poison = Math.max(0, h.poison - 1);
-    }
+      if (h.poison > 0) {
+        h.hp = Math.max(0, h.hp - h.poison);
+        spawnFloat("hero-float-layer", `☠️ -${h.poison}`, "dmg");
+        h.poison = Math.max(0, h.poison - 1);
+      }
 
-    if (checkBattleOutcome()) return;
+      if (checkBattleOutcome()) {
+        finished = true;
+        return;
+      }
 
-    if (b.poison > 0) {
-      const pdmg = b.poison;
-      b.hp = Math.max(0, b.hp - pdmg);
-      spawnFloat("boss-float-layer", `💄 -${pdmg}`, "dmg");
-      b.poison = Math.max(0, b.poison - 1);
-      if (checkBattleOutcome()) return;
-    }
+      if (b.poison > 0) {
+        const pdmg = b.poison;
+        b.hp = Math.max(0, b.hp - pdmg);
+        spawnFloat("boss-float-layer", `💄 -${pdmg}`, "dmg");
+        b.poison = Math.max(0, b.poison - 1);
+        if (checkBattleOutcome()) {
+          finished = true;
+          return;
+        }
+      }
 
-    await new Promise((r) => setTimeout(r, 340));
+      await new Promise((r) => setTimeout(r, 340));
 
-    if (b.stunned) {
-      b.stunned = false;
-      logMsg(`💫 ${b.name} оглушён и пропускает ход!`);
-    } else {
-      const m = b.nextMove;
-      let bossMsg = m.msg;
-      switch (m.type) {
-        case "attack":
-          dealDamageToHero(m.dmg);
-          break;
-        case "attack_self":
-          dealDamageToHero(m.dmg);
-          b.hp = Math.max(1, b.hp - m.self_dmg);
-          break;
-        case "buff":
-          b.block += m.block;
-          dealDamageToHero(m.dmg);
-          break;
-        case "multi":
-          for (let k = 0; k < (m.hits || 2); k++) {
+      let didLockAttack = false;
+      if (b.stunned) {
+        b.stunned = false;
+        logMsg(`💫 ${b.name} оглушён и пропускает ход!`);
+      } else if (b.nextMove) {
+        const m = b.nextMove;
+        let bossMsg = m.msg;
+        switch (m.type) {
+          case "attack":
             dealDamageToHero(m.dmg);
-          }
-          break;
-        case "buff_atk":
-          dealDamageToHero(m.dmg);
-          b.atkBonus += m.atk_up;
-          break;
-        case "attack_discard":
-          dealDamageToHero(m.dmg);
-          h.rage = Math.min(100, h.rage + 6);
-          break;
-        case "tax":
-          dealDamageToHero(m.dmg);
-          h.cardTax = 1;
-          break;
-        case "drain":
-          dealDamageToHero(m.dmg);
-          b.hp = Math.min(b.max_hp, b.hp + m.heal);
-          spawnFloat("boss-float-layer", `+${m.heal}`, "heal");
-          break;
-        case "poison":
-          dealDamageToHero(m.dmg);
-          h.poison += m.poison;
-          if (m.id === "chips") h.healCut = true;
-          break;
-        case "burn":
-          b.block += m.block || 0;
-          dealDamageToHero(m.dmg);
-          h.burn = Math.max(h.burn, m.burn);
-          break;
-        case "lock":
-          dealDamageToHero(m.dmg);
-          break;
-        case "evade":
-          b.block += m.block;
-          b.evadeTurns = 1;
-          dealDamageToHero(m.dmg);
-          break;
-        case "pierce":
-          dealDamageToHero(m.dmg, { pierceHalf: true });
-          break;
-        case "steal_card":
-          dealDamageToHero(m.dmg);
-          b.hp = Math.min(b.max_hp, b.hp + 10);
-          h.handPenaltyNext = 1;
-          spawnFloat("boss-float-layer", "+10 HP", "heal");
-          break;
-        case "vulnerable":
-          dealDamageToHero(m.dmg);
-          h.vulnerableTurns = 2;
-          break;
-        case "heavy":
-          dealDamageToHero(m.dmg);
-          break;
-        case "choke":
-          dealDamageToHero(m.dmg);
-          h.energyPenaltyNext = 1;
-          break;
-        case "buff_cheat":
-          b.block += m.block;
-          dealDamageToHero(m.dmg, { pierceHalf: true });
-          break;
+            break;
+          case "attack_self":
+            dealDamageToHero(m.dmg);
+            b.hp = Math.max(1, b.hp - m.self_dmg);
+            break;
+          case "buff":
+            b.block += m.block;
+            dealDamageToHero(m.dmg);
+            break;
+          case "multi":
+            for (let k = 0; k < (m.hits || 2); k++) {
+              dealDamageToHero(m.dmg);
+            }
+            break;
+          case "buff_atk":
+            dealDamageToHero(m.dmg);
+            b.atkBonus += m.atk_up;
+            break;
+          case "attack_discard":
+            dealDamageToHero(m.dmg);
+            h.rage = Math.min(100, h.rage + 6);
+            break;
+          case "tax":
+            dealDamageToHero(m.dmg);
+            h.cardTax = 1;
+            break;
+          case "drain":
+            dealDamageToHero(m.dmg);
+            b.hp = Math.min(b.max_hp, b.hp + m.heal);
+            spawnFloat("boss-float-layer", `+${m.heal}`, "heal");
+            break;
+          case "poison":
+            dealDamageToHero(m.dmg);
+            h.poison += m.poison;
+            if (m.id === "chips") h.healCut = true;
+            break;
+          case "burn":
+            b.block += m.block || 0;
+            dealDamageToHero(m.dmg);
+            h.burn = Math.max(h.burn, m.burn);
+            break;
+          case "lock":
+            dealDamageToHero(m.dmg);
+            didLockAttack = true;
+            break;
+          case "evade":
+            b.block += m.block;
+            b.evadeTurns = 1;
+            dealDamageToHero(m.dmg);
+            break;
+          case "pierce":
+            dealDamageToHero(m.dmg, { pierceHalf: true });
+            break;
+          case "steal_card":
+            dealDamageToHero(m.dmg);
+            b.hp = Math.min(b.max_hp, b.hp + 10);
+            h.handPenaltyNext = 1;
+            spawnFloat("boss-float-layer", "+10 HP", "heal");
+            break;
+          case "vulnerable":
+            dealDamageToHero(m.dmg);
+            h.vulnerableTurns = 2;
+            break;
+          case "heavy":
+            dealDamageToHero(m.dmg);
+            break;
+          case "choke":
+            dealDamageToHero(m.dmg);
+            h.energyPenaltyNext = 1;
+            break;
+          case "buff_cheat":
+            b.block += m.block;
+            dealDamageToHero(m.dmg, { pierceHalf: true });
+            break;
+        }
+
+        if (b.id === "vova" && state.battleTurn === 2) {
+          b.atkBonus = Math.max(-4, b.atkBonus - 4);
+          bossMsg += " (Вова выдохся! -4 к урону)";
+        }
+
+        logMsg(bossMsg);
       }
 
-      if (b.id === "vova" && state.battleTurn === 2) {
-        b.atkBonus = Math.max(-4, b.atkBonus - 4);
-        bossMsg += " (Вова выдохся! -4 к урону)";
+      if (checkBattleOutcome()) {
+        finished = true;
+        return;
       }
 
-      logMsg(bossMsg);
+      // Новый ход Тани
+      state.battleTurn++;
+      state.totalTurns++;
+      h.block = 0;
+      h.energy = Math.max(1, h.maxEnergy - h.energyPenaltyNext);
+      h.energyPenaltyNext = 0;
+      const drawCount = Math.max(2, 4 - h.handPenaltyNext);
+      h.handPenaltyNext = 0;
+
+      if (h.reflectTurns > 0) h.reflectTurns--;
+      if (h.vulnerableTurns > 0) h.vulnerableTurns--;
+
+      if (b.weakTurns > 0) b.weakTurns--;
+      if (b.vulnTurns > 0) b.vulnTurns--;
+      if (b.evadeTurns > 0) b.evadeTurns--;
+
+      if (state.allies.liza.cd > 0) state.allies.liza.cd--;
+      if (state.allies.rita.cd > 0) state.allies.rita.cd--;
+
+      drawCards(drawCount);
+      dealAnimationNeeded = true;
+      if (didLockAttack && state.hand.length > 0) {
+        state.lockedCardIdx = Math.floor(Math.random() * state.hand.length);
+      }
+      pickNextBossMove();
+    } catch (err) {
+      console.error("endTurn error:", err);
+      logMsg("Ошибка хода, попробуй ещё раз.");
+    } finally {
+      if (!finished) {
+        state.busy = false;
+        renderBattle();
+      }
     }
-
-    if (checkBattleOutcome()) return;
-
-    // Новый ход Тани
-    state.battleTurn++;
-    state.totalTurns++;
-    h.block = 0;
-    h.energy = Math.max(1, h.maxEnergy - h.energyPenaltyNext);
-    h.energyPenaltyNext = 0;
-    const drawCount = Math.max(2, 4 - h.handPenaltyNext);
-    h.handPenaltyNext = 0;
-
-    if (h.reflectTurns > 0) h.reflectTurns--;
-    if (h.vulnerableTurns > 0) h.vulnerableTurns--;
-
-    if (b.weakTurns > 0) b.weakTurns--;
-    if (b.vulnTurns > 0) b.vulnTurns--;
-    if (b.evadeTurns > 0) b.evadeTurns--;
-
-    if (state.allies.liza.cd > 0) state.allies.liza.cd--;
-    if (state.allies.rita.cd > 0) state.allies.rita.cd--;
-
-    drawCards(drawCount);
-    dealAnimationNeeded = true;
-    if (b.nextMove && b.nextMove.type === "lock" && state.hand.length > 0) {
-      state.lockedCardIdx = Math.floor(Math.random() * state.hand.length);
-    }
-    pickNextBossMove();
-
-    state.busy = false;
-    renderBattle();
   }
 
   function checkBattleOutcome() {
     if (state.hero.hp <= 0) {
-      state.busy = false;
+      state.busy = true;
       finishRun(false);
       return true;
     }
 
     if (state.boss.hp <= 0) {
-      state.busy = false;
+      state.busy = true;
       $("boss-poop-stamp").classList.remove("hidden");
       const b = state.boss;
       const speedBonus = Math.max(20, 180 - state.battleTurn * 16);
@@ -1012,7 +1032,7 @@
         </div>
         <img class="card-art" src="${card.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="${card.name}" />
         <div class="card-name">${card.name}</div>
-        <div class="card-short">${card.desc}</div>
+        <div class="card-short">${card.short_desc || card.desc}</div>
       `;
       div.onclick = () => {
         if (state.busy) return;
