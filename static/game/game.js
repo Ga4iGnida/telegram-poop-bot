@@ -207,6 +207,152 @@
     el.classList.add(cls);
   }
 
+  function setCssVar(el, name, val) {
+    if (el && el.style && typeof el.style.setProperty === "function") {
+      el.style.setProperty(name, val);
+    }
+  }
+
+  function flashScreenOverlay(id, ms = 360) {
+    const el = $(id);
+    if (!el) return;
+    el.classList.remove("hidden");
+    triggerAnim(el, id);
+    clearTimeout(el._hideTimer);
+    el._hideTimer = setTimeout(() => el.classList.add("hidden"), ms);
+  }
+
+  function spawnParticles(layer, count, clsName, opts = {}) {
+    if (!layer) return;
+    for (let i = 0; i < count; i++) {
+      const node = document.createElement("span");
+      node.className = clsName;
+      if (opts.color) setCssVar(node, "--fx-col", opts.color);
+      if (opts.spread) {
+        const ang = (Math.PI * 2 * i) / count + (Math.random() * 0.45 - 0.22);
+        const dist = (opts.dist || 36) + Math.round(Math.random() * 18);
+        setCssVar(node, "--dx", `${Math.round(Math.cos(ang) * dist)}px`);
+        setCssVar(node, "--dy", `${Math.round(Math.sin(ang) * dist)}px`);
+      } else if (opts.rise) {
+        node.style.left = `${14 + Math.round(Math.random() * 68)}%`;
+        node.style.top = `${35 + Math.round(Math.random() * 45)}%`;
+        setCssVar(node, "--dx", `${Math.round(Math.random() * 18 - 9)}px`);
+      }
+      layer.appendChild(node);
+      setTimeout(() => node.remove(), opts.dur || 420);
+    }
+  }
+
+  function spawnSlash(layer, angleDeg, isEnemy = false) {
+    if (!layer) return;
+    const slash = document.createElement("span");
+    slash.className = isEnemy ? "px-slash is-enemy" : "px-slash";
+    setCssVar(slash, "--ang", `${angleDeg}deg`);
+    layer.appendChild(slash);
+    setTimeout(() => slash.remove(), 290);
+  }
+
+  function spawnShockwave(layer, color = "#ffd24d") {
+    if (!layer) return;
+    const wave = document.createElement("span");
+    wave.className = "px-shockwave";
+    setCssVar(wave, "--fx-col", color);
+    layer.appendChild(wave);
+    setTimeout(() => wave.remove(), 360);
+  }
+
+  function spawnCallout(layer, label, color = "#ffd24d") {
+    if (!layer || !label) return;
+    const tag = document.createElement("span");
+    tag.className = "px-callout";
+    tag.textContent = label;
+    setCssVar(tag, "--fx-col", color);
+    layer.appendChild(tag);
+    setTimeout(() => tag.remove(), 580);
+  }
+
+  function playAnimeFX(kind, layerId = "boss-float-layer", opts = {}) {
+    const layer = $(layerId);
+    if (opts.label) spawnCallout(layer, opts.label, opts.color || "#ffd24d");
+
+    switch (kind) {
+      case "slash":
+        spawnSlash(layer, Math.random() < 0.5 ? -28 : 26, false);
+        spawnParticles(layer, 6, "px-spark", { color: "#ffd24d", spread: true, dist: 34, dur: 380 });
+        break;
+      case "heavy":
+        spawnSlash(layer, -32, false);
+        setTimeout(() => spawnSlash(layer, 28, false), 55);
+        spawnShockwave(layer, opts.color || "#ffd24d");
+        spawnParticles(layer, 10, "px-spark", { color: opts.color || "#ffcf5c", spread: true, dist: 46, dur: 420 });
+        flashScreenOverlay("anime-speedlines", 360);
+        flashScreenOverlay("anime-impact-flash", 150);
+        triggerAnim($("app"), "heavy-shake");
+        break;
+      case "enemy_slash":
+        spawnSlash(layer, Math.random() < 0.5 ? 32 : -30, true);
+        spawnParticles(layer, 6, "px-spark", { color: "#ff4733", spread: true, dist: 32, dur: 380 });
+        if (opts.heavy) {
+          spawnShockwave(layer, "#ff4733");
+          flashScreenOverlay("anime-speedlines", 320);
+          triggerAnim($("app"), "heavy-shake");
+        }
+        break;
+      case "parry":
+        if (layer) {
+          const br = document.createElement("span");
+          br.className = "px-barrier";
+          layer.appendChild(br);
+          setTimeout(() => br.remove(), 440);
+        }
+        spawnShockwave(layer, "#7cc9ff");
+        spawnParticles(layer, 6, "px-spark", { color: "#7cc9ff", spread: true, dist: 32, dur: 380 });
+        break;
+      case "barrier":
+        if (layer) {
+          const br = document.createElement("span");
+          br.className = "px-barrier";
+          layer.appendChild(br);
+          setTimeout(() => br.remove(), 440);
+        }
+        spawnParticles(layer, 5, "px-spark", { color: "#7cc9ff", rise: true, dur: 460 });
+        break;
+      case "heal":
+        triggerAnim($("hero-stats-box"), "anime-heal-aura");
+        spawnParticles(layer, 6, "px-plus", { rise: true, dur: 580 });
+        break;
+      case "poison":
+        triggerAnim($("boss-portrait-box"), "anime-poison-hit");
+        spawnParticles(layer, 7, "px-bubble", { rise: true, dur: 600 });
+        break;
+      case "debuff":
+        triggerAnim($("boss-portrait-box"), "anime-vhs-glitch");
+        spawnShockwave(layer, "#ff2a6d");
+        spawnParticles(layer, 6, "px-spark", { color: "#c96eff", spread: true, dist: 32, dur: 380 });
+        break;
+      case "stun":
+        triggerAnim($("boss-portrait-box"), "anime-stun-wobble");
+        spawnParticles(layer, 3, "px-star", { rise: true, dur: 640 });
+        break;
+      case "energy":
+        triggerAnim($("energy-badge"), "anime-energy-surge");
+        spawnShockwave(layer, "#ffd24d");
+        spawnParticles(layer, 6, "px-spark", { color: "#ffd24d", spread: true, dist: 30, dur: 380 });
+        break;
+      case "boss_charge":
+        triggerAnim($("boss-portrait-box"), "anime-boss-charge");
+        spawnShockwave(layer, "#ff4733");
+        break;
+      case "ko":
+        flashScreenOverlay("anime-impact-flash", 160);
+        flashScreenOverlay("anime-speedlines", 420);
+        spawnShockwave(layer, "#ffd24d");
+        spawnParticles(layer, 12, "px-spark", { color: "#ffd24d", spread: true, dist: 50, dur: 440 });
+        triggerAnim($("app"), "heavy-shake");
+        break;
+    }
+  }
+
   function spawnFloat(layerId, text, kind = "dmg") {
     const layer = $(layerId);
     if (!layer) return;
@@ -933,18 +1079,27 @@
     state.totalDamage += actualDmg;
 
     spawnFloat("boss-float-layer", actualDmg > 0 ? `-${actualDmg}` : "БЛОК!", actualDmg >= 20 ? "crit" : "dmg");
-    triggerAnim($("hero-portrait-box"), "lunge-up");
+    triggerAnim($("hero-portrait-box"), "anime-hero-dash");
     shakeBoss();
+    if (actualDmg >= 18) {
+      playAnimeFX("heavy", "boss-float-layer", { label: "КРИТ!" });
+    } else if (actualDmg > 0) {
+      playAnimeFX("slash", "boss-float-layer");
+    }
 
     if (!b.isCreep && b.id === "vlad2" && !b.phase2 && b.hp > 0 && b.hp <= b.max_hp * 0.5) {
       b.phase2 = true;
       b.atkBonus += 7;
+      playAnimeFX("boss_charge", "boss-float-layer", { label: "БЕШЕНСТВО!", color: "#ff4733" });
+      flashScreenOverlay("anime-speedlines", 420);
       logMsg("Влад №2 срывает маску и впадает в бешенство (+7 к урону)!");
     }
     if (!b.isCreep && b.id === "nikita" && !b.phase2 && b.hp > 0 && b.hp <= b.max_hp * 0.4) {
       b.phase2 = true;
       b.atkBonus += 8;
       state.hero.rage = Math.min(100, state.hero.rage + 35);
+      playAnimeFX("boss_charge", "boss-float-layer", { label: "ФАЗА 2!", color: "#ff4733" });
+      flashScreenOverlay("anime-speedlines", 420);
       logMsg("Лиза: «Он маленький, ему ещё жить!» · Таня: «Пиздеть меньше будет!» (+35% Ярости)");
     }
 
@@ -964,16 +1119,18 @@
     const hpLost = Math.max(0, dmg - blocked);
     h.hp = Math.max(0, h.hp - hpLost);
 
-    triggerAnim($("boss-portrait-box"), "lunge-down");
+    triggerAnim($("boss-portrait-box"), "anime-boss-pounce");
 
     if (hpLost > 0) {
       h.rage = Math.min(100, h.rage + Math.min(25, Math.ceil(hpLost * 1.2)));
       spawnFloat("hero-float-layer", `-${hpLost}`, hpLost >= 20 ? "crit" : "dmg");
       shakeApp();
+      playAnimeFX("enemy_slash", "hero-float-layer", { heavy: hpLost >= 16 });
       window.GameSFX.bossHit();
     } else {
       spawnFloat("hero-float-layer", "БЛОК!", "shield");
       triggerAnim($("hero-portrait-box"), "flash-shield");
+      playAnimeFX("parry", "hero-float-layer", { label: "ПАРИР!", color: "#7cc9ff" });
       window.GameSFX.shield();
     }
 
@@ -989,6 +1146,7 @@
       h.hp = Math.min(h.maxHp, h.hp + 12);
       h.energy += 1;
       spawnFloat("hero-float-layer", "+12 HP", "heal");
+      playAnimeFX("heal", "hero-float-layer", { label: "НЕ ПЛАКАТЬ!", color: "#6ae08c" });
       logMsg("Лиза запаниковала! Таня: «Лиза, не плакать!» (+12 HP и +1 ОД)");
     }
 
@@ -999,6 +1157,7 @@
     state.hero.block += amount;
     spawnFloat("hero-float-layer", `+${amount} ЩИТ`, "shield");
     triggerAnim($("hero-portrait-box"), "flash-shield");
+    playAnimeFX("barrier", "hero-float-layer");
     window.GameSFX.shield();
   }
 
@@ -1009,6 +1168,7 @@
     h.hp = Math.min(h.maxHp, h.hp + actual);
     spawnFloat("hero-float-layer", `+${actual} HP`, "heal");
     triggerAnim($("hero-portrait-box"), "flash-heal");
+    playAnimeFX("heal", "hero-float-layer");
     window.GameSFX.heal();
     return actual;
   }
@@ -1052,9 +1212,11 @@
         const dealt = dealDamageToBoss(st.dmg ?? 15);
         h.rage = Math.min(100, h.rage + (st.rage ?? 15));
         sfx("heavyHit");
+        playAnimeFX("heavy", "boss-float-layer", { label: "ХРЯСЬ!" });
         if (Math.random() < (st.stun ?? 0.25) && b.hp > 0) {
           b.stunned = true;
           sfx("stun");
+          playAnimeFX("stun", "boss-float-layer", { label: "СТАН!" });
           spawnFloat("boss-float-layer", "СТАН!", "crit");
           msg = `${card.displayName}! -${dealt} HP + ${b.name} ОГЛУШЁН!`;
         } else {
@@ -1080,6 +1242,7 @@
           const eGain = st.energy ?? 1;
           h.energy += eGain;
           sfx("energy");
+          playAnimeFX("energy", "hero-float-layer", { label: `+${eGain} ОД!` });
           msg = `«${card.displayName}!» ${dealt} чистого урона + ${eGain} ОД (у врага <=${Math.round(hpPct * 100)}% HP)!`;
         } else {
           msg = `«${card.displayName}!» ${dealt} урона сквозь броню.`;
@@ -1091,6 +1254,7 @@
         b.weakTurns = Math.max(b.weakTurns, w);
         const dealt = dealDamageToBoss(st.dmg ?? 4, { pierce: true, direct: false });
         sfx("debuff");
+        playAnimeFX("debuff", "boss-float-layer", { label: "-35% АТК!", color: "#ff2a6d" });
         msg = `«${card.displayName}!» ${b.name} ослаблен (-35% на ${w} х., -${dealt} HP).`;
         break;
       }
@@ -1102,6 +1266,7 @@
         const dealt = dealDamageToBoss(st.dmg ?? 9);
         sfx("heavyHit");
         sfx("debuff");
+        playAnimeFX("debuff", "boss-float-layer", { label: "СКРУЧЕНО!", color: "#7cc9ff" });
         msg = `${card.displayName}! Украдено ${stolen} брони, ещё +${extraBlk} себе и -${dealt} HP!`;
         break;
       }
@@ -1110,6 +1275,7 @@
         b.poison += p;
         spawnFloat("boss-float-layer", `ЯД +${p}`, "dmg");
         sfx("poison");
+        playAnimeFX("poison", "boss-float-layer", { label: `+${p} ЯД!`, color: "#a4ff54" });
         msg = `${card.displayName}! Наложено ${p} стаков Яда.`;
         break;
       }
@@ -1138,6 +1304,7 @@
         const dealt = dealDamageToBoss(dmg, { direct: false });
         h.rage = Math.min(100, h.rage + (st.rage ?? 15));
         sfx("heavyHit");
+        playAnimeFX("heavy", "boss-float-layer", { label: "УГРОЗА!" });
         msg = `${card.displayName}: -${dealt} HP!`;
         break;
       }
@@ -1152,6 +1319,7 @@
         spawnFloat("hero-float-layer", `-${selfD} HP`, "dmg");
         sfx("heavyHit");
         sfx("energy");
+        playAnimeFX("energy", "hero-float-layer", { label: `+${eGain} ОД!` });
         msg = `${card.displayName}! -${dealt} HP врагу, +${eGain} ОД и +${rg}% Ярости!`;
         break;
       }
@@ -1164,6 +1332,7 @@
         dealAnimationNeeded = true;
         spawnFloat("boss-float-layer", "+35% УР.", "crit");
         sfx("debuff");
+        playAnimeFX("debuff", "boss-float-layer", { label: "МЕТКА!", color: "#ffcf5c" });
         msg = `${card.displayName} на ${vl} х.! ${b.name} получает +35% урона (+${dr} к.).`;
         break;
       }
@@ -1259,6 +1428,8 @@
     addHeroBlock(ult.block);
     state.boss.stunned = true;
     showUltFx(dealt);
+    playAnimeFX("heavy", "boss-float-layer", { label: "РАЗНОС!" });
+    playAnimeFX("stun", "boss-float-layer");
     spawnFloat("boss-float-layer", `-${dealt} РАЗНОС!`, "crit");
     spawnFloat("boss-float-layer", "СТАН!", "crit");
     sfx("ult");
@@ -1340,6 +1511,9 @@
       spawnFloat("hero-float-layer", "ДЕПРЕССИЯ -25%", "dmg");
       sfx("allyUlt");
       sfx("poison");
+      playAnimeFX("poison", "boss-float-layer", { label: "БУКЕТ!", color: "#a4ff54" });
+      playAnimeFX("debuff", "boss-float-layer");
+      flashScreenOverlay("anime-speedlines", 380);
       cutinTitle = `УЛЬТА · ${u.name}`;
       cutinEffect = `Венерический букет: -${dealt} ядом + ${stacks} Яда! Тане депрессия -25% (3 х.)`;
       msg = `УЛЬТА ЛИЗЫ «${u.name}»! Боссу -${dealt} ядом и +${stacks} Яда, Таня в депрессии (-25% ур., 3 х.)!`;
@@ -1362,6 +1536,9 @@
       spawnFloat("boss-float-layer", `-${dealt} БИТА! СТАН!`, "crit");
       sfx("allyUlt");
       sfx("stun");
+      playAnimeFX("heavy", "boss-float-layer", { label: "БАНКЕТ!" });
+      playAnimeFX("stun", "boss-float-layer");
+      playAnimeFX("energy", "hero-float-layer");
       cutinTitle = `УЛЬТА · ${u.name}`;
       cutinEffect = `+${healed} HP, +${blk} Щит, чистка, -${dealt} ур. и СТАН!`;
       msg = `УЛЬТА РИТЫ «${u.name}»! +${healed} HP, +${blk} Щит, +1 ОД, чистка дебаффов, -${dealt} HP и СТАН!`;
@@ -1395,6 +1572,7 @@
         const dealt = dealDamageToBoss(dmgVal, { pierce: true, direct: false, applyDepression: false });
         sfx("ally", "liza");
         sfx("debuff");
+        playAnimeFX("debuff", "boss-float-layer", { label: "ТАБЛИЧКА!", color: "#ffd24d" });
         cutinTitle = "Где табличка?!";
         cutinEffect = `Сняла броню/ярость, -${dealt} HP и -35% АТК!${ultNote}`;
         msg = `Лиза: «Где табличка?! А минусы будут?!» (снята броня/ярость, -${dealt} HP, враг ослаблен)${ultNote}`;
@@ -1404,6 +1582,7 @@
         b.weakTurns = Math.max(b.weakTurns, 2);
         sfx("ally", "rita");
         sfx("heavyHit");
+        playAnimeFX("heavy", "boss-float-layer", { label: "БИТОЙ!" });
         cutinTitle = "Бита от бабушки";
         cutinEffect = `-${dealt} HP сквозь броню и -35% АТК врага!${ultNote}`;
         msg = `Рита с битой от бабушки! -${dealt} HP сквозь броню + враг ослаблен!${ultNote}`;
@@ -1432,6 +1611,7 @@
   async function endTurn() {
     if (!state || state.busy) return;
     sfx("endTurn");
+    triggerAnim($("app"), "anime-turn-sweep");
     state.busy = true;
     selectedHandIdx = null;
     renderBattle();
@@ -1471,6 +1651,7 @@
         const pdmg = b.poison;
         b.hp = Math.max(0, b.hp - pdmg);
         spawnFloat("boss-float-layer", `-${pdmg} ЯД`, "dmg");
+        playAnimeFX("poison", "boss-float-layer");
         sfx("poison");
         b.poison = Math.max(0, b.poison - 1);
         if (checkBattleOutcome()) {
@@ -1499,6 +1680,7 @@
           case "buff":
             b.block += m.block;
             sfx("bossBuff");
+            playAnimeFX("boss_charge", "boss-float-layer");
             dealDamageToHero(m.dmg);
             break;
           case "multi":
@@ -1508,6 +1690,7 @@
             break;
           case "buff_atk":
             sfx("bossBuff");
+            playAnimeFX("boss_charge", "boss-float-layer", { label: `+${m.atk_up} АТК!`, color: "#ff4733" });
             dealDamageToHero(m.dmg);
             b.atkBonus += m.atk_up;
             break;
@@ -1522,12 +1705,14 @@
             break;
           case "drain":
             sfx("bossBuff");
+            playAnimeFX("boss_charge", "boss-float-layer", { label: "ВАМПИРИЗМ!", color: "#6ae08c" });
             dealDamageToHero(m.dmg);
             b.hp = Math.min(b.max_hp, b.hp + m.heal);
             spawnFloat("boss-float-layer", `+${m.heal}`, "heal");
             break;
           case "poison":
             sfx("poison");
+            playAnimeFX("poison", "hero-float-layer", { label: "ЯД!", color: "#a4ff54" });
             dealDamageToHero(m.dmg);
             h.poison += m.poison;
             if (m.id === "chips" || m.id === "crunch_mic") h.healCut = true;
@@ -1535,11 +1720,13 @@
           case "burn":
             sfx("bossBuff");
             b.block += m.block || 0;
+            playAnimeFX("boss_charge", "boss-float-layer", { label: "ЖАР!", color: "#ff7a2b" });
             dealDamageToHero(m.dmg);
             h.burn = Math.max(h.burn, m.burn);
             break;
           case "lock":
             sfx("debuff");
+            playAnimeFX("debuff", "hero-float-layer", { label: "БЛОК КАРТЫ!" });
             dealDamageToHero(m.dmg);
             didLockAttack = true;
             break;
@@ -1547,30 +1734,38 @@
             sfx("bossBuff");
             b.block += m.block;
             b.evadeTurns = 1;
+            playAnimeFX("boss_charge", "boss-float-layer", { label: "УКЛОН!", color: "#7cc9ff" });
             dealDamageToHero(m.dmg);
             break;
           case "pierce":
+            playAnimeFX("enemy_slash", "hero-float-layer", { heavy: true, label: "ПРОБИВ!", color: "#ff4733" });
             dealDamageToHero(m.dmg, { pierceHalf: true });
             break;
           case "steal_card":
             dealDamageToHero(m.dmg);
             b.hp = Math.min(b.max_hp, b.hp + 10);
             h.handPenaltyNext = 1;
+            playAnimeFX("debuff", "hero-float-layer", { label: "-1 КАРТА!" });
             spawnFloat("boss-float-layer", "+10 HP", "heal");
             break;
           case "vulnerable":
+            playAnimeFX("debuff", "hero-float-layer", { label: "УЯЗВИМОСТЬ!" });
             dealDamageToHero(m.dmg);
             h.vulnerableTurns = 2;
             break;
           case "heavy":
+            playAnimeFX("boss_charge", "boss-float-layer", { label: "МОЩНЫЙ!" });
             dealDamageToHero(m.dmg);
             break;
           case "choke":
+            playAnimeFX("debuff", "hero-float-layer", { label: "-1 ОД!" });
             dealDamageToHero(m.dmg);
             h.energyPenaltyNext = 1;
             break;
           case "buff_cheat":
             b.block += m.block;
+            sfx("bossBuff");
+            playAnimeFX("boss_charge", "boss-float-layer", { label: "ЧИТЫ!", color: "#ff2a6d" });
             dealDamageToHero(m.dmg, { pierceHalf: true });
             break;
         }
@@ -1646,6 +1841,7 @@
       state.busy = true;
       closeTutorial(true);
       $("boss-poop-stamp").classList.remove("hidden");
+      playAnimeFX("ko", "boss-float-layer", { label: state.boss.isCreep ? "ВЫНЕСЕН!" : "ОПУЩЕН!" });
       const b = state.boss;
       const speedBonus = Math.max(15, 160 - state.battleTurn * 15);
       const earned = b.score_reward + speedBonus + (b.isCreep ? Math.floor(state.hero.hp / 2) : state.hero.hp);
