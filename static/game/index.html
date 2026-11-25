@@ -118,14 +118,15 @@
         </div>
 
         <div class="boss-card-row">
-          <div class="portrait-box boss-portrait" id="boss-portrait-box">
+          <div class="portrait-box boss-portrait clickable" id="boss-portrait-box" title="Нажми, чтобы открыть описание врага">
             <img id="boss-avatar" src="/game/assets/card_back.jpg" alt="Босс" />
+            <span class="inspect-badge" aria-hidden="true">?</span>
             <div id="boss-poop-stamp" class="poop-stamp hidden"><img src="/game/assets/icons/icon_poop.png" class="px-ico-stamp" alt="Опущен" /></div>
             <div id="boss-float-layer" class="float-layer"></div>
           </div>
 
           <div class="boss-info">
-            <div class="boss-name-row">
+            <div class="boss-name-row clickable" id="boss-name-row" title="Нажми для описания врага">
               <strong id="boss-name">Ваня</strong>
               <span id="boss-block-badge" class="block-pill hidden"><img src="/game/assets/icons/icon_shield.png" class="px-ico-sm" alt="" /> 0</span>
             </div>
@@ -224,6 +225,28 @@
         </div>
         <p id="modal-ally-quote" class="ally-quote"></p>
         <div id="modal-ally-skills" class="ally-skills-list"></div>
+      </div>
+    </div>
+
+    <!-- ENEMY INSPECT MODAL -->
+    <div id="modal-enemy" class="modal modal-enemy hidden">
+      <div class="modal-box enemy-modal-box">
+        <div class="modal-head">
+          <span id="enemy-modal-tag" class="poster-tag story-tag">ВРАГ</span>
+          <button id="btn-close-enemy" class="btn-small">X</button>
+        </div>
+        <div class="enemy-modal-top">
+          <img id="enemy-modal-avatar" src="/game/assets/card_back.jpg" alt="" />
+          <div class="enemy-modal-meta">
+            <h3 id="enemy-modal-name">Ваня</h3>
+            <div id="enemy-modal-sub" class="muted">1/10</div>
+            <div id="enemy-modal-hp" class="enemy-modal-hp">HP: 60 / 60</div>
+          </div>
+        </div>
+        <div id="enemy-modal-trait" class="enemy-modal-trait"></div>
+        <div id="enemy-modal-intro" class="enemy-modal-intro"></div>
+        <div class="enemy-moves-title">ПРИЁМЫ ВРАГА:</div>
+        <div id="enemy-modal-moves" class="enemy-moves-list"></div>
       </div>
     </div>
 

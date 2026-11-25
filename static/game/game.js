@@ -56,6 +56,7 @@
   function showScreen(name) {
     closeTutorial(false);
     closeStoryModal(false);
+    if ($("modal-enemy")) $("modal-enemy").classList.add("hidden");
     Object.values(screens).forEach((el) => el.classList.remove("active"));
     if (screens[name]) screens[name].classList.add("active");
   }
@@ -375,23 +376,99 @@
     if (coach) coach.classList.add("hidden");
   }
 
+  function describeEnemyMove(m, enemy) {
+    const atkBonus = (enemy && enemy.atkBonus) || 0;
+    const rawDmg = (m.dmg || 0) + atkBonus;
+    const dmg = Math.max(0, enemy && enemy.weakTurns > 0 ? Math.round(rawDmg * 0.65) : rawDmg);
+    switch (m.type) {
+      case "attack": return `${dmg} урона`;
+      case "heavy": return `${dmg} тяжёлого урона`;
+      case "multi": return `${dmg} x${m.hits || 2} урона`;
+      case "buff": return `+${m.block} Щита врагу и ${dmg} урона`;
+      case "buff_atk": return `${dmg} ур. и +${m.atk_up} к атаке до конца боя`;
+      case "poison": return `${dmg} ур. и +${m.poison} Яда` + (m.id === "chips" || m.id === "crunch_mic" ? " (лечение -50%!)" : "");
+      case "burn": return `+${m.block || 0} Щита, ${dmg} ур. и Духота -${m.burn} HP/ход пока есть броня`;
+      case "lock": return `${dmg} ур. и блокирует случайную карту на 1 ход`;
+      case "evade": return `+${m.block} Щита, ${dmg} ур. и Уклонение (-40% от прямых атак)`;
+      case "pierce": return `${dmg} урона СКВОЗЬ половину щита`;
+      case "steal_card": return `${dmg} ур., лечится +10 HP и -1 карта на след. ход`;
+      case "vulnerable": return `${dmg} ур. и Слухи (+25% урона по Тане на 2 хода)`;
+      case "drain": return `${dmg} ур. и отхил врага на +${m.heal} HP`;
+      case "tax": return `${dmg} ур. и следующая карта +1 ОД`;
+      case "choke": return `${dmg} ур. и отнимает -1 ОД на следующий ход!`;
+      case "buff_cheat": return `+${m.block} Щита и ${dmg} ур. сквозь половину щита`;
+      case "attack_self": return `${dmg} ур. (сам теряет -${m.self_dmg} HP)`;
+      case "attack_discard": return `${dmg} ур. (+6% Ярости Тане)`;
+      default: return `${dmg} урона`;
+    }
+  }
+
+  function openEnemyModal(enemy, overrideStage = null, isCreepFlag = null) {
+    if (!enemy) return;
+    const isCr = isCreepFlag !== null ? isCreepFlag : !!enemy.isCreep;
+    const stageNum = overrideStage || enemy.stage || "?";
+    $("enemy-modal-tag").textContent = isCr
+      ? `ШЕСТЁРКА ЭТАПА ${stageNum}`
+      : `БОСС ${enemy.rating}/10 · ЭТАП ${stageNum}/8`;
+    $("enemy-modal-avatar").src = enemy.avatar || "/game/assets/card_back.jpg";
+    $("enemy-modal-name").textContent = enemy.name || "Враг";
+    $("enemy-modal-sub").textContent = enemy.subtitle || "";
+    $("enemy-modal-hp").textContent = enemy.hp !== undefined
+      ? `HP: ${enemy.hp} / ${enemy.max_hp}${enemy.block ? ` | Щит: ${enemy.block}` : ""}`
+      : `Макс. HP: ${enemy.max_hp}`;
+    $("enemy-modal-trait").textContent = enemy.trait || "Коварный противник у подъезда.";
+    $("enemy-modal-intro").textContent = enemy.intro || "";
+
+    const movesList = $("enemy-modal-moves");
+    movesList.innerHTML = "";
+    (enemy.moves || []).forEach((m) => {
+      const row = document.createElement("div");
+      const isNext = !!(enemy.nextMove && enemy.nextMove.id === m.id);
+      row.className = `enemy-move-row ${isNext ? "is-next" : ""}`;
+      const nextMark = isNext ? " [СЛЕДУЮЩИЙ ХОД]" : "";
+      row.innerHTML = `<strong>${escHtml(m.name)}${nextMark}</strong>: ${escHtml(describeEnemyMove(m, enemy))}`;
+      movesList.appendChild(row);
+    });
+
+    $("modal-enemy").classList.remove("hidden");
+  }
+
   function renderDossier() {
     if (!CONFIG) return;
     const list = $("dossier-list");
     list.innerHTML = "";
     CONFIG.bosses.forEach((b) => {
-      const creepNames = (b.creeps || []).map((c) => c.name).join(" -> ");
       const div = document.createElement("div");
-      div.className = "dossier-item";
+      div.className = "dossier-item clickable";
       div.innerHTML = `
         <img src="${b.avatar}" onerror="this.src='/game/assets/card_back.jpg'" alt="${b.name}" />
         <div class="dossier-meta">
           <div><strong>${b.stage}. ${b.name}</strong><span class="rating-chip">${b.rating}/10</span></div>
           <div style="color:#d8b870;margin:2px 0;">${b.subtitle}</div>
-          ${creepNames ? `<div class="muted">Шестёрки: ${escHtml(creepNames)}</div>` : ""}
           <div class="muted">${b.trait} (HP: ${b.max_hp})</div>
         </div>
       `;
+      div.onclick = () => {
+        window.GameSFX.click();
+        openEnemyModal(b, b.stage, false);
+      };
+      if (b.creeps && b.creeps.length) {
+        const meta = div.children[1] || div;
+        const crRow = document.createElement("div");
+        crRow.className = "dossier-creeps-row";
+        b.creeps.forEach((cr) => {
+          const btn = document.createElement("button");
+          btn.className = "dossier-creep-btn";
+          btn.innerHTML = `<img src="${cr.avatar}" alt="${escHtml(cr.name)}" /><span>${escHtml(cr.name)}</span>`;
+          btn.onclick = (e) => {
+            if (e && e.stopPropagation) e.stopPropagation();
+            window.GameSFX.click();
+            openEnemyModal(cr, b.stage, true);
+          };
+          crRow.appendChild(btn);
+        });
+        meta.appendChild(crRow);
+      }
       list.appendChild(div);
     });
   }
@@ -1727,6 +1804,17 @@
     $("modal-ally").classList.add("hidden");
     if (tutActive) positionTutorialUI();
   };
+  $("boss-portrait-box").onclick = () => {
+    if (!state || !state.boss) return;
+    window.GameSFX.click();
+    openEnemyModal(state.boss);
+  };
+  $("boss-name-row").onclick = () => {
+    if (!state || !state.boss) return;
+    window.GameSFX.click();
+    openEnemyModal(state.boss);
+  };
+  $("btn-close-enemy").onclick = () => $("modal-enemy").classList.add("hidden");
   $("btn-ult").onclick = triggerUlt;
   $("hero-rage-wrap").onclick = () => {
     window.GameSFX.click();
