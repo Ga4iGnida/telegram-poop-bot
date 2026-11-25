@@ -1820,3 +1820,67 @@ body {
   0%, 100% { filter: brightness(1); }
   50% { filter: brightness(1.18); }
 }
+
+/* Ally Ults, Card Upgrades & Creep Badges */
+.rating-badge.creep-badge {
+  background: #2b3230;
+  border-color: #7b8a82;
+  color: #dce6e0;
+}
+
+.ally-btn.ally-ult-ready {
+  background: linear-gradient(135deg, #4f1d1b 0%, #2a182b 100%);
+  border-color: #ffd24d;
+  animation: pulse 0.85s steps(2) infinite;
+}
+
+.ally-skill-choice.ally-ult-choice {
+  background: linear-gradient(135deg, #3b1718 0%, #24192a 100%);
+  border: 2px solid #ffd24d;
+  box-shadow: 0 0 0 1px #8a1d14, 3px 3px 0 #000;
+}
+
+.ally-ult-tag {
+  display: inline-block;
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  color: #161411;
+  background: #ffd24d;
+  padding: 2px 5px;
+  margin-bottom: 4px;
+}
+
+.play-card.lvl-2 {
+  background: linear-gradient(180deg, #efe2b8 0%, #c8b272 100%);
+  border-color: #d49f2a;
+}
+
+.play-card.lvl-3 {
+  background: linear-gradient(180deg, #f3dcf5 0%, #c49ed0 100%);
+  border-color: #ffcf5c;
+  box-shadow: 4px 4px 0 #000, 0 0 8px rgba(255, 207, 92, 0.45);
+}
+
+.card-lvl-pill {
+  font-family: var(--font-pixel);
+  font-size: 8.5px;
+  padding: 1px 4px;
+  background: #1d1812;
+  color: #ffd24d;
+  border: 1px solid #ffd24d;
+}
+
+.reward-choice.reward-upgrade {
+  border-color: #ffd24d;
+  background: linear-gradient(135deg, #272318 0%, #1d221f 100%);
+}
+
+.reward-upgrade-tag {
+  display: inline-block;
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  color: #161411;
+  background: #ffd24d;
+  padding: 2px 5px;
+  margin-bottom: 4px;
+}

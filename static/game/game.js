@@ -380,6 +380,7 @@
     const list = $("dossier-list");
     list.innerHTML = "";
     CONFIG.bosses.forEach((b) => {
+      const creepNames = (b.creeps || []).map((c) => c.name).join(" -> ");
       const div = document.createElement("div");
       div.className = "dossier-item";
       div.innerHTML = `
@@ -387,6 +388,7 @@
         <div class="dossier-meta">
           <div><strong>${b.stage}. ${b.name}</strong><span class="rating-chip">${b.rating}/10</span></div>
           <div style="color:#d8b870;margin:2px 0;">${b.subtitle}</div>
+          ${creepNames ? `<div class="muted">Шестёрки: ${escHtml(creepNames)}</div>` : ""}
           <div class="muted">${b.trait} (HP: ${b.max_hp})</div>
         </div>
       `;
@@ -424,12 +426,32 @@
 
   // --- RUN LIFECYCLE ---
 
+  function getCardLevel(cardId) {
+    return (state && state.cardLevels && state.cardLevels[cardId]) || 1;
+  }
+
+  function getCardView(cardId, explicitLvl = null) {
+    const card = CONFIG.cards[cardId];
+    const lvl = explicitLvl || getCardLevel(cardId);
+    const st = (card.levels && card.levels[Math.max(0, Math.min(card.levels.length - 1, lvl - 1))]) || {};
+    return {
+      ...card,
+      lvl,
+      stats: st,
+      short_desc: st.short_desc || card.short_desc,
+      desc: st.desc || card.desc,
+      displayName: lvl > 1 ? `${card.name} +${lvl - 1}` : card.name
+    };
+  }
+
   function startNewRun(forceTut = false) {
     if (!CONFIG) return;
     window.GameSFX.click();
     const starterDeck = [];
+    const cardLevels = {};
     Object.values(CONFIG.cards).forEach((card) => {
       if (card.starter) {
+        cardLevels[card.id] = 1;
         for (let i = 0; i < (card.copies || 1); i++) {
           starterDeck.push(card.id);
         }
@@ -438,11 +460,13 @@
 
     state = {
       stageIndex: 0,
+      waveIndex: 0,
       score: 0,
       totalTurns: 0,
       totalDamage: 0,
       forceTutorial: forceTut === true,
       deck: starterDeck,
+      cardLevels,
       hero: {
         hp: CONFIG.hero.max_hp,
         maxHp: CONFIG.hero.max_hp,
@@ -454,6 +478,7 @@
         poison: 0,
         burn: 0,
         vulnerableTurns: 0,
+        depressionTurns: 0,
         cardTax: 0,
         healCut: false,
         energyPenaltyNext: 0,
@@ -461,8 +486,8 @@
         passiveUsed: false
       },
       allies: {
-        liza: { cd: 1 },
-        rita: { cd: 1 }
+        liza: { cd: CONFIG.allies.liza.initial_cd ?? 1, uses: 0, ultReady: false },
+        rita: { cd: CONFIG.allies.rita.initial_cd ?? 1, uses: 0, ultReady: false }
       },
       boss: null,
       drawPile: [],
@@ -473,12 +498,17 @@
       busy: false
     };
 
-    startBossBattle(0);
+    startEncounter(0, 0);
   }
 
-  function startBossBattle(idx) {
-    const tpl = CONFIG.bosses[idx];
-    state.stageIndex = idx;
+  function startEncounter(stageIdx, waveIndex = 0) {
+    const stageTpl = CONFIG.bosses[stageIdx];
+    const creeps = stageTpl.creeps || [];
+    const isCreep = waveIndex < creeps.length;
+    const tpl = isCreep ? creeps[waveIndex] : stageTpl;
+
+    state.stageIndex = stageIdx;
+    state.waveIndex = waveIndex;
     state.battleTurn = 1;
     state.totalTurns += 1;
     state.busy = false;
@@ -491,18 +521,29 @@
     state.hero.poison = 0;
     state.hero.burn = 0;
     state.hero.vulnerableTurns = 0;
+    state.hero.depressionTurns = 0;
     state.hero.cardTax = 0;
     state.hero.healCut = false;
     state.hero.energyPenaltyNext = 0;
     state.hero.handPenaltyNext = 0;
     state.hero.reflectTurns = 0;
     state.hero.energy = state.hero.maxEnergy;
+    state.hero.passiveUsed = false;
 
-    state.allies.liza.cd = CONFIG.allies.liza.initial_cd ?? 1;
-    state.allies.rita.cd = CONFIG.allies.rita.initial_cd ?? 1;
+    if (stageIdx > 0 || waveIndex > 0) {
+      state.allies.liza.cd = Math.max(0, state.allies.liza.cd - 1);
+      state.allies.rita.cd = Math.max(0, state.allies.rita.cd - 1);
+    } else {
+      state.allies.liza.cd = CONFIG.allies.liza.initial_cd ?? 1;
+      state.allies.rita.cd = CONFIG.allies.rita.initial_cd ?? 1;
+    }
 
     state.boss = {
       ...tpl,
+      isCreep,
+      waveIndex,
+      stage: stageTpl.stage,
+      rating: stageTpl.rating,
       hp: tpl.max_hp,
       block: 0,
       atkBonus: 0,
@@ -523,30 +564,33 @@
     dealAnimationNeeded = true;
     pickNextBossMove();
 
-    logMsg(`${tpl.name} (${tpl.rating}/10): ${tpl.intro}`);
+    const headerLabel = isCreep ? `${tpl.name} (${tpl.subtitle})` : `${tpl.name} (${tpl.rating}/10)`;
+    logMsg(`${headerLabel}: ${tpl.intro}`);
     showScreen("battle");
     renderBattle();
 
     // На кнопке "ОБУЧЕНИЕ" сразу стартует живой интерактивный разбор первого боя
-    if (idx === 0 && state.forceTutorial) {
+    if (stageIdx === 0 && waveIndex === 0 && state.forceTutorial) {
       state.forceTutorial = false;
       openTutorial(0);
       return;
     }
 
-    // В обычном забеге: сначала диалог девочек / переходная сценка, затем на 1-м бое интерактивное обучение
-    const scene = idx === 0 && CONFIG.story && CONFIG.story.prologue
-      ? CONFIG.story.prologue
-      : (CONFIG.story && CONFIG.story.chapters && CONFIG.story.chapters[tpl.id]);
+    // В начале каждой главы (waveIndex === 0): сюжетный диалог перехода и обучение на 1-м бое
+    if (waveIndex === 0) {
+      const scene = stageIdx === 0 && CONFIG.story && CONFIG.story.prologue
+        ? CONFIG.story.prologue
+        : (CONFIG.story && CONFIG.story.chapters && CONFIG.story.chapters[stageTpl.id]);
 
-    if (scene && scene.lines && scene.lines.length) {
-      openStoryScene(scene, "В БОЙ!", () => {
-        if (idx === 0 && !hasSeenTutorial()) {
-          openTutorial(0);
-        }
-      });
-    } else if (idx === 0 && !hasSeenTutorial()) {
-      openTutorial(0);
+      if (scene && scene.lines && scene.lines.length) {
+        openStoryScene(scene, "В БОЙ!", () => {
+          if (stageIdx === 0 && !hasSeenTutorial()) {
+            openTutorial(0);
+          }
+        });
+      } else if (stageIdx === 0 && !hasSeenTutorial()) {
+        openTutorial(0);
+      }
     }
   }
 
@@ -565,9 +609,9 @@
   function pickNextBossMove() {
     const b = state.boss;
     const moves = b.moves;
-    if (b.id === "vova" && state.battleTurn <= 2) {
+    if (!b.isCreep && b.id === "vova" && state.battleTurn <= 2) {
       b.nextMove = moves[0];
-    } else if (b.id === "nikita" && state.battleTurn % 4 === 3) {
+    } else if (!b.isCreep && b.id === "nikita" && state.battleTurn % 4 === 3) {
       b.nextMove = moves[2];
     } else {
       const m = moves[b.moveIndex % moves.length];
@@ -576,9 +620,11 @@
     }
   }
 
-  function dealDamageToBoss(rawDmg, { pierce = false, direct = true } = {}) {
+  function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepression = true } = {}) {
     const b = state.boss;
+    const h = state.hero;
     let dmg = rawDmg;
+    if (applyDepression && h.depressionTurns > 0) dmg = Math.round(dmg * 0.75);
     if (b.vulnTurns > 0) dmg = Math.round(dmg * 1.35);
     if (direct && b.evadeTurns > 0) dmg = Math.round(dmg * 0.6);
     dmg = Math.max(1, dmg);
@@ -596,12 +642,12 @@
     triggerAnim($("hero-portrait-box"), "lunge-up");
     shakeBoss();
 
-    if (b.id === "vlad2" && !b.phase2 && b.hp > 0 && b.hp <= b.max_hp * 0.5) {
+    if (!b.isCreep && b.id === "vlad2" && !b.phase2 && b.hp > 0 && b.hp <= b.max_hp * 0.5) {
       b.phase2 = true;
       b.atkBonus += 7;
       logMsg("Влад №2 срывает маску и впадает в бешенство (+7 к урону)!");
     }
-    if (b.id === "nikita" && !b.phase2 && b.hp > 0 && b.hp <= b.max_hp * 0.4) {
+    if (!b.isCreep && b.id === "nikita" && !b.phase2 && b.hp > 0 && b.hp <= b.max_hp * 0.4) {
       b.phase2 = true;
       b.atkBonus += 8;
       state.hero.rage = Math.min(100, state.hero.rage + 35);
@@ -685,7 +731,8 @@
     }
 
     const cardId = state.hand[idx];
-    const card = CONFIG.cards[cardId];
+    const card = getCardView(cardId);
+    const st = card.stats;
     const cost = getCardCost(card);
 
     if (state.hero.energy < cost) {
@@ -708,112 +755,133 @@
 
     switch (cardId) {
       case "chair_pgvgv": {
-        const dealt = dealDamageToBoss(15);
-        h.rage = Math.min(100, h.rage + 15);
+        const dealt = dealDamageToBoss(st.dmg ?? 15);
+        h.rage = Math.min(100, h.rage + (st.rage ?? 15));
         window.GameSFX.heavyHit();
-        if (Math.random() < 0.25 && b.hp > 0) {
+        if (Math.random() < (st.stun ?? 0.25) && b.hp > 0) {
           b.stunned = true;
           spawnFloat("boss-float-layer", "СТАН!", "crit");
-          msg = `Стул из ПГВГВ! -${dealt} HP + ${b.name} ОГЛУШЁН!`;
+          msg = `${card.displayName}! -${dealt} HP + ${b.name} ОГЛУШЁН!`;
         } else {
-          msg = `Стулом по хребту! ${b.name} получил ${dealt} урона.`;
+          msg = `${card.displayName}: ${b.name} получил ${dealt} урона.`;
         }
         break;
       }
       case "idi_v_pen": {
-        const dealt = dealDamageToBoss(6);
-        addHeroBlock(7);
-        if (b.atkBonus > 0) b.atkBonus = Math.max(0, b.atkBonus - 3);
-        h.rage = Math.min(100, h.rage + 8);
+        const dealt = dealDamageToBoss(st.dmg ?? 6);
+        const blk = st.block ?? 7;
+        addHeroBlock(blk);
+        if (b.atkBonus > 0) b.atkBonus = Math.max(0, b.atkBonus - (st.atk_strip ?? 3));
+        h.rage = Math.min(100, h.rage + (st.rage ?? 8));
         window.GameSFX.hit();
-        msg = `«Иди в пень!» -${dealt} HP врагу, +7 Брони.`;
+        msg = `«${card.displayName}!» -${dealt} HP врагу, +${blk} Брони.`;
         break;
       }
       case "fact": {
-        const dealt = dealDamageToBoss(5, { pierce: true, direct: false });
+        const dealt = dealDamageToBoss(st.dmg ?? 5, { pierce: true, direct: false });
         window.GameSFX.hit();
-        if (b.hp <= b.max_hp * 0.5) {
-          h.energy += 1;
-          msg = `«Факт!» ${dealt} чистого урона + 1 ОД (у бывшего <=50% HP)!`;
+        const hpPct = st.hp_pct ?? 0.5;
+        if (b.hp <= b.max_hp * hpPct) {
+          const eGain = st.energy ?? 1;
+          h.energy += eGain;
+          msg = `«${card.displayName}!» ${dealt} чистого урона + ${eGain} ОД (у врага <=${Math.round(hpPct * 100)}% HP)!`;
         } else {
-          msg = `«Факт!» ${dealt} урона сквозь броню.`;
+          msg = `«${card.displayName}!» ${dealt} урона сквозь броню.`;
         }
         break;
       }
       case "tarelochnitsa": {
-        b.weakTurns = Math.max(b.weakTurns, 2);
-        const dealt = dealDamageToBoss(4, { pierce: true, direct: false });
+        const w = st.weak ?? 2;
+        b.weakTurns = Math.max(b.weakTurns, w);
+        const dealt = dealDamageToBoss(st.dmg ?? 4, { pierce: true, direct: false });
         window.GameSFX.click();
-        msg = `«Я тарелочница!» ${b.name} ослаблен (-35% урона на 2 хода, -${dealt} HP).`;
+        msg = `«${card.displayName}!» ${b.name} ослаблен (-35% на ${w} х., -${dealt} HP).`;
         break;
       }
       case "steal_plates": {
         const stolen = b.block;
         b.block = 0;
-        addHeroBlock(stolen + 5);
-        const dealt = dealDamageToBoss(9);
+        const extraBlk = st.block ?? 5;
+        addHeroBlock(stolen + extraBlk);
+        const dealt = dealDamageToBoss(st.dmg ?? 9);
         window.GameSFX.heavyHit();
-        msg = `Номера спизжены! Украдено ${stolen} брони, ещё +5 себе и -${dealt} HP!`;
+        msg = `${card.displayName}! Украдено ${stolen} брони, ещё +${extraBlk} себе и -${dealt} HP!`;
         break;
       }
       case "balms_6": {
-        b.poison += 5;
-        spawnFloat("boss-float-layer", "ЯД +5", "dmg");
+        const p = st.poison ?? 5;
+        b.poison += p;
+        spawnFloat("boss-float-layer", `ЯД +${p}`, "dmg");
         window.GameSFX.click();
-        msg = `Оставлены 6 бальзамов! Наложено 5 стаков Яда.`;
+        msg = `${card.displayName}! Наложено ${p} стаков Яда.`;
         break;
       }
       case "true_crime": {
-        const healed = healHero(6);
-        addHeroBlock(5);
-        h.rage = Math.min(100, h.rage + 15);
-        msg = `Тру-крайм перед сном: +${healed} HP, +5 Брони, +15% Ярости.`;
+        const healed = healHero(st.heal ?? 6);
+        const blk = st.block ?? 5;
+        const rg = st.rage ?? 15;
+        addHeroBlock(blk);
+        h.rage = Math.min(100, h.rage + rg);
+        msg = `${card.displayName}: +${healed} HP, +${blk} Брони, +${rg}% Ярости.`;
         break;
       }
       case "upsell_inflave": {
-        addHeroBlock(10);
-        const healed = healHero(8);
-        drawCards(2);
+        const blk = st.block ?? 10;
+        addHeroBlock(blk);
+        const healed = healHero(st.heal ?? 8);
+        const dr = st.draw ?? 2;
+        drawCards(dr);
         dealAnimationNeeded = true;
-        msg = `План 22к выполнен! +10 Брони, +${healed} HP и +2 карты.`;
+        msg = `${card.displayName}: +${blk} Брони, +${healed} HP и +${dr} карты.`;
         break;
       }
       case "threat_contract": {
-        const dmg = Math.round(12 + b.rating * 1.5);
+        const ratingScale = b.isCreep ? Math.max(1, b.stage) : b.rating;
+        const dmg = Math.round((st.base ?? 12) + ratingScale * (st.mult ?? 1.5));
         const dealt = dealDamageToBoss(dmg, { direct: false });
-        h.rage = Math.min(100, h.rage + 15);
+        h.rage = Math.min(100, h.rage + (st.rage ?? 15));
         window.GameSFX.heavyHit();
-        msg = `Угроза по контракту! Урон по ${b.rating}/10: -${dealt} HP!`;
+        msg = `${card.displayName}: -${dealt} HP!`;
         break;
       }
       case "biysk_bar": {
-        const dealt = dealDamageToBoss(13);
-        h.hp = Math.max(1, h.hp - 5);
-        h.energy += 2;
-        h.rage = Math.min(100, h.rage + 25);
-        spawnFloat("hero-float-layer", "-5 HP", "dmg");
+        const dealt = dealDamageToBoss(st.dmg ?? 13);
+        const selfD = st.self_dmg ?? 5;
+        const eGain = st.energy ?? 2;
+        const rg = st.rage ?? 25;
+        h.hp = Math.max(1, h.hp - selfD);
+        h.energy += eGain;
+        h.rage = Math.min(100, h.rage + rg);
+        spawnFloat("hero-float-layer", `-${selfD} HP`, "dmg");
         window.GameSFX.heavyHit();
-        msg = `Бар в Бийске! -${dealt} HP врагу, +2 ОД и +25% Ярости!`;
+        msg = `${card.displayName}! -${dealt} HP врагу, +${eGain} ОД и +${rg}% Ярости!`;
         break;
       }
       case "poop_stamp": {
-        b.vulnTurns = Math.max(b.vulnTurns, 2);
-        drawCards(1);
+        if ((st.dmg ?? 0) > 0) dealDamageToBoss(st.dmg, { pierce: true, direct: false });
+        const vl = st.vuln ?? 2;
+        const dr = st.draw ?? 1;
+        b.vulnTurns = Math.max(b.vulnTurns, vl);
+        drawCards(dr);
         dealAnimationNeeded = true;
         spawnFloat("boss-float-layer", "+35% УР.", "crit");
         window.GameSFX.click();
-        msg = `Метка Ботяры поставлена! ${b.name} получает +35% урона.`;
+        msg = `${card.displayName} на ${vl} х.! ${b.name} получает +35% урона (+${dr} к.).`;
         break;
       }
       case "pohui": {
-        addHeroBlock(15);
+        const blk = st.block ?? 15;
+        const dr = st.draw ?? 1;
+        addHeroBlock(blk);
         h.poison = 0;
         h.burn = 0;
         h.vulnerableTurns = 0;
+        h.depressionTurns = 0;
         h.healCut = false;
-        drawCards(1);
+        if ((st.rage ?? 0) > 0) h.rage = Math.min(100, h.rage + st.rage);
+        drawCards(dr);
         dealAnimationNeeded = true;
-        msg = `Железный похуизм: +15 Брони, все дебаффы сняты!`;
+        msg = `${card.displayName}: +${blk} Брони, все дебаффы сняты, +${dr} к.!`;
         break;
       }
     }
@@ -886,9 +954,9 @@
     selectedHandIdx = null;
     previewingUlt = false;
     state.hero.rage = 0;
-    const isHighScum = state.boss.rating >= 8;
+    const isHighScum = !state.boss.isCreep && state.boss.rating >= 8;
     const dmg = isHighScum ? ult.dmg_high : ult.dmg;
-    const dealt = dealDamageToBoss(dmg, { pierce: true, direct: false });
+    const dealt = dealDamageToBoss(dmg, { pierce: true, direct: false, applyDepression: false });
     addHeroBlock(ult.block);
     state.boss.stunned = true;
     showUltFx(dealt);
@@ -903,21 +971,43 @@
 
   function openAllyModal(allyId) {
     if (state.busy) return;
-    if (state.allies[allyId].cd > 0) return;
+    const al = state.allies[allyId];
+    if (!al) return;
+    if (al.cd > 0 && !al.ultReady) return;
     const ally = CONFIG.allies[allyId];
-    $("modal-ally-title").textContent = `${ally.name} — ${ally.title}`;
+    const usesTxt = al.ultReady ? "УЛЬТА ГОТОВА!" : `Заряд Ульты: ${al.uses || 0}/3`;
+    $("modal-ally-title").textContent = `${ally.name} · ${usesTxt}`;
     $("modal-ally-quote").textContent = ally.quote;
 
     const container = $("modal-ally-skills");
     container.innerHTML = "";
+
+    if (al.ultReady && ally.ult) {
+      const u = ally.ult;
+      const ubtn = document.createElement("button");
+      ubtn.className = "ally-skill-choice ally-ult-choice";
+      ubtn.innerHTML = `
+        <img class="ally-skill-art" src="${u.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="${escHtml(u.name)}" />
+        <div class="ally-skill-text">
+          <div class="ally-ult-tag">УЛЬТА ПОДРУГИ · 1 РАЗ</div>
+          <strong>${escHtml(u.name)}</strong>
+          <span>${escHtml(u.desc)}</span>
+        </div>
+      `;
+      ubtn.onclick = () => executeAllySkill(allyId, u.id);
+      container.appendChild(ubtn);
+    }
+
     ally.skills.forEach((sk) => {
       const btn = document.createElement("button");
       btn.className = "ally-skill-choice";
+      btn.disabled = al.cd > 0;
+      const cdSuffix = al.cd > 0 ? ` (КД: ${al.cd} х.)` : "";
       btn.innerHTML = `
-        <img class="ally-skill-art" src="${sk.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="${sk.name}" />
+        <img class="ally-skill-art" src="${sk.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="${escHtml(sk.name)}" />
         <div class="ally-skill-text">
-          <strong>${sk.name}</strong>
-          <span>${sk.desc}</span>
+          <strong>${escHtml(sk.name)}${cdSuffix}</strong>
+          <span>${escHtml(sk.desc)}</span>
         </div>
       `;
       btn.onclick = () => executeAllySkill(allyId, sk.id);
@@ -930,48 +1020,96 @@
 
   function executeAllySkill(allyId, skillId) {
     $("modal-ally").classList.add("hidden");
-    state.allies[allyId].cd = CONFIG.allies[allyId].cooldown;
     previewingUlt = false;
 
+    const al = state.allies[allyId];
+    const ally = CONFIG.allies[allyId];
     const b = state.boss;
     const h = state.hero;
     let msg = "";
     let cutinTitle = "";
     let cutinEffect = "";
 
-    if (skillId === "liza_shield") {
-      addHeroBlock(14);
-      h.reflectTurns = 1;
-      const dealt = dealDamageToBoss(6, { pierce: true, direct: false });
-      cutinTitle = "Черствая тварь";
-      cutinEffect = `+14 Щита, Отражение 50% и -${dealt} HP!`;
-      msg = `Лиза: «Я бессердечная черствая тварь!» (+14 Брони, Отражение, -${dealt} HP)`;
-    } else if (skillId === "liza_table") {
-      b.block = 0;
-      b.atkBonus = 0;
-      b.weakTurns = Math.max(b.weakTurns, 2);
-      const dealt = dealDamageToBoss(8, { pierce: true, direct: false });
-      window.GameSFX.hit();
-      cutinTitle = "Где табличка?!";
-      cutinEffect = `Сняла броню/ярость, -${dealt} HP и -35% АТК!`;
-      msg = `Лиза: «Где табличка?! А минусы будут?!» (снята броня/ярость, -${dealt} HP, враг ослаблен)`;
-    } else if (skillId === "rita_bat") {
-      const base = b.rating >= 8 ? 26 : 18;
-      const dealt = dealDamageToBoss(base, { pierce: true, direct: false });
-      b.weakTurns = Math.max(b.weakTurns, 2);
+    if (skillId === "liza_ult") {
+      const u = ally.ult;
+      al.ultReady = false;
+      h.depressionTurns = Math.max(h.depressionTurns, u.depression_turns || 3);
+      const dealt = dealDamageToBoss(u.poison_instant || 20, { pierce: true, direct: false, applyDepression: false });
+      const stacks = u.poison_stacks || 6;
+      b.poison += stacks;
+      spawnFloat("boss-float-layer", `БУКЕТ -${dealt} / +${stacks} ЯД`, "crit");
+      spawnFloat("hero-float-layer", "ДЕПРЕССИЯ -25%", "dmg");
       window.GameSFX.heavyHit();
-      cutinTitle = "Бита от бабушки";
-      cutinEffect = `-${dealt} HP сквозь броню и -35% АТК врага!`;
-      msg = `Рита с битой от бабушки! -${dealt} HP сквозь броню + враг ослаблен!`;
-    } else if (skillId === "rita_carbonara") {
-      const healed = healHero(18);
+      cutinTitle = `УЛЬТА · ${u.name}`;
+      cutinEffect = `Венерический букет: -${dealt} ядом + ${stacks} Яда! Тане депрессия -25% (3 х.)`;
+      msg = `УЛЬТА ЛИЗЫ «${u.name}»! Боссу -${dealt} ядом и +${stacks} Яда, Таня в депрессии (-25% ур., 3 х.)!`;
+    } else if (skillId === "rita_ult") {
+      const u = ally.ult;
+      al.ultReady = false;
+      const healed = healHero(u.heal || 22);
+      const blk = u.block || 16;
+      addHeroBlock(blk);
+      h.energy += (u.energy || 1);
       h.poison = 0;
       h.burn = 0;
       h.vulnerableTurns = 0;
+      h.depressionTurns = 0;
       h.healCut = false;
-      cutinTitle = "Домашняя карбонара";
-      cutinEffect = `+${healed} HP и сняла все дебаффы!`;
-      msg = `Рита отобрала кириешки и принесла карбонару! +${healed} HP и чистка дебаффов!`;
+      h.cardTax = 0;
+      const dmg = (!b.isCreep && b.rating >= 8) ? (u.dmg_high || 30) : (u.dmg || 24);
+      const dealt = dealDamageToBoss(dmg, { pierce: true, direct: false, applyDepression: false });
+      b.stunned = true;
+      spawnFloat("boss-float-layer", `-${dealt} БИТА! СТАН!`, "crit");
+      window.GameSFX.heavyHit();
+      cutinTitle = `УЛЬТА · ${u.name}`;
+      cutinEffect = `+${healed} HP, +${blk} Щит, чистка, -${dealt} ур. и СТАН!`;
+      msg = `УЛЬТА РИТЫ «${u.name}»! +${healed} HP, +${blk} Щит, +1 ОД, чистка дебаффов, -${dealt} HP и СТАН!`;
+    } else {
+      al.cd = ally.cooldown;
+      al.uses = (al.uses || 0) + 1;
+      const req = (ally.ult && ally.ult.required_uses) || 3;
+      let ultNote = ` (${al.uses}/${req} к ульте)`;
+      if (al.uses >= req) {
+        al.uses = 0;
+        al.ultReady = true;
+        ultNote = " -> УЛЬТА ПОДРУГИ ГОТОВА!";
+      }
+
+      if (skillId === "liza_shield") {
+        addHeroBlock(14);
+        h.reflectTurns = 1;
+        const dealt = dealDamageToBoss(6, { pierce: true, direct: false, applyDepression: false });
+        cutinTitle = "Черствая тварь";
+        cutinEffect = `+14 Щита, Отражение 50% и -${dealt} HP!${ultNote}`;
+        msg = `Лиза: «Я бессердечная черствая тварь!» (+14 Брони, Отражение, -${dealt} HP)${ultNote}`;
+      } else if (skillId === "liza_table") {
+        b.block = 0;
+        b.atkBonus = 0;
+        b.weakTurns = Math.max(b.weakTurns, 2);
+        const dealt = dealDamageToBoss(8, { pierce: true, direct: false, applyDepression: false });
+        window.GameSFX.hit();
+        cutinTitle = "Где табличка?!";
+        cutinEffect = `Сняла броню/ярость, -${dealt} HP и -35% АТК!${ultNote}`;
+        msg = `Лиза: «Где табличка?! А минусы будут?!» (снята броня/ярость, -${dealt} HP, враг ослаблен)${ultNote}`;
+      } else if (skillId === "rita_bat") {
+        const base = (!b.isCreep && b.rating >= 8) ? 26 : 18;
+        const dealt = dealDamageToBoss(base, { pierce: true, direct: false, applyDepression: false });
+        b.weakTurns = Math.max(b.weakTurns, 2);
+        window.GameSFX.heavyHit();
+        cutinTitle = "Бита от бабушки";
+        cutinEffect = `-${dealt} HP сквозь броню и -35% АТК врага!${ultNote}`;
+        msg = `Рита с битой от бабушки! -${dealt} HP сквозь броню + враг ослаблен!${ultNote}`;
+      } else if (skillId === "rita_carbonara") {
+        const healed = healHero(18);
+        h.poison = 0;
+        h.burn = 0;
+        h.vulnerableTurns = 0;
+        h.depressionTurns = 0;
+        h.healCut = false;
+        cutinTitle = "Домашняя карбонара";
+        cutinEffect = `+${healed} HP и сняла все дебаффы!${ultNote}`;
+        msg = `Рита отобрала кириешки и принесла карбонару! +${healed} HP и чистка дебаффов!${ultNote}`;
+      }
     }
 
     showAllyCutin(allyId, cutinTitle, cutinEffect);
@@ -1076,7 +1214,7 @@
           case "poison":
             dealDamageToHero(m.dmg);
             h.poison += m.poison;
-            if (m.id === "chips") h.healCut = true;
+            if (m.id === "chips" || m.id === "crunch_mic") h.healCut = true;
             break;
           case "burn":
             b.block += m.block || 0;
@@ -1142,6 +1280,7 @@
 
       if (h.reflectTurns > 0) h.reflectTurns--;
       if (h.vulnerableTurns > 0) h.vulnerableTurns--;
+      if (h.depressionTurns > 0) h.depressionTurns--;
 
       if (b.weakTurns > 0) b.weakTurns--;
       if (b.vulnTurns > 0) b.vulnTurns--;
@@ -1168,6 +1307,14 @@
     }
   }
 
+  function advanceAfterReward() {
+    if (state.boss && state.boss.isCreep) {
+      startEncounter(state.stageIndex, state.waveIndex + 1);
+    } else {
+      startEncounter(state.stageIndex + 1, 0);
+    }
+  }
+
   function checkBattleOutcome(victoryDelayMs = 700) {
     if (state.hero.hp <= 0) {
       state.busy = true;
@@ -1181,14 +1328,16 @@
       closeTutorial(true);
       $("boss-poop-stamp").classList.remove("hidden");
       const b = state.boss;
-      const speedBonus = Math.max(20, 180 - state.battleTurn * 16);
-      const earned = b.score_reward + speedBonus + state.hero.hp;
+      const speedBonus = Math.max(15, 160 - state.battleTurn * 15);
+      const earned = b.score_reward + speedBonus + (b.isCreep ? Math.floor(state.hero.hp / 2) : state.hero.hp);
       state.score += earned;
       window.GameSFX.win();
 
-      submitScoreToServer(false, state.stageIndex + 1);
+      const progressStage = b.isCreep ? state.stageIndex : state.stageIndex + 1;
+      submitScoreToServer(false, Math.max(1, progressStage));
 
-      if (state.stageIndex >= CONFIG.bosses.length - 1) {
+      const isFinalBoss = !b.isCreep && state.stageIndex >= CONFIG.bosses.length - 1;
+      if (isFinalBoss) {
         setTimeout(() => finishRun(true), victoryDelayMs);
       } else {
         setTimeout(() => openRewardScreen(b, earned), victoryDelayMs);
@@ -1198,30 +1347,55 @@
     return false;
   }
 
-  function openRewardScreen(defeatedBoss, earned) {
-    $("reward-title").textContent = `${defeatedBoss.name} (${defeatedBoss.rating}/10) повержен!`;
+  function openRewardScreen(defeatedEnemy, earned) {
+    const stampEl = $("reward-stamp");
+    if (stampEl) {
+      stampEl.innerHTML = defeatedEnemy.isCreep
+        ? `ШЕСТЁРКА ВЫНЕСЕНА!`
+        : `ОПУЩЕН В ${ico("poop", "px-ico-lg", "говно")}!`;
+    }
+    $("reward-title").textContent = defeatedEnemy.isCreep
+      ? `${defeatedEnemy.name} повержен!`
+      : `${defeatedEnemy.name} (${defeatedEnemy.rating}/10) повержен!`;
     $("reward-summary").textContent = `+${earned} очков · Текущий счёт: ${state.score}`;
 
-    const unlockPool = shuffle(Object.values(CONFIG.cards).filter((c) => !c.starter));
-    const options = unlockPool.slice(0, 2);
+    const pool = shuffle(Object.values(CONFIG.cards).filter((c) => getCardLevel(c.id) < 3));
+    const options = pool.slice(0, 2);
 
     const container = $("reward-options");
     container.innerHTML = "";
 
-    options.forEach((card) => {
+    options.forEach((baseCard) => {
+      const owned = state.deck.includes(baseCard.id);
+      const curLvl = getCardLevel(baseCard.id);
+      const nextLvl = owned ? Math.min(3, curLvl + 1) : 1;
+      const view = getCardView(baseCard.id, nextLvl);
       const btn = document.createElement("button");
-      btn.className = "reward-choice";
+      btn.className = owned ? "reward-choice reward-upgrade" : "reward-choice";
+      const badgeHtml = owned
+        ? `<div class="reward-upgrade-tag">ПРОКАЧКА · Ур.${curLvl} -> Ур.${nextLvl} (+${nextLvl - 1})</div>`
+        : "";
+      const titleTxt = owned
+        ? `${baseCard.name} +${nextLvl - 1} (${baseCard.cost}`
+        : `+Карта: ${baseCard.name} (${baseCard.cost}`;
       btn.innerHTML = `
-        <img src="${card.art}" onerror="this.src='/game/assets/card_back.jpg'" />
+        <img src="${baseCard.art}" onerror="this.src='/game/assets/card_back.jpg'" />
         <div>
-          <strong>+Карта: ${escHtml(card.name)} (${card.cost} ${ico("energy", "px-ico-sm")})</strong>
-          <div class="muted">${escHtml(card.desc)}</div>
+          ${badgeHtml}
+          <strong>${escHtml(titleTxt)} ${ico("energy", "px-ico-sm")})</strong>
+          <div class="muted">${escHtml(view.desc)}</div>
         </div>
       `;
       btn.onclick = () => {
-        state.deck.push(card.id);
-        window.GameSFX.click();
-        startBossBattle(state.stageIndex + 1);
+        if (owned) {
+          state.cardLevels[baseCard.id] = nextLvl;
+          window.GameSFX.shield();
+        } else {
+          state.deck.push(baseCard.id);
+          state.cardLevels[baseCard.id] = 1;
+          window.GameSFX.click();
+        }
+        advanceAfterReward();
       };
       container.appendChild(btn);
     });
@@ -1232,13 +1406,13 @@
       <img src="/game/assets/cards/card_carbonara.jpg" onerror="this.src='/game/assets/card_back.jpg'" />
       <div>
         <strong>Кухня с Ритой (Отдых)</strong>
-        <div class="muted">Восстанавливает +18 HP Выдержки перед следующим бывшим!</div>
+        <div class="muted">Восстанавливает +18 HP Выдержки перед следующим боем!</div>
       </div>
     `;
     restBtn.onclick = () => {
       state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + 18);
       window.GameSFX.heal();
-      startBossBattle(state.stageIndex + 1);
+      advanceAfterReward();
     };
     container.appendChild(restBtn);
 
@@ -1275,7 +1449,9 @@
   }
 
   async function finishRun(won) {
-    const stageReached = won ? CONFIG.bosses.length : state.stageIndex + 1;
+    const stageReached = won
+      ? CONFIG.bosses.length
+      : (state.boss && state.boss.isCreep ? state.stageIndex : state.stageIndex + 1);
     if (won) {
       state.score += 500;
       window.GameSFX.win();
@@ -1285,11 +1461,12 @@
     } else {
       window.GameSFX.lose();
       $("end-badge").textContent = "ЗАБЕГ ОКОНЧЕН";
-      $("end-title").textContent = `${state.boss.name} (${state.boss.rating}/10) дожал`;
+      const enemyTag = state.boss.isCreep ? `Шестёрка этапа ${state.stageIndex + 1}` : `${state.boss.rating}/10`;
+      $("end-title").textContent = `${state.boss.name} (${enemyTag}) дожал`;
       $("end-desc").textContent = "Таня отдохнёт после смены и вернётся с новой битой от бабушки.";
     }
 
-    await submitScoreToServer(won, stageReached);
+    await submitScoreToServer(won, Math.max(1, stageReached));
 
     $("end-stats-grid").innerHTML = `
       <div class="stat-cell"><strong>${state.score}</strong><div class="muted">Очков за забег</div></div>
@@ -1309,9 +1486,12 @@
     const b = state.boss;
     const h = state.hero;
 
-    $("stage-badge").textContent = `БОЙ ${b.stage}/8`;
+    $("stage-badge").textContent = b.isCreep
+      ? `ЭТ.${b.stage}/8 · КРИП ${b.waveIndex + 1}/2`
+      : `ЭТ.${b.stage}/8 · БОСС`;
     $("score-badge").textContent = `Очки: ${state.score}`;
-    $("rating-badge").textContent = `${b.rating}/10`;
+    $("rating-badge").textContent = b.isCreep ? "ШЕСТЁРКА" : `${b.rating}/10`;
+    $("rating-badge").classList.toggle("creep-badge", !!b.isCreep);
 
     $("boss-name").textContent = b.name;
     $("boss-subtitle").textContent = b.subtitle;
@@ -1376,17 +1556,26 @@
     if (h.reflectTurns > 0) hSt.push(`${ico("shield", "px-ico-sm")} Отражение (${h.reflectTurns})`);
     if (h.poison > 0) hSt.push(`${ico("poison", "px-ico-sm")} Яд ${h.poison}`);
     if (h.burn > 0) hSt.push(`${ico("rage", "px-ico-sm")} Духота -${h.burn}`);
+    if (h.depressionTurns > 0) hSt.push(`Депрессия -25% (${h.depressionTurns})`);
     if (h.vulnerableTurns > 0) hSt.push(`Слухи (${h.vulnerableTurns})`);
     if (h.healCut) hSt.push(`Чипсы (-50% хил)`);
     if (h.cardTax > 0) hSt.push(`${ico("energy", "px-ico-sm")} Налог +1 ОД`);
     $("hero-statuses").innerHTML = hSt.map((s) => `<span class="status-chip">${s}</span>`).join("");
 
     ["liza", "rita"].forEach((id) => {
-      const cd = state.allies[id].cd;
+      const al = state.allies[id];
+      const cd = al.cd;
+      const uses = al.uses || 0;
+      const req = (CONFIG.allies[id].ult && CONFIG.allies[id].ult.required_uses) || 3;
       const btn = $(`btn-ally-${id}`);
       const txt = $(`${id}-cd-txt`);
-      btn.disabled = cd > 0 || state.busy;
-      txt.textContent = cd > 0 ? `КД: ${cd} х.` : "Готова!";
+      btn.disabled = state.busy || (cd > 0 && !al.ultReady);
+      btn.classList.toggle("ally-ult-ready", !!al.ultReady);
+      if (al.ultReady) {
+        txt.textContent = cd > 0 ? "УЛЬТА!" : "УЛЬТА + КД!";
+      } else {
+        txt.textContent = cd > 0 ? `КД:${cd} (${uses}/${req})` : `Готова ${uses}/${req}`;
+      }
     });
 
     const handEl = $("hand-cards");
@@ -1395,22 +1584,24 @@
     dealAnimationNeeded = false;
 
     state.hand.forEach((cid, idx) => {
-      const card = CONFIG.cards[cid];
+      const card = getCardView(cid);
       const cost = getCardCost(card);
       const isLocked = idx === state.lockedCardIdx;
       const canAfford = h.energy >= cost;
       const typeIco = card.type === "attack" ? "sword" : card.type === "defense" ? "shield" : card.type === "heal" ? "hp" : "poison";
       const div = document.createElement("div");
-      div.className = `play-card ${shouldDeal ? "deal-in" : ""} ${selectedHandIdx === idx ? "selected" : ""} ${isLocked ? "locked" : ""} ${!canAfford ? "unaffordable" : ""}`;
+      const lvlCls = card.lvl >= 3 ? "lvl-3" : card.lvl === 2 ? "lvl-2" : "";
+      div.className = `play-card ${lvlCls} ${shouldDeal ? "deal-in" : ""} ${selectedHandIdx === idx ? "selected" : ""} ${isLocked ? "locked" : ""} ${!canAfford ? "unaffordable" : ""}`;
       if (shouldDeal) div.style.animationDelay = `${idx * 55}ms`;
+      const lvlBadge = card.lvl > 1 ? `<span class="card-lvl-pill">+${card.lvl - 1}</span>` : "";
       div.innerHTML = `
         <div class="card-top">
-          <span>${ico(typeIco, "px-ico")}</span>
+          <span>${ico(typeIco, "px-ico")}${lvlBadge ? " " + lvlBadge : ""}</span>
           <span class="card-cost">${isLocked ? ico("lock", "px-ico-sm") : cost}</span>
         </div>
         <img class="card-art" src="${card.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="${card.name}" />
-        <div class="card-name">${card.name}</div>
-        <div class="card-short">${card.short_desc || card.desc}</div>
+        <div class="card-name">${card.displayName}</div>
+        <div class="card-short">${card.short_desc}</div>
       `;
       div.onclick = () => {
         if (state.busy) return;
@@ -1433,7 +1624,7 @@
     } else if (selectedHandIdx === null || !state.hand[selectedHandIdx]) {
       $("card-preview").classList.add("hidden");
     } else {
-      const card = CONFIG.cards[state.hand[selectedHandIdx]];
+      const card = getCardView(state.hand[selectedHandIdx]);
       renderCardPreview(card, getCardCost(card), selectedHandIdx === state.lockedCardIdx);
     }
 
@@ -1444,7 +1635,7 @@
 
   function renderCardPreview(card, cost, isLocked) {
     $("card-preview").classList.remove("hidden");
-    $("preview-title").innerHTML = `${escHtml(card.name)} (${cost} ${ico("energy", "px-ico-sm")})`;
+    $("preview-title").innerHTML = `${escHtml(card.displayName || card.name)} (${cost} ${ico("energy", "px-ico-sm")})`;
     $("preview-desc").textContent = card.desc;
     $("preview-flavor").textContent = card.flavor;
     const playBtn = $("btn-play-selected");
