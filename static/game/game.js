@@ -766,6 +766,22 @@
       movesList.appendChild(row);
     });
 
+    const p2 = enemy.phase2Cfg || (typeof enemy.phase2 === "object" ? enemy.phase2 : null);
+    if (p2) {
+      const p2Row = document.createElement("div");
+      p2Row.className = "enemy-move-row enemy-phase2-row";
+      const pct = Math.round((p2.threshold || 0.5) * 100);
+      p2Row.innerHTML = `<strong>ФАЗА 2 (&lt;=${pct}% HP · ${escHtml(p2.title || "ЯРОСТЬ")})</strong>: ${escHtml(p2.desc || "")}`;
+      movesList.appendChild(p2Row);
+      if (p2.extra_move && !(enemy.moves || []).some((m) => m.id === p2.extra_move.id)) {
+        const em = p2.extra_move;
+        const emRow = document.createElement("div");
+        emRow.className = "enemy-move-row";
+        emRow.innerHTML = `<strong>[ФАЗА 2] ${escHtml(em.name)}</strong>: ${escHtml(describeEnemyMove(em, enemy))}`;
+        movesList.appendChild(emRow);
+      }
+    }
+
     $("modal-enemy").classList.remove("hidden");
   }
 
@@ -907,6 +923,9 @@
         healCut: false,
         energyPenaltyNext: 0,
         handPenaltyNext: 0,
+        combo: 0,
+        critBuffTurns: 0,
+        critGuarantee: false,
         passiveUsed: false
       },
       allies: {
@@ -951,6 +970,9 @@
     state.hero.energyPenaltyNext = 0;
     state.hero.handPenaltyNext = 0;
     state.hero.reflectTurns = 0;
+    state.hero.combo = 0;
+    state.hero.critBuffTurns = 0;
+    state.hero.critGuarantee = false;
     state.hero.energy = state.hero.maxEnergy;
     state.hero.passiveUsed = false;
 
@@ -964,6 +986,8 @@
 
     state.boss = {
       ...tpl,
+      moves: (tpl.moves || []).map((m) => ({ ...m })),
+      phase2Cfg: !isCreep && tpl.phase2 ? tpl.phase2 : null,
       isCreep,
       waveIndex,
       stage: stageTpl.stage,
@@ -975,6 +999,7 @@
       weakTurns: 0,
       vulnTurns: 0,
       evadeTurns: 0,
+      reflectTurns: 0,
       stunned: false,
       phase2: false,
       moveIndex: 0,
@@ -1060,15 +1085,71 @@
     }
   }
 
-  function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepression = true } = {}) {
+  function getHeroCritChance(extraCrit = 0) {
+    const h = state && state.hero;
+    const b = state && state.boss;
+    if (!h) return 0.12;
+    if (h.critGuarantee) return 1.0;
+    let chance = 0.12 + Math.max(0, (h.combo || 0) - 1) * 0.07;
+    if (h.critBuffTurns > 0) chance += 0.25;
+    if (b && b.vulnTurns > 0) chance += 0.20;
+    if (b && b.phase2 && b.phase2Cfg && b.phase2Cfg.anti_crit && b.block > 0) {
+      chance -= b.phase2Cfg.anti_crit;
+    }
+    chance += extraCrit;
+    return Math.max(0.02, Math.min(1.0, chance));
+  }
+
+  function grantBossShield(b, amount) {
+    if (!b || !amount || amount <= 0) return;
+    b.block += amount;
+    spawnFloat("boss-float-layer", `+${amount} ЩИТ`, "shield");
+    playAnimeFX("barrier", "boss-float-layer");
+    sfx("shield");
+  }
+
+  function maybeTriggerPhase2(b) {
+    if (!b || b.isCreep || b.phase2 || b.hp <= 0) return;
+    const p2 = b.phase2Cfg;
+    if (!p2 || b.hp > b.max_hp * (p2.threshold || 0.5)) return;
+
+    b.phase2 = true;
+    if (p2.shield > 0) grantBossShield(b, p2.shield);
+    if (p2.atk_up > 0) b.atkBonus += p2.atk_up;
+    if (p2.reflect > 0) b.reflectTurns = 99;
+    if (p2.rage_gift > 0) state.hero.rage = Math.min(100, state.hero.rage + p2.rage_gift);
+    if (p2.extra_move && !(b.moves || []).some((m) => m.id === p2.extra_move.id)) {
+      b.moves.push({ ...p2.extra_move });
+    }
+
+    sfx("bossBuff");
+    playAnimeFX("boss_charge", "boss-float-layer", { label: `ФАЗА 2: ${p2.title || "ЯРОСТЬ"}!`, color: "#ff4733" });
+    flashScreenOverlay("anime-speedlines", 620);
+    flashScreenOverlay("anime-impact-flash", 240);
+    shakeBoss();
+    logMsg(`ФАЗА 2 — ${b.name} «${p2.title}»: ${p2.desc}`);
+  }
+
+  function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepression = true, canCrit = direct, extraCrit = 0 } = {}) {
     const b = state.boss;
     const h = state.hero;
     let dmg = rawDmg;
+    if (direct && h.combo > 1) {
+      dmg = Math.round(dmg * (1 + Math.min(0.4, (h.combo - 1) * 0.10)));
+    }
     if (applyDepression && h.depressionTurns > 0) dmg = Math.round(dmg * 0.75);
     if (b.vulnTurns > 0) dmg = Math.round(dmg * 1.35);
     if (direct && b.evadeTurns > 0) dmg = Math.round(dmg * 0.6);
+
+    let isCrit = false;
+    if (canCrit && (!tutActive || h.critGuarantee)) {
+      isCrit = h.critGuarantee ? true : (Math.random() < getHeroCritChance(extraCrit));
+      if (h.critGuarantee && isCrit) h.critGuarantee = false;
+      if (isCrit) dmg = Math.round(dmg * 1.75);
+    }
     dmg = Math.max(1, dmg);
 
+    const wasBlock = b.block;
     let actualDmg = dmg;
     if (!pierce && b.block > 0) {
       const absorbed = Math.min(b.block, dmg);
@@ -1078,38 +1159,51 @@
     b.hp = Math.max(0, b.hp - actualDmg);
     state.totalDamage += actualDmg;
 
-    spawnFloat("boss-float-layer", actualDmg > 0 ? `-${actualDmg}` : "БЛОК!", actualDmg >= 20 ? "crit" : "dmg");
+    const floatLabel = actualDmg > 0 ? (isCrit ? `-${actualDmg} КРИТ!` : `-${actualDmg}`) : "БЛОК!";
+    spawnFloat("boss-float-layer", floatLabel, isCrit || actualDmg >= 20 ? "crit" : "dmg");
     triggerAnim($("hero-portrait-box"), "anime-hero-dash");
     shakeBoss();
-    if (actualDmg >= 18) {
-      playAnimeFX("heavy", "boss-float-layer", { label: "КРИТ!" });
+    if (isCrit || actualDmg >= 18) {
+      playAnimeFX("heavy", "boss-float-layer", { label: isCrit ? "КРИТ x1.75!" : "МОЩНО!", color: isCrit ? "#ffcf5c" : "#ff4733" });
+      if (isCrit) sfx("heavyHit");
     } else if (actualDmg > 0) {
       playAnimeFX("slash", "boss-float-layer");
     }
 
-    if (!b.isCreep && b.id === "vlad2" && !b.phase2 && b.hp > 0 && b.hp <= b.max_hp * 0.5) {
-      b.phase2 = true;
-      b.atkBonus += 7;
-      playAnimeFX("boss_charge", "boss-float-layer", { label: "БЕШЕНСТВО!", color: "#ff4733" });
-      flashScreenOverlay("anime-speedlines", 420);
-      logMsg("Влад №2 срывает маску и впадает в бешенство (+7 к урону)!");
-    }
-    if (!b.isCreep && b.id === "nikita" && !b.phase2 && b.hp > 0 && b.hp <= b.max_hp * 0.4) {
-      b.phase2 = true;
-      b.atkBonus += 8;
-      state.hero.rage = Math.min(100, state.hero.rage + 35);
-      playAnimeFX("boss_charge", "boss-float-layer", { label: "ФАЗА 2!", color: "#ff4733" });
-      flashScreenOverlay("anime-speedlines", 420);
-      logMsg("Лиза: «Он маленький, ему ещё жить!» · Таня: «Пиздеть меньше будет!» (+35% Ярости)");
+    if (wasBlock > 0 && b.block === 0 && b.hp > 0) {
+      const shatterBonus = (b.phase2 && b.id === "nikita") ? 18 : 5;
+      b.hp = Math.max(0, b.hp - shatterBonus);
+      state.totalDamage += shatterBonus;
+      h.rage = Math.min(100, h.rage + 15);
+      spawnFloat("boss-float-layer", `ПРОБИТ ЩИТ -${shatterBonus}!`, "crit");
+      playAnimeFX("heavy", "boss-float-layer", { label: "ЩИТ СЛОМАН!", color: "#ffcf5c" });
+      flashScreenOverlay("anime-impact-flash", 220);
+      sfx("heavyHit");
+      logMsg(`Щит ${b.name} пробит! +${shatterBonus} ур. от осколков и +15% Ярости!`);
     }
 
+    if (direct && b.reflectTurns > 0 && b.hp > 0 && actualDmg > 0) {
+      const refl = (b.phase2Cfg && b.phase2Cfg.reflect) || 3;
+      const blocked = Math.min(h.block, refl);
+      h.block = Math.max(0, h.block - blocked);
+      const hpLost = Math.max(0, refl - blocked);
+      h.hp = Math.max(0, h.hp - hpLost);
+      if (hpLost > 0) spawnFloat("hero-float-layer", `-${hpLost} ОТРАЖ.`, "dmg");
+      else spawnFloat("hero-float-layer", "БЛОК ОТРАЖ.", "shield");
+      playAnimeFX("parry", "boss-float-layer", { label: "ШИПЫ!", color: "#ffcf5c" });
+    }
+
+    maybeTriggerPhase2(b);
     return actualDmg;
   }
 
   function dealDamageToHero(rawDmg, { pierceHalf = false } = {}) {
     const h = state.hero;
-    let dmg = rawDmg + (state.boss.atkBonus || 0);
-    if (state.boss.weakTurns > 0) dmg = Math.round(dmg * 0.65);
+    const b = state.boss;
+    const phasePierce = !!(b.phase2 && b.phase2Cfg && b.phase2Cfg.pierce_all && b.weakTurns === 0);
+    pierceHalf = pierceHalf || phasePierce;
+    let dmg = rawDmg + (b.atkBonus || 0);
+    if (b.weakTurns > 0) dmg = Math.round(dmg * 0.65);
     if (h.vulnerableTurns > 0) dmg = Math.round(dmg * 1.25);
     dmg = Math.max(0, dmg);
 
@@ -1205,11 +1299,12 @@
 
     const b = state.boss;
     const h = state.hero;
+    h.combo = (h.combo || 0) + 1;
     let msg = "";
 
     switch (cardId) {
       case "chair_pgvgv": {
-        const dealt = dealDamageToBoss(st.dmg ?? 15);
+        const dealt = dealDamageToBoss(st.dmg ?? 15, { extraCrit: st.crit ?? 0.15 });
         h.rage = Math.min(100, h.rage + (st.rage ?? 15));
         sfx("heavyHit");
         playAnimeFX("heavy", "boss-float-layer", { label: "ХРЯСЬ!" });
@@ -1235,15 +1330,16 @@
         break;
       }
       case "fact": {
-        const dealt = dealDamageToBoss(st.dmg ?? 5, { pierce: true, direct: false });
+        const dealt = dealDamageToBoss(st.dmg ?? 5, { pierce: true, direct: true });
         sfx("hit");
         const hpPct = st.hp_pct ?? 0.5;
         if (b.hp <= b.max_hp * hpPct) {
           const eGain = st.energy ?? 1;
           h.energy += eGain;
+          h.critGuarantee = true;
           sfx("energy");
-          playAnimeFX("energy", "hero-float-layer", { label: `+${eGain} ОД!` });
-          msg = `«${card.displayName}!» ${dealt} чистого урона + ${eGain} ОД (у врага <=${Math.round(hpPct * 100)}% HP)!`;
+          playAnimeFX("energy", "hero-float-layer", { label: `+${eGain} ОД / 100% КРИТ!` });
+          msg = `«${card.displayName}!» ${dealt} чистого урона + ${eGain} ОД и 100% КРИТ на след. атаку!`;
         } else {
           msg = `«${card.displayName}!» ${dealt} урона сквозь броню.`;
         }
@@ -1252,7 +1348,7 @@
       case "tarelochnitsa": {
         const w = st.weak ?? 2;
         b.weakTurns = Math.max(b.weakTurns, w);
-        const dealt = dealDamageToBoss(st.dmg ?? 4, { pierce: true, direct: false });
+        const dealt = dealDamageToBoss(st.dmg ?? 4, { pierce: true, direct: true });
         sfx("debuff");
         playAnimeFX("debuff", "boss-float-layer", { label: "-35% АТК!", color: "#ff2a6d" });
         msg = `«${card.displayName}!» ${b.name} ослаблен (-35% на ${w} х., -${dealt} HP).`;
@@ -1283,9 +1379,12 @@
         const healed = healHero(st.heal ?? 6);
         const blk = st.block ?? 5;
         const rg = st.rage ?? 15;
+        const critT = st.crit_turns ?? 2;
+        h.critBuffTurns = Math.max(h.critBuffTurns || 0, critT);
         addHeroBlock(blk);
         h.rage = Math.min(100, h.rage + rg);
-        msg = `${card.displayName}: +${healed} HP, +${blk} Брони, +${rg}% Ярости.`;
+        playAnimeFX("energy", "hero-float-layer", { label: "+25% КРИТ!", color: "#ffcf5c" });
+        msg = `${card.displayName}: +${healed} HP, +${blk} Брони, +${rg}% Ярости и +25% Крита (${critT} х.).`;
         break;
       }
       case "upsell_inflave": {
@@ -1301,7 +1400,7 @@
       case "threat_contract": {
         const ratingScale = b.isCreep ? Math.max(1, b.stage) : b.rating;
         const dmg = Math.round((st.base ?? 12) + ratingScale * (st.mult ?? 1.5));
-        const dealt = dealDamageToBoss(dmg, { direct: false });
+        const dealt = dealDamageToBoss(dmg, { direct: true });
         h.rage = Math.min(100, h.rage + (st.rage ?? 15));
         sfx("heavyHit");
         playAnimeFX("heavy", "boss-float-layer", { label: "УГРОЗА!" });
@@ -1324,7 +1423,7 @@
         break;
       }
       case "poop_stamp": {
-        if ((st.dmg ?? 0) > 0) dealDamageToBoss(st.dmg, { pierce: true, direct: false });
+        if ((st.dmg ?? 0) > 0) dealDamageToBoss(st.dmg, { pierce: true, direct: true });
         const vl = st.vuln ?? 2;
         const dr = st.draw ?? 1;
         b.vulnTurns = Math.max(b.vulnTurns, vl);
@@ -1660,7 +1759,7 @@
         }
       }
 
-      await new Promise((r) => setTimeout(r, 340));
+      await new Promise((r) => setTimeout(r, 520));
 
       let didLockAttack = false;
       if (b.stunned) {
@@ -1678,8 +1777,7 @@
             b.hp = Math.max(1, b.hp - m.self_dmg);
             break;
           case "buff":
-            b.block += m.block;
-            sfx("bossBuff");
+            grantBossShield(b, m.block);
             playAnimeFX("boss_charge", "boss-float-layer");
             dealDamageToHero(m.dmg);
             break;
@@ -1718,8 +1816,7 @@
             if (m.id === "chips" || m.id === "crunch_mic") h.healCut = true;
             break;
           case "burn":
-            sfx("bossBuff");
-            b.block += m.block || 0;
+            grantBossShield(b, m.block || 0);
             playAnimeFX("boss_charge", "boss-float-layer", { label: "ЖАР!", color: "#ff7a2b" });
             dealDamageToHero(m.dmg);
             h.burn = Math.max(h.burn, m.burn);
@@ -1731,8 +1828,7 @@
             didLockAttack = true;
             break;
           case "evade":
-            sfx("bossBuff");
-            b.block += m.block;
+            grantBossShield(b, m.block || 0);
             b.evadeTurns = 1;
             playAnimeFX("boss_charge", "boss-float-layer", { label: "УКЛОН!", color: "#7cc9ff" });
             dealDamageToHero(m.dmg);
@@ -1763,11 +1859,46 @@
             h.energyPenaltyNext = 1;
             break;
           case "buff_cheat":
-            b.block += m.block;
-            sfx("bossBuff");
+            grantBossShield(b, m.block || 0);
             playAnimeFX("boss_charge", "boss-float-layer", { label: "ЧИТЫ!", color: "#ff2a6d" });
             dealDamageToHero(m.dmg, { pierceHalf: true });
             break;
+        }
+
+        if (b.phase2 && b.phase2Cfg && b.hp > 0) {
+          const p2 = b.phase2Cfg;
+          if (p2.extra_hit && m.dmg > 0 && h.hp > 0) {
+            dealDamageToHero(Math.max(4, Math.round(m.dmg * 0.6)));
+            b.hp = Math.max(1, b.hp - 3);
+            bossMsg += " (+добив -3 HP!)";
+          }
+          if (p2.rage_drain > 0 && m.dmg > 0 && h.rage > 0) {
+            const drained = Math.min(h.rage, p2.rage_drain);
+            h.rage -= drained;
+            spawnFloat("hero-float-layer", `-${drained}% ЯР.`, "dmg");
+          }
+          if (p2.shield_steal > 0 && h.hp > 0) {
+            if (h.block >= 15) {
+              const stolen = Math.min(h.block, p2.shield_steal);
+              h.block -= stolen;
+              grantBossShield(b, stolen);
+              bossMsg += ` (+${stolen} щита украдено!)`;
+            } else {
+              h.vulnerableTurns = Math.max(h.vulnerableTurns, 2);
+            }
+          }
+          if (p2.passive_burn > 0 && b.block > 0) {
+            h.burn = Math.max(h.burn, p2.passive_burn);
+          }
+          if (p2.regen_shield > 0 && (b.id !== "egor" || b.block > 0)) {
+            grantBossShield(b, p2.regen_shield);
+          }
+          if (p2.cleanse_poison > 0 && b.poison > 0) {
+            b.poison = Math.max(0, b.poison - p2.cleanse_poison);
+          }
+          if (p2.auto_evade && state.battleTurn % 2 === 0) {
+            b.evadeTurns = Math.max(b.evadeTurns, 1);
+          }
         }
 
         if (b.id === "vova" && state.battleTurn === 2) {
@@ -1776,6 +1907,7 @@
         }
 
         logMsg(bossMsg);
+        await new Promise((r) => setTimeout(r, 340));
       }
 
       if (checkBattleOutcome()) {
@@ -1787,6 +1919,7 @@
       state.battleTurn++;
       state.totalTurns++;
       h.block = 0;
+      h.combo = 0;
       h.energy = Math.max(1, h.maxEnergy - h.energyPenaltyNext);
       h.energyPenaltyNext = 0;
       const drawCount = Math.max(2, 4 - h.handPenaltyNext);
@@ -1795,6 +1928,7 @@
       if (h.reflectTurns > 0) h.reflectTurns--;
       if (h.vulnerableTurns > 0) h.vulnerableTurns--;
       if (h.depressionTurns > 0) h.depressionTurns--;
+      if (h.critBuffTurns > 0) h.critBuffTurns--;
 
       if (b.weakTurns > 0) b.weakTurns--;
       if (b.vulnTurns > 0) b.vulnTurns--;
@@ -2029,13 +2163,17 @@
     }
 
     const bSt = [];
-    if (b.poison > 0) bSt.push(`${ico("poison", "px-ico-sm")} Яд: ${b.poison}`);
-    if (b.weakTurns > 0) bSt.push(`${ico("shield", "px-ico-sm")} -35% АТК (${b.weakTurns})`);
-    if (b.vulnTurns > 0) bSt.push(`${ico("poop", "px-ico-sm")} Уязвим (${b.vulnTurns})`);
-    if (b.evadeTurns > 0) bSt.push(`Дистанция (${b.evadeTurns})`);
-    if (b.atkBonus !== 0) bSt.push(`${ico("sword", "px-ico-sm")} АТК ${b.atkBonus > 0 ? "+" : ""}${b.atkBonus}`);
-    if (b.stunned) bSt.push(`${ico("rage", "px-ico-sm")} ОГЛУШЁН`);
-    $("boss-statuses").innerHTML = bSt.map((s) => `<span class="status-chip">${s}</span>`).join("");
+    if (b.phase2 && b.phase2Cfg) {
+      bSt.push(`<span class="status-chip boss-phase-chip">${ico("rage", "px-ico-sm")} ФАЗА 2: ${escHtml(b.phase2Cfg.title || "")}</span>`);
+    }
+    if (b.poison > 0) bSt.push(`<span class="status-chip">${ico("poison", "px-ico-sm")} Яд: ${b.poison}</span>`);
+    if (b.weakTurns > 0) bSt.push(`<span class="status-chip">${ico("shield", "px-ico-sm")} -35% АТК (${b.weakTurns})</span>`);
+    if (b.vulnTurns > 0) bSt.push(`<span class="status-chip">${ico("poop", "px-ico-sm")} Уязвим (${b.vulnTurns})</span>`);
+    if (b.evadeTurns > 0) bSt.push(`<span class="status-chip">Дистанция (${b.evadeTurns})</span>`);
+    if (b.reflectTurns > 0) bSt.push(`<span class="status-chip">${ico("shield", "px-ico-sm")} Шипы ${b.phase2Cfg && b.phase2Cfg.reflect ? b.phase2Cfg.reflect : 3}</span>`);
+    if (b.atkBonus !== 0) bSt.push(`<span class="status-chip">${ico("sword", "px-ico-sm")} АТК ${b.atkBonus > 0 ? "+" : ""}${b.atkBonus}</span>`);
+    if (b.stunned) bSt.push(`<span class="status-chip">${ico("rage", "px-ico-sm")} ОГЛУШЁН</span>`);
+    $("boss-statuses").innerHTML = bSt.join("");
 
     if (b.stunned) {
       $("boss-intent").innerHTML = `${ico("rage", "px-ico-sm")} Оглушён: пропускает ход!`;
@@ -2043,7 +2181,17 @@
       const m = b.nextMove;
       const calcDmg = Math.max(0, Math.round((m.dmg + (b.atkBonus || 0)) * (b.weakTurns > 0 ? 0.65 : 1)));
       const hitsLabel = m.type === "multi" ? ` x${m.hits}` : "";
-      $("boss-intent").innerHTML = `${ico("sword", "px-ico-sm")} ${escHtml(m.name)} (${calcDmg}${hitsLabel} ур.)`;
+      const extras = [];
+      if (m.block > 0) extras.push(`+${m.block} щита`);
+      if (m.heal > 0) extras.push(`+${m.heal} HP`);
+      if (m.poison > 0) extras.push(`+${m.poison} яда`);
+      if (m.burn > 0) extras.push(`жар -${m.burn}`);
+      if (m.type === "pierce" || m.type === "buff_cheat" || (b.phase2 && b.phase2Cfg && b.phase2Cfg.pierce_all && b.weakTurns === 0)) {
+        extras.push("пробив");
+      }
+      if (b.phase2 && b.phase2Cfg && b.phase2Cfg.extra_hit && m.dmg > 0) extras.push("+добив");
+      const extraTxt = extras.length ? ` · ${extras.join(", ")}` : "";
+      $("boss-intent").innerHTML = `${ico("sword", "px-ico-sm")} ${escHtml(m.name)} (${calcDmg}${hitsLabel} ур.${extraTxt})`;
     }
 
     const hPct = Math.max(0, Math.min(100, (h.hp / h.maxHp) * 100));
@@ -2071,6 +2219,10 @@
       : `${ico("rage", "px-ico-sm")} <span>УЛЬТА ?</span>`;
 
     const hSt = [];
+    const critPct = Math.round(getHeroCritChance() * 100);
+    if (h.combo > 1) hSt.push(`Комбо x${h.combo} (+${Math.min(40, (h.combo - 1) * 10)}% ур.)`);
+    if (h.critGuarantee) hSt.push(`${ico("sword", "px-ico-sm")} 100% КРИТ!`);
+    else if (critPct > 12 || h.critBuffTurns > 0) hSt.push(`${ico("sword", "px-ico-sm")} Крит ${critPct}%`);
     if (h.reflectTurns > 0) hSt.push(`${ico("shield", "px-ico-sm")} Отражение (${h.reflectTurns})`);
     if (h.poison > 0) hSt.push(`${ico("poison", "px-ico-sm")} Яд ${h.poison}`);
     if (h.burn > 0) hSt.push(`${ico("rage", "px-ico-sm")} Духота -${h.burn}`);

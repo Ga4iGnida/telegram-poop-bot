@@ -752,7 +752,7 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   font-size: calc(13px * var(--fs) * var(--pixel-adjust));
   white-space: nowrap;
   text-shadow: 2px 2px 0 #000, -1px -1px 0 #000;
-  animation: float-up 0.85s ease-out forwards;
+  animation: float-up 1.25s ease-out forwards;
 }
 
 .float-dmg { color: #ff584d; }
@@ -761,9 +761,9 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 .float-crit { color: #ffd24d; font-size: calc(15px * var(--fs) * var(--pixel-adjust)); }
 
 @keyframes float-up {
-  0% { opacity: 1; transform: translate(-50%, 6px) scale(1.15); }
-  25% { opacity: 1; transform: translate(-50%, -8px) scale(1); }
-  100% { opacity: 0; transform: translate(-50%, -34px) scale(0.95); }
+  0% { opacity: 1; transform: translate(-50%, 6px) scale(1.22); }
+  28% { opacity: 1; transform: translate(-50%, -10px) scale(1.04); }
+  100% { opacity: 0; transform: translate(-50%, -38px) scale(0.95); }
 }
 
 .boss-info {
@@ -2244,7 +2244,7 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   gap: 10px;
 }
 
-/* --- PIXEL ANIME BATTLE VFX --- */
+/* --- PIXEL ANIME BATTLE VFX (paced for readability) --- */
 .anime-speedlines {
   position: fixed;
   inset: 0;
@@ -2253,18 +2253,18 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   background:
     repeating-conic-gradient(
       from 0deg at 50% 42%,
-      rgba(255, 244, 195, 0.22) 0deg 2deg,
+      rgba(255, 244, 195, 0.24) 0deg 2deg,
       transparent 2deg 9deg
     );
   -webkit-mask-image: radial-gradient(circle at 50% 42%, transparent 22%, #000 56%);
   mask-image: radial-gradient(circle at 50% 42%, transparent 22%, #000 56%);
-  animation: anime-speedlines-pop 0.36s steps(4) forwards;
+  animation: anime-speedlines-pop 0.65s steps(6) forwards;
 }
 
 @keyframes anime-speedlines-pop {
   0% { opacity: 0; transform: scale(1.18); }
-  25% { opacity: 1; transform: scale(1); }
-  75% { opacity: 0.85; transform: scale(1.06) rotate(4deg); }
+  20% { opacity: 1; transform: scale(1); }
+  75% { opacity: 0.9; transform: scale(1.06) rotate(4deg); }
   100% { opacity: 0; transform: scale(1.12) rotate(8deg); }
 }
 
@@ -2273,12 +2273,12 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   inset: 0;
   z-index: 615;
   pointer-events: none;
-  animation: anime-impact-frames 0.14s steps(2) forwards;
+  animation: anime-impact-frames 0.26s steps(3) forwards;
 }
 
 @keyframes anime-impact-frames {
   0% { background: rgba(255, 255, 255, 0.72); }
-  50% { background: rgba(12, 10, 14, 0.58); }
+  45% { background: rgba(12, 10, 14, 0.58); }
   100% { background: transparent; }
 }
 
@@ -2297,96 +2297,102 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 
 /* Stepped portrait dashes & anime recoils */
 .anime-hero-dash {
-  animation: anime-hero-dash 0.3s steps(4);
+  animation: anime-hero-dash 0.54s steps(6);
 }
 
 @keyframes anime-hero-dash {
   0% { transform: translate(0, 0) scale(1); }
-  25% { transform: translateY(4px) scale(1.08, 0.9); }
-  55% { transform: translateY(-16px) scale(0.95, 1.12); box-shadow: 0 8px 0 rgba(255, 210, 77, 0.55); }
+  22% { transform: translateY(5px) scale(1.09, 0.9); }
+  50% { transform: translateY(-16px) scale(0.95, 1.12); box-shadow: 0 8px 0 rgba(255, 210, 77, 0.6); }
+  78% { transform: translateY(-6px) scale(1.02); }
   100% { transform: translate(0, 0) scale(1); }
 }
 
 .anime-boss-pounce {
-  animation: anime-boss-pounce 0.32s steps(4);
+  animation: anime-boss-pounce 0.56s steps(6);
 }
 
 @keyframes anime-boss-pounce {
   0% { transform: translate(0, 0) scale(1); }
-  30% { transform: translateY(-5px) scale(1.08); filter: contrast(1.4) brightness(1.25); }
-  60% { transform: translateY(14px) scale(1.12, 0.94); box-shadow: 0 -6px 0 rgba(255, 68, 56, 0.6); }
+  25% { transform: translateY(-6px) scale(1.08); filter: contrast(1.4) brightness(1.25); }
+  55% { transform: translateY(14px) scale(1.12, 0.94); box-shadow: 0 -6px 0 rgba(255, 68, 56, 0.65); }
+  80% { transform: translateY(4px) scale(1.03); }
   100% { transform: translate(0, 0) scale(1); }
 }
 
 .heavy-shake {
-  animation: heavy-shake 0.38s steps(5);
+  animation: heavy-shake 0.56s steps(6);
 }
 
 @keyframes heavy-shake {
   0%, 100% { transform: translate(0, 0); }
-  20% { transform: translate(-7px, 4px); }
-  40% { transform: translate(7px, -4px); }
-  60% { transform: translate(-5px, -2px); }
-  80% { transform: translate(4px, 3px); }
+  18% { transform: translate(-7px, 4px); }
+  36% { transform: translate(7px, -4px); }
+  54% { transform: translate(-5px, -2px); }
+  72% { transform: translate(4px, 3px); }
+  88% { transform: translate(-2px, 1px); }
 }
 
 .anime-stun-wobble {
-  animation: anime-stun-wobble 0.45s steps(4);
+  animation: anime-stun-wobble 0.72s steps(6);
 }
 
 @keyframes anime-stun-wobble {
   0%, 100% { transform: rotate(0deg); filter: none; }
-  25% { transform: rotate(-6deg) translateX(-4px); filter: sepia(0.6) brightness(1.3); }
-  50% { transform: rotate(6deg) translateX(4px); }
-  75% { transform: rotate(-4deg); }
+  20% { transform: rotate(-7deg) translateX(-4px); filter: sepia(0.6) brightness(1.3); }
+  42% { transform: rotate(7deg) translateX(4px); }
+  66% { transform: rotate(-5deg) translateX(-2px); }
+  84% { transform: rotate(4deg); }
 }
 
 .anime-vhs-glitch {
-  animation: anime-vhs-glitch 0.34s steps(4);
+  animation: anime-vhs-glitch 0.58s steps(6);
 }
 
 @keyframes anime-vhs-glitch {
   0%, 100% { filter: none; transform: translateX(0); }
-  25% { filter: hue-rotate(45deg) contrast(1.5); transform: translateX(-4px); box-shadow: -3px 0 0 #ff2a6d, 3px 0 0 #05d9e8; }
-  50% { filter: invert(0.25) saturate(2); transform: translateX(4px); box-shadow: 3px 0 0 #ff2a6d, -3px 0 0 #05d9e8; }
-  75% { filter: contrast(1.4); transform: translateX(-2px); }
+  20% { filter: hue-rotate(45deg) contrast(1.5); transform: translateX(-4px); box-shadow: -3px 0 0 #ff2a6d, 3px 0 0 #05d9e8; }
+  45% { filter: invert(0.25) saturate(2); transform: translateX(4px); box-shadow: 3px 0 0 #ff2a6d, -3px 0 0 #05d9e8; }
+  70% { filter: hue-rotate(-35deg) contrast(1.4); transform: translateX(-3px); }
 }
 
 .anime-poison-hit {
-  animation: anime-poison-hit 0.4s steps(4);
+  animation: anime-poison-hit 0.68s steps(6);
 }
 
 @keyframes anime-poison-hit {
   0%, 100% { filter: none; }
-  35% { filter: hue-rotate(85deg) saturate(1.8) brightness(1.25); box-shadow: 0 0 0 3px #8ce856; }
-  70% { filter: hue-rotate(55deg) saturate(1.4); }
+  30% { filter: hue-rotate(85deg) saturate(1.9) brightness(1.25); box-shadow: 0 0 0 3px #8ce856; }
+  68% { filter: hue-rotate(55deg) saturate(1.5); box-shadow: 0 0 0 2px #a4ff54; }
 }
 
 .anime-boss-charge {
-  animation: anime-boss-charge 0.44s steps(4);
+  animation: anime-boss-charge 0.72s steps(6);
 }
 
 @keyframes anime-boss-charge {
   0%, 100% { box-shadow: 3px 3px 0 #000; transform: scale(1); }
-  50% { box-shadow: 0 0 0 4px #ff4733, 0 0 18px #ff2b2b; transform: scale(1.06); filter: contrast(1.4) brightness(1.2); }
+  45% { box-shadow: 0 0 0 4px #ff4733, 0 0 20px #ff2b2b; transform: scale(1.07); filter: contrast(1.4) brightness(1.25); }
+  75% { box-shadow: 0 0 0 3px #ffd24d, 0 0 14px #ff4733; transform: scale(1.03); }
 }
 
 .anime-energy-surge {
-  animation: anime-energy-surge 0.42s steps(4);
+  animation: anime-energy-surge 0.68s steps(6);
 }
 
 @keyframes anime-energy-surge {
   0%, 100% { box-shadow: none; filter: none; }
-  50% { box-shadow: 0 0 0 3px #ffd24d, 0 0 14px #ffd24d; filter: brightness(1.45); transform: scale(1.06); }
+  45% { box-shadow: 0 0 0 3px #ffd24d, 0 0 16px #ffd24d; filter: brightness(1.45); transform: scale(1.08); }
+  75% { box-shadow: 0 0 0 2px #fff4cf; transform: scale(1.03); }
 }
 
 .anime-heal-aura {
-  animation: anime-heal-aura 0.46s steps(4);
+  animation: anime-heal-aura 0.72s steps(6);
 }
 
 @keyframes anime-heal-aura {
   0%, 100% { box-shadow: 2px 2px 0 #000; }
-  50% { box-shadow: 0 0 0 4px #6ae08c, 0 0 16px rgba(106, 224, 140, 0.75); }
+  45% { box-shadow: 0 0 0 4px #6ae08c, 0 0 18px rgba(106, 224, 140, 0.8); }
 }
 
 .anime-turn-sweep::after {
@@ -2394,17 +2400,17 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   position: fixed;
   left: 0;
   right: 0;
-  height: 10px;
+  height: 12px;
   top: 0;
   z-index: 605;
   pointer-events: none;
   background: linear-gradient(90deg, transparent, rgba(216, 184, 112, 0.55), #fff4cf, rgba(216, 184, 112, 0.55), transparent);
-  animation: anime-turn-line 0.34s steps(6) forwards;
+  animation: anime-turn-line 0.52s steps(8) forwards;
 }
 
 @keyframes anime-turn-line {
-  0% { top: 82%; opacity: 0.9; }
-  100% { top: 12%; opacity: 0; }
+  0% { top: 82%; opacity: 0.92; }
+  100% { top: 10%; opacity: 0; }
 }
 
 /* Spawned pixel sprite VFX inside portrait layers */
@@ -2412,43 +2418,45 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 112px;
-  height: 7px;
+  width: 118px;
+  height: 8px;
   background: linear-gradient(90deg, transparent 0%, #ffd24d 24%, #ffffff 50%, #ff472b 82%, transparent 100%);
-  box-shadow: 0 0 0 2px #000, 0 0 10px #ff5c2b;
+  box-shadow: 0 0 0 2px #000, 0 0 12px #ff5c2b;
   transform-origin: center;
   pointer-events: none;
   z-index: 48;
-  animation: px-slash-cut 0.26s steps(4) forwards;
+  animation: px-slash-cut 0.48s steps(6) forwards;
 }
 
 .px-slash.is-enemy {
   background: linear-gradient(90deg, transparent 0%, #ff3b30 22%, #fff0f0 50%, #ab1414 82%, transparent 100%);
-  box-shadow: 0 0 0 2px #000, 0 0 10px #ff2b2b;
+  box-shadow: 0 0 0 2px #000, 0 0 12px #ff2b2b;
 }
 
 @keyframes px-slash-cut {
   0% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--ang, -30deg)) scaleX(0.15); }
-  35% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--ang, -30deg)) scaleX(1.15); }
-  100% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--ang, -30deg)) scaleX(1.35) scaleY(0.35); }
+  30% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--ang, -30deg)) scaleX(1.18); }
+  75% { opacity: 0.95; transform: translate(-50%, -50%) rotate(var(--ang, -30deg)) scaleX(1.26); }
+  100% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--ang, -30deg)) scaleX(1.38) scaleY(0.35); }
 }
 
 .px-shockwave {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 68px;
-  height: 68px;
+  width: 72px;
+  height: 72px;
   border: 4px solid var(--fx-col, #ffd24d);
-  box-shadow: inset 0 0 0 2px #fff, 0 0 10px var(--fx-col, #ffd24d);
+  box-shadow: inset 0 0 0 2px #fff, 0 0 12px var(--fx-col, #ffd24d);
   pointer-events: none;
   z-index: 46;
-  animation: px-ring-burst 0.34s steps(4) forwards;
+  animation: px-ring-burst 0.58s steps(6) forwards;
 }
 
 @keyframes px-ring-burst {
   0% { opacity: 1; transform: translate(-50%, -50%) scale(0.25); }
-  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.75); }
+  65% { opacity: 0.9; transform: translate(-50%, -50%) scale(1.45); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.85); }
 }
 
 .px-spark {
@@ -2461,12 +2469,13 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   box-shadow: 2px 2px 0 #000;
   pointer-events: none;
   z-index: 49;
-  animation: px-spark-fly 0.36s steps(4) forwards;
+  animation: px-spark-fly 0.64s steps(6) forwards;
 }
 
 @keyframes px-spark-fly {
-  0% { opacity: 1; transform: translate(-50%, -50%) scale(1.2); }
-  100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 24px)), calc(-50% + var(--dy, -24px))) scale(0.4); }
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(1.25); }
+  65% { opacity: 0.9; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 24px)), calc(-50% + var(--dy, -24px))) scale(0.45); }
 }
 
 .px-plus {
@@ -2477,7 +2486,7 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   box-shadow: 0 -4px 0 #6ae08c, 0 4px 0 #6ae08c, -4px 0 0 #6ae08c, 4px 0 0 #6ae08c, 0 0 6px #6ae08c;
   pointer-events: none;
   z-index: 48;
-  animation: px-rise 0.56s steps(5) forwards;
+  animation: px-rise 0.88s steps(7) forwards;
 }
 
 .px-bubble {
@@ -2488,7 +2497,7 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   border: 2px solid #2b0f35;
   pointer-events: none;
   z-index: 48;
-  animation: px-rise 0.58s steps(5) forwards;
+  animation: px-rise 0.92s steps(7) forwards;
 }
 
 .px-star {
@@ -2499,59 +2508,66 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   box-shadow: 0 -5px 0 #fff4cf, 0 5px 0 #ffd24d, -5px 0 0 #ffd24d, 5px 0 0 #fff4cf;
   pointer-events: none;
   z-index: 50;
-  animation: px-star-spin 0.62s steps(6) forwards;
+  animation: px-star-spin 0.95s steps(8) forwards;
 }
 
 @keyframes px-rise {
-  0% { opacity: 1; transform: translate(0, 6px) scale(0.9); }
-  65% { opacity: 1; transform: translate(var(--dx, 0px), -26px) scale(1.1); }
-  100% { opacity: 0; transform: translate(var(--dx, 0px), -42px) scale(0.7); }
+  0% { opacity: 1; transform: translate(0, 6px) scale(0.95); }
+  65% { opacity: 1; transform: translate(var(--dx, 0px), -26px) scale(1.15); }
+  100% { opacity: 0; transform: translate(var(--dx, 0px), -44px) scale(0.7); }
 }
 
 @keyframes px-star-spin {
   0% { opacity: 1; transform: translate(-22px, -10px) scale(1); }
   50% { opacity: 1; transform: translate(22px, -22px) scale(1.25); }
-  100% { opacity: 0; transform: translate(-12px, -32px) scale(0.6); }
+  100% { opacity: 0; transform: translate(-12px, -34px) scale(0.6); }
 }
 
 .px-barrier {
   position: absolute;
-  inset: -5px;
+  inset: -6px;
   border: 3px solid #7cc9ff;
-  background: linear-gradient(135deg, rgba(124, 201, 255, 0.34), transparent 60%, rgba(124, 201, 255, 0.25));
-  box-shadow: inset 0 0 10px #7cc9ff, 0 0 10px rgba(124, 201, 255, 0.7);
+  background: linear-gradient(135deg, rgba(124, 201, 255, 0.36), transparent 60%, rgba(124, 201, 255, 0.28));
+  box-shadow: inset 0 0 12px #7cc9ff, 0 0 12px rgba(124, 201, 255, 0.78);
   pointer-events: none;
   z-index: 47;
-  animation: px-barrier-pop 0.42s steps(4) forwards;
+  animation: px-barrier-pop 0.74s steps(6) forwards;
 }
 
 @keyframes px-barrier-pop {
-  0% { opacity: 0; transform: scale(1.28); }
-  35% { opacity: 1; transform: scale(0.96); }
-  100% { opacity: 0; transform: scale(1.06); }
+  0% { opacity: 0; transform: scale(1.3); }
+  30% { opacity: 1; transform: scale(0.96); }
+  75% { opacity: 0.9; transform: scale(1.02); }
+  100% { opacity: 0; transform: scale(1.08); }
 }
 
 .px-callout {
   position: absolute;
   left: 50%;
-  top: -10px;
+  top: -12px;
   transform: translateX(-50%);
   background: #161411;
   color: var(--fx-col, #ffd24d);
   border: 2px solid var(--fx-col, #ffd24d);
   box-shadow: 3px 3px 0 #000;
-  padding: 2px 6px;
+  padding: 3px 7px;
   font-family: var(--font-pixel);
   font-size: calc(10px * var(--fs) * var(--pixel-adjust));
   white-space: nowrap;
   pointer-events: none;
   z-index: 52;
-  animation: px-callout-slam 0.56s steps(4) forwards;
+  animation: px-callout-slam 0.95s steps(6) forwards;
 }
 
 @keyframes px-callout-slam {
   0% { opacity: 0; transform: translate(-50%, 6px) scale(1.45); }
-  30% { opacity: 1; transform: translate(-50%, -6px) scale(1); }
+  24% { opacity: 1; transform: translate(-50%, -6px) scale(1); }
   80% { opacity: 1; transform: translate(-50%, -10px) scale(1); }
-  100% { opacity: 0; transform: translate(-50%, -18px) scale(0.9); }
+  100% { opacity: 0; transform: translate(-50%, -20px) scale(0.9); }
+}
+
+.boss-phase-chip {
+  background: #3a1216;
+  border-color: #ffcf5c;
+  color: #ffe299;
 }
