@@ -46,6 +46,7 @@
         <span class="title-txt">ТАНЯ VS БЫВШИЕ</span>
       </div>
       <div class="topbar-actions">
+        <button id="btn-help" class="icon-btn icon-btn-txt" title="Обучение">?</button>
         <button id="btn-sound" class="icon-btn" title="Звук"><img src="/game/assets/icons/icon_sound.png" class="px-ico-md" alt="Звук" /></button>
         <button id="btn-home" class="icon-btn" title="Меню"><img src="/game/assets/icons/icon_home.png" class="px-ico-md" alt="Меню" /></button>
       </div>
@@ -68,11 +69,24 @@
         <div class="menu-buttons">
           <button id="btn-start-run" class="btn-primary"><span class="btn-ico"><img src="/game/assets/icons/icon_sword.png" class="px-ico-md" alt="" /></span><span>НАЧАТЬ ЗАБЕГ</span></button>
           <div class="menu-row-2">
+            <button id="btn-tutorial" class="btn-secondary"><span class="menu-btn-badge">?</span><span>ОБУЧЕНИЕ</span></button>
+            <button id="btn-story" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_home.png" class="px-ico-md" alt="" /></span><span>СЮЖЕТ</span></button>
+          </div>
+          <div class="menu-row-2">
             <button id="btn-dossier" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_poop.png" class="px-ico-md" alt="" /></span><span>ДОСЬЕ (1-10)</span></button>
             <button id="btn-leaderboard" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_trophy.png" class="px-ico-md" alt="" /></span><span>РЕЙТИНГ</span></button>
           </div>
         </div>
       </div>
+    </section>
+
+    <!-- SCREEN 1B: STORY CHRONICLE -->
+    <section id="screen-story" class="screen">
+      <div class="panel-header">
+        <h2><img src="/game/assets/icons/icon_home.png" class="px-ico-lg" alt="" /> ХРОНИКА БЫВШИХ</h2>
+        <button class="btn-small" data-goto="menu">← Назад</button>
+      </div>
+      <div id="story-chronicle-list" class="scroll-list"></div>
     </section>
 
     <!-- SCREEN 2: DOSSIER / EXES LIST -->
@@ -156,7 +170,7 @@
           <div id="hero-statuses" class="status-row"></div>
         </div>
 
-        <div class="allies-col">
+        <div id="allies-col" class="allies-col">
           <button id="btn-ally-liza" class="ally-btn" data-ally="liza">
             <img src="/game/assets/chars/liza.jpg" alt="Лиза" />
             <div class="ally-meta">
@@ -210,6 +224,52 @@
         </div>
         <p id="modal-ally-quote" class="ally-quote"></p>
         <div id="modal-ally-skills" class="ally-skills-list"></div>
+      </div>
+    </div>
+
+    <!-- STORY CUTSCENE MODAL -->
+    <div id="modal-story" class="modal modal-story hidden">
+      <div class="modal-box story-box">
+        <div class="modal-head">
+          <span id="story-stage-tag" class="poster-tag story-tag">ПРОЛОГ · VHS·94</span>
+          <span id="story-progress" class="story-progress">1 / 3</span>
+        </div>
+        <h3 id="story-modal-title" class="story-modal-title">Сходка у Немировича 147</h3>
+        <div class="story-dialog-box">
+          <div class="story-portrait-frame">
+            <img id="story-speaker-avatar" src="/game/assets/chars/tanya.jpg" alt="" />
+          </div>
+          <div class="story-speech">
+            <div class="story-speaker-head">
+              <strong id="story-speaker-name">Таня</strong>
+              <small id="story-speaker-role">Бийская закалка</small>
+            </div>
+            <p id="story-dialogue-text"></p>
+          </div>
+        </div>
+        <div class="story-controls">
+          <button id="btn-story-skip" class="btn-small">Пропустить</button>
+          <button id="btn-story-next" class="btn-play story-next-btn">ДАЛЬШЕ →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- INTERACTIVE TUTORIAL MODAL -->
+    <div id="modal-tutorial" class="modal modal-tutorial tut-pos-center hidden">
+      <div class="modal-box tut-box">
+        <div class="modal-head">
+          <span id="tut-step-badge" class="poster-tag story-tag">ОБУЧЕНИЕ · 1/6</span>
+          <button id="btn-tut-close" class="btn-small">X</button>
+        </div>
+        <h3 id="tut-title" class="tut-title">Энергия и ход</h3>
+        <div id="tut-icons" class="tut-icons-bar"></div>
+        <p id="tut-body" class="tut-body"></p>
+        <div id="tut-tip" class="tut-tip"></div>
+        <div class="tut-footer">
+          <button id="btn-tut-prev" class="btn-small">← Назад</button>
+          <button id="btn-tut-skip" class="btn-small">Пропуск</button>
+          <button id="btn-tut-next" class="btn-play tut-next-btn">ДАЛЬШЕ →</button>
+        </div>
       </div>
     </div>
 

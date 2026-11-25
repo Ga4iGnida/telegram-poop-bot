@@ -10,8 +10,25 @@
   let selectedHandIdx = null;
   let previewingUlt = false;
   let dealAnimationNeeded = false;
+  let storyQueue = null;
+  let tutStepIdx = 0;
+  let currentSpotEl = null;
 
   const $ = (id) => document.getElementById(id);
+
+  function hasSeenTutorial() {
+    try {
+      return !!(window.localStorage && window.localStorage.getItem("tanya_tut_seen_v1") === "1");
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function markTutorialSeen() {
+    try {
+      if (window.localStorage) window.localStorage.setItem("tanya_tut_seen_v1", "1");
+    } catch (_) {}
+  }
 
   function escHtml(s) {
     return String(s ?? "")
@@ -27,6 +44,7 @@
 
   const screens = {
     menu: $("screen-menu"),
+    story: $("screen-story"),
     dossier: $("screen-dossier"),
     leaderboard: $("screen-leaderboard"),
     battle: $("screen-battle"),
@@ -35,6 +53,8 @@
   };
 
   function showScreen(name) {
+    closeTutorial(false);
+    closeStoryModal(false);
     Object.values(screens).forEach((el) => el.classList.remove("active"));
     if (screens[name]) screens[name].classList.add("active");
   }
@@ -116,6 +136,7 @@
     }
 
     renderMenuProfile();
+    renderStoryChronicle();
     renderDossier();
     renderLeaderboard();
   }
@@ -126,6 +147,151 @@
     const best = PLAYER.stats ? PLAYER.stats.best_score : 0;
     const wins = PLAYER.stats ? PLAYER.stats.wins_count : 0;
     $("player-best-label").textContent = `Рекорд: ${best} · Побед: ${wins}`;
+  }
+
+  function renderStoryChronicle() {
+    if (!CONFIG || !CONFIG.story) return;
+    const list = $("story-chronicle-list");
+    if (!list) return;
+    list.innerHTML = "";
+    const story = CONFIG.story;
+    const sections = [];
+    if (story.prologue) sections.push(story.prologue);
+    CONFIG.bosses.forEach((b) => {
+      const ch = story.chapters && story.chapters[b.id];
+      if (ch) sections.push(ch);
+    });
+    if (story.epilogue) sections.push(story.epilogue);
+
+    sections.forEach((sec) => {
+      const card = document.createElement("div");
+      card.className = "story-chapter-card";
+      const linesHtml = (sec.lines || []).map((ln) => `
+        <div class="story-line">
+          <img class="story-line-avatar" src="${escHtml(ln.avatar)}" onerror="this.src='/game/assets/card_back.jpg'" alt="${escHtml(ln.speaker)}" />
+          <div class="story-line-body">
+            <b>${escHtml(ln.speaker)}</b> <span class="muted">(${escHtml(ln.role)})</span>: ${escHtml(ln.text)}
+          </div>
+        </div>
+      `).join("");
+      card.innerHTML = `
+        <div class="story-chapter-head">
+          <strong>${escHtml(sec.title)}</strong>
+          <span class="rating-chip">${escHtml(sec.tag)}</span>
+        </div>
+        ${linesHtml}
+      `;
+      list.appendChild(card);
+    });
+  }
+
+  function renderStoryLine() {
+    if (!storyQueue || !storyQueue.lines.length) {
+      closeStoryModal(true);
+      return;
+    }
+    const ln = storyQueue.lines[storyQueue.idx];
+    const total = storyQueue.lines.length;
+    $("story-stage-tag").textContent = storyQueue.tag || "VHS·94";
+    $("story-modal-title").textContent = storyQueue.title || "";
+    $("story-progress").textContent = `${storyQueue.idx + 1} / ${total}`;
+    $("story-speaker-avatar").src = ln.avatar || "/game/assets/chars/tanya.jpg";
+    $("story-speaker-name").textContent = ln.speaker || "Таня";
+    $("story-speaker-role").textContent = ln.role || "";
+    $("story-dialogue-text").textContent = ln.text || "";
+    const isLast = storyQueue.idx >= total - 1;
+    $("btn-story-next").textContent = isLast ? (storyQueue.doneLabel || "В БОЙ!") : "ДАЛЬШЕ →";
+  }
+
+  function openStoryScene(scene, doneLabel = "В БОЙ!", onDone = null) {
+    if (!scene || !scene.lines || !scene.lines.length) {
+      if (onDone) onDone();
+      return;
+    }
+    storyQueue = {
+      tag: scene.tag,
+      title: scene.title,
+      lines: scene.lines,
+      idx: 0,
+      doneLabel,
+      onDone
+    };
+    renderStoryLine();
+    $("modal-story").classList.remove("hidden");
+  }
+
+  function closeStoryModal(triggerCallback = true) {
+    const modal = $("modal-story");
+    if (modal) modal.classList.add("hidden");
+    const cb = storyQueue && storyQueue.onDone;
+    storyQueue = null;
+    if (triggerCallback && typeof cb === "function") cb();
+  }
+
+  function clearTutSpotlight() {
+    if (currentSpotEl) {
+      currentSpotEl.classList.remove("tut-spotlight");
+      currentSpotEl = null;
+    }
+  }
+
+  function renderTutorialStep() {
+    const steps = (CONFIG && CONFIG.tutorial) || [];
+    if (!steps.length) {
+      closeTutorial(false);
+      return;
+    }
+    if (tutStepIdx < 0) tutStepIdx = 0;
+    if (tutStepIdx >= steps.length) tutStepIdx = steps.length - 1;
+
+    const st = steps[tutStepIdx];
+    const modal = $("modal-tutorial");
+    const inBattle = !!(screens.battle && screens.battle.classList.contains("active"));
+
+    $("tut-step-badge").textContent = `ОБУЧЕНИЕ · ${tutStepIdx + 1}/${steps.length}`;
+    $("tut-title").textContent = st.title;
+    $("tut-body").textContent = st.body;
+    $("tut-tip").textContent = `Совет: ${st.tip}`;
+
+    const iconsBar = $("tut-icons");
+    iconsBar.innerHTML = (st.icons || []).map((item) => {
+      const pic = item.icon
+        ? ico(item.icon, "px-ico-sm")
+        : `<img src="${escHtml(item.avatar)}" class="px-ico-sm" style="border:1px solid #d4b97c;" alt="" />`;
+      return `<span class="tut-ico-chip">${pic}<span>${escHtml(item.label)}</span></span>`;
+    }).join("");
+
+    modal.classList.remove("tut-pos-top", "tut-pos-bottom", "tut-pos-center");
+    const pos = inBattle ? (st.pos || "center") : "center";
+    modal.classList.add(`tut-pos-${pos}`);
+
+    clearTutSpotlight();
+    if (inBattle && st.target_id) {
+      const targetEl = $(st.target_id);
+      if (targetEl) {
+        targetEl.classList.add("tut-spotlight");
+        currentSpotEl = targetEl;
+      }
+    }
+
+    $("btn-tut-prev").disabled = tutStepIdx === 0;
+    $("btn-tut-next").textContent = tutStepIdx >= steps.length - 1
+      ? (inBattle ? "В БОЙ!" : "ПОНЯТНО!")
+      : "ДАЛЬШЕ →";
+  }
+
+  function openTutorial(startIdx = 0) {
+    if (!CONFIG || !CONFIG.tutorial || !CONFIG.tutorial.length) return;
+    tutStepIdx = startIdx;
+    renderTutorialStep();
+    $("modal-tutorial").classList.remove("hidden");
+  }
+
+  function closeTutorial(markSeen = true) {
+    if (markSeen) markTutorialSeen();
+    clearTutSpotlight();
+    const modal = $("modal-tutorial");
+    if (modal) modal.classList.add("hidden");
   }
 
   function renderDossier() {
@@ -278,6 +444,26 @@
     logMsg(`${tpl.name} (${tpl.rating}/10): ${tpl.intro}`);
     showScreen("battle");
     renderBattle();
+
+    // Показываем сюжетную сценку перед боем (+ пролог и обучение на старте)
+    const ch = CONFIG.story && CONFIG.story.chapters && CONFIG.story.chapters[tpl.id];
+    const scene = idx === 0 && CONFIG.story && CONFIG.story.prologue
+      ? {
+          tag: "ПРОЛОГ · ГЛАВА 1/8",
+          title: (ch && ch.title) || CONFIG.story.prologue.title,
+          lines: [...CONFIG.story.prologue.lines, ...(ch ? ch.lines : [])]
+        }
+      : ch;
+
+    if (scene && scene.lines && scene.lines.length) {
+      openStoryScene(scene, "В БОЙ!", () => {
+        if (idx === 0 && !hasSeenTutorial()) {
+          openTutorial(0);
+        }
+      });
+    } else if (idx === 0 && !hasSeenTutorial()) {
+      openTutorial(0);
+    }
   }
 
   function drawCards(count) {
@@ -1023,6 +1209,9 @@
     `;
 
     showScreen("end");
+    if (won && CONFIG.story && CONFIG.story.epilogue) {
+      openStoryScene(CONFIG.story.epilogue, "К ИТОГАМ!");
+    }
   }
 
   // --- RENDER BATTLE ---
@@ -1171,6 +1360,15 @@
     playBtn.innerHTML = isLocked ? `${ico("lock", "px-ico-sm")} ЗАБЛОК.` : `СЫГРАТЬ (${cost} ${ico("energy", "px-ico-sm")})`;
   }
 
+  $("btn-help").onclick = () => {
+    window.GameSFX.click();
+    const modal = $("modal-tutorial");
+    if (modal && !modal.classList.contains("hidden")) {
+      closeTutorial(false);
+    } else {
+      openTutorial(0);
+    }
+  };
   $("btn-sound").onclick = () => {
     const on = window.GameSFX.toggle();
     $("btn-sound").innerHTML = ico(on ? "sound" : "sound_off", "px-ico-md", "Звук");
@@ -1180,7 +1378,60 @@
     showScreen("menu");
   };
   $("btn-start-run").onclick = startNewRun;
+  $("btn-tutorial").onclick = () => {
+    window.GameSFX.click();
+    openTutorial(0);
+  };
+  $("btn-story").onclick = () => {
+    window.GameSFX.click();
+    renderStoryChronicle();
+    showScreen("story");
+  };
   $("btn-dossier").onclick = () => { window.GameSFX.click(); showScreen("dossier"); };
+
+  $("btn-story-next").onclick = () => {
+    window.GameSFX.click();
+    if (!storyQueue) {
+      closeStoryModal(true);
+      return;
+    }
+    if (storyQueue.idx >= storyQueue.lines.length - 1) {
+      closeStoryModal(true);
+    } else {
+      storyQueue.idx += 1;
+      renderStoryLine();
+    }
+  };
+  $("btn-story-skip").onclick = () => {
+    window.GameSFX.click();
+    closeStoryModal(true);
+  };
+
+  $("btn-tut-prev").onclick = () => {
+    window.GameSFX.click();
+    if (tutStepIdx > 0) {
+      tutStepIdx -= 1;
+      renderTutorialStep();
+    }
+  };
+  $("btn-tut-next").onclick = () => {
+    window.GameSFX.click();
+    const steps = (CONFIG && CONFIG.tutorial) || [];
+    if (tutStepIdx >= steps.length - 1) {
+      closeTutorial(true);
+    } else {
+      tutStepIdx += 1;
+      renderTutorialStep();
+    }
+  };
+  $("btn-tut-skip").onclick = () => {
+    window.GameSFX.click();
+    closeTutorial(true);
+  };
+  $("btn-tut-close").onclick = () => {
+    window.GameSFX.click();
+    closeTutorial(true);
+  };
   $("btn-leaderboard").onclick = async () => {
     window.GameSFX.click();
     try {
