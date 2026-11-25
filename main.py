@@ -112,7 +112,7 @@ _NON_MEMBER_CACHE: dict[int, set[int]] = {}
 _EVERYONE_COOLDOWN: dict[int, float] = {}
 
 SYSTEM_USER_IDS = {777000, 1087968824, 136817688}
-EVERYONE_COOLDOWN_SEC = 30
+EVERYONE_COOLDOWN_SEC = 10
 EVERYONE_CHUNK_SIZE = 5
 
 
@@ -660,6 +660,30 @@ async def _send_everyone_chunk(
             await _send_html_safely(message, fallback_text, reply_to_cmd=reply_to_cmd)
 
 
+async def is_group_admin_or_owner(message: types.Message) -> bool:
+    """Проверяет, является ли отправитель администратором группы или владельцем бота."""
+    if is_admin(message.from_user):
+        return True
+    if message.sender_chat and message.sender_chat.id == message.chat.id:
+        return True
+    if not message.from_user:
+        return False
+
+    for attempt in range(2):
+        try:
+            member = await bot.get_chat_member(chat_id=message.chat.id, user_id=message.from_user.id)
+            return getattr(member, "status", "") in ("administrator", "creator")
+        except TelegramRetryAfter as e:
+            if attempt == 0:
+                await asyncio.sleep(min(e.retry_after, 5))
+                continue
+            return False
+        except Exception as e:
+            logging.warning(f"Не удалось проверить права админа в чате {message.chat.id}: {e}")
+            return False
+    return False
+
+
 @dp.message(Command(commands=["everyone"]), any_state)
 async def cmd_everyone(message: types.Message, state: FSMContext):
     await state.clear()
@@ -671,13 +695,24 @@ async def cmd_everyone(message: types.Message, state: FSMContext):
         )
         return
 
+    if not await is_group_admin_or_owner(message):
+        await reply_with_autodelete(
+            message,
+            "⛔ Команда <code>/everyone</code> доступна только администраторам группы.",
+            delay=5,
+        )
+        return
+
     chat_id = message.chat.id
     now = time.monotonic()
     last_used = _EVERYONE_COOLDOWN.get(chat_id, 0.0)
     if not is_admin(message.from_user) and (now - last_used) < EVERYONE_COOLDOWN_SEC:
         wait_sec = int(EVERYONE_COOLDOWN_SEC - (now - last_used)) + 1
-        sent = await message.reply(f"⏳ Команду <code>/everyone</code> можно вызывать раз в {EVERYONE_COOLDOWN_SEC} сек. Подождите еще <b>{wait_sec} сек.</b>")
-        schedule_delete(sent, delay=5)
+        await reply_with_autodelete(
+            message,
+            f"⏳ Команду <code>/everyone</code> можно вызывать раз в {EVERYONE_COOLDOWN_SEC} сек. Подождите еще <b>{wait_sec} сек.</b>",
+            delay=5,
+        )
         return
     _EVERYONE_COOLDOWN[chat_id] = now
 
@@ -1579,7 +1614,7 @@ async def cmd_help(message: types.Message, state: FSMContext):
         "2. <b>Загрузка стикеров:</b>\n"
         "   Просто отправьте боту любой стикер, фото или анимацию в личные сообщения — он спросит, к кому их привязать!\n\n"
         "3. <b>Команды в группах:</b>\n"
-        "   • <code>/everyone</code> [текст] — тегнуть всех участников чата\n"
+        "   • <code>/everyone</code> [текст] — тегнуть всех участников (для админов группы)\n"
         "   • <code>/game</code> и <code>/top</code> — мини-игра «Таня vs Бывшие» и рейтинг\n"
         "   • Сообщения админ-меню бота исчезают через 5–10 секунд!",
         reply_markup=get_main_reply_keyboard()
@@ -2144,7 +2179,7 @@ async def main():
     try:
         await bot.set_my_commands(
             [
-                BotCommand(command="everyone", description="Тегнуть всех участников чата"),
+                BotCommand(command="everyone", description="Тегнуть всех (админы группы)"),
                 BotCommand(command="game", description="Игра: Таня vs Бывшие"),
                 BotCommand(command="top", description="Глобальный рейтинг игры"),
                 BotCommand(command="menu", description="Панель управления (владелец)"),
