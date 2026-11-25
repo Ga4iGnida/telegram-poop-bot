@@ -88,7 +88,7 @@ body {
   100% { opacity: 0; }
 }
 
-/* Ally cut-in banner */
+/* Ally cut-in banner (+1s hold for readability) */
 .ally-cutin {
   position: fixed;
   left: 50%;
@@ -104,7 +104,7 @@ body {
   align-items: center;
   z-index: 500;
   pointer-events: none;
-  animation: cutin-slide 0.9s cubic-bezier(0.2, 0.9, 0.25, 1) forwards;
+  animation: cutin-slide 1.9s cubic-bezier(0.2, 0.9, 0.25, 1) forwards;
 }
 
 .ally-cutin img {
@@ -118,7 +118,7 @@ body {
 .cutin-text strong {
   display: block;
   font-family: var(--font-pixel);
-  font-size: 13px;
+  font-size: 12px;
   color: var(--nicotine);
   margin-bottom: 4px;
 }
@@ -128,13 +128,136 @@ body {
   font-family: var(--font-compact);
   font-size: 14px;
   color: var(--paper);
+  line-height: 1.25;
+}
+
+.cutin-text .cutin-effect {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #8ee5a5;
 }
 
 @keyframes cutin-slide {
   0% { opacity: 0; transform: translate(-65%, -50%); }
-  15% { opacity: 1; transform: translate(-50%, -50%); }
-  80% { opacity: 1; transform: translate(-50%, -50%); }
+  10% { opacity: 1; transform: translate(-50%, -50%); }
+  88% { opacity: 1; transform: translate(-50%, -50%); }
   100% { opacity: 0; transform: translate(-38%, -50%); }
+}
+
+/* Ultimate ("БИЙСКИЙ РАЗНОС") dramatic overlay */
+.ult-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 620;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.ult-flash-bg {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, rgba(255, 178, 60, 0.55), rgba(190, 28, 18, 0.72) 55%, rgba(0, 0, 0, 0.88));
+  animation: ult-bg-flash 1.15s ease-out forwards;
+}
+
+.ult-slash {
+  position: absolute;
+  width: 140vw;
+  height: 18px;
+  background: linear-gradient(90deg, transparent, #ffd24d 20%, #fff6d1 50%, #ff472b 80%, transparent);
+  box-shadow: 0 0 18px #ff5c2b, 0 0 6px #fff;
+  opacity: 0;
+}
+
+.ult-slash-1 {
+  transform: rotate(-18deg) translateX(-100%);
+  animation: ult-slash-sweep-1 0.55s cubic-bezier(0.15, 0.9, 0.25, 1) forwards;
+}
+
+.ult-slash-2 {
+  height: 12px;
+  transform: rotate(15deg) translateX(100%);
+  animation: ult-slash-sweep-2 0.58s 0.1s cubic-bezier(0.15, 0.9, 0.25, 1) forwards;
+}
+
+.ult-banner {
+  position: relative;
+  width: min(440px, 92vw);
+  background: linear-gradient(135deg, #2b0f0c 0%, #141715 70%);
+  border: 4px solid #ffd24d;
+  box-shadow: 0 0 0 3px #8a1d14, 8px 8px 0 #000;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  animation: ult-banner-slam 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.ult-banner > img {
+  width: 70px;
+  height: 70px;
+  object-fit: cover;
+  border: 3px solid #ffd24d;
+  box-shadow: 3px 3px 0 #000;
+  flex-shrink: 0;
+}
+
+.ult-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-pixel);
+  font-size: 8.5px;
+  color: #161411;
+  background: #ffd24d;
+  padding: 3px 6px;
+  margin-bottom: 5px;
+}
+
+.ult-banner-text strong {
+  display: block;
+  font-family: var(--font-pixel);
+  font-size: 15px;
+  color: #fff4cf;
+  text-shadow: 2px 2px 0 #8a1d14, 4px 4px 0 #000;
+  margin-bottom: 5px;
+}
+
+.ult-banner-text span {
+  display: block;
+  font-family: var(--font-compact);
+  font-size: 14px;
+  color: #ffd9a8;
+  line-height: 1.25;
+}
+
+@keyframes ult-bg-flash {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  78% { opacity: 0.92; }
+  100% { opacity: 0; }
+}
+
+@keyframes ult-slash-sweep-1 {
+  0% { opacity: 0; transform: rotate(-18deg) translateX(-110%); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(-18deg) translateX(110%); }
+}
+
+@keyframes ult-slash-sweep-2 {
+  0% { opacity: 0; transform: rotate(15deg) translateX(110%); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(15deg) translateX(-110%); }
+}
+
+@keyframes ult-banner-slam {
+  0% { opacity: 0; transform: scale(1.45) skewX(-6deg); filter: brightness(2.2); }
+  16% { opacity: 1; transform: scale(1) skewX(0deg); filter: brightness(1.1); }
+  82% { opacity: 1; transform: scale(1) skewX(0deg); filter: brightness(1); }
+  100% { opacity: 0; transform: scale(0.92) translateY(-10px); }
 }
 
 #app {
@@ -196,10 +319,31 @@ body {
   color: var(--text-main);
   border: 2px solid var(--panel-border);
   box-shadow: 2px 2px 0 #000;
-  padding: 4px 8px;
+  padding: 4px 7px;
   font-size: 14px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
+
+.px-ico,
+.px-ico-sm,
+.px-ico-md,
+.px-ico-lg,
+.px-ico-stamp {
+  image-rendering: pixelated;
+  object-fit: contain;
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.px-ico { width: 14px; height: 14px; vertical-align: -2px; }
+.px-ico-sm { width: 12px; height: 12px; vertical-align: -2px; }
+.px-ico-md { width: 16px; height: 16px; vertical-align: -3px; }
+.px-ico-lg { width: 20px; height: 20px; vertical-align: -4px; }
+.px-ico-stamp { width: 52px; height: 52px; }
 
 .screen {
   display: none;
@@ -231,8 +375,10 @@ body {
 }
 
 .btn-ico {
-  font-family: "Segoe UI Emoji", "Apple Color Emoji", sans-serif;
-  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
   line-height: 1;
 }
 
@@ -831,20 +977,33 @@ body {
   box-shadow: 2px 2px 0 #000;
   color: #ffd7c2;
   font-family: var(--font-pixel);
-  font-size: 9.5px;
+  font-size: 9px;
   padding: 6px 4px;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
 }
 
-.ult-btn:not(:disabled) {
+.ult-btn.ult-ready {
   background: var(--rust-bright);
-  border-color: var(--nicotine);
-  animation: pulse 0.9s steps(2) infinite;
+  border-color: #ffd24d;
+  color: #fff6d6;
+  animation: pulse 0.75s steps(2) infinite;
+}
+
+.ult-btn.ult-locked {
+  opacity: 0.65;
 }
 
 .ult-btn:disabled {
   opacity: 0.42;
   cursor: not-allowed;
+}
+
+.rage-wrap {
+  cursor: pointer;
 }
 
 /* CARD PREVIEW BAR */
@@ -1255,6 +1414,29 @@ body {
 /* FX Animations */
 .shake {
   animation: shake 0.28s steps(4);
+}
+
+.ult-quake {
+  animation: ult-quake 0.48s steps(6);
+}
+
+@keyframes ult-quake {
+  0%, 100% { transform: translate(0, 0); }
+  15% { transform: translate(-8px, 4px); }
+  30% { transform: translate(8px, -5px); }
+  45% { transform: translate(-6px, -3px); }
+  60% { transform: translate(6px, 4px); }
+  80% { transform: translate(-4px, 2px); }
+}
+
+.ult-boss-hit {
+  animation: ult-boss-hit 0.55s ease-out;
+}
+
+@keyframes ult-boss-hit {
+  0% { filter: invert(1) brightness(2.5); transform: scale(1.1); }
+  35% { filter: contrast(1.8) saturate(2.4) brightness(1.5); transform: scale(0.95); }
+  100% { filter: none; transform: scale(1); }
 }
 
 @keyframes shake {
