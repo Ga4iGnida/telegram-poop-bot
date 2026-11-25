@@ -1531,7 +1531,9 @@ body {
 /* STORY CHRONICLE & CUTSCENE MODAL */
 .modal-story {
   z-index: 520;
-  background: rgba(6, 8, 7, 0.88);
+  background:
+    linear-gradient(180deg, rgba(11, 14, 13, 0.90), rgba(14, 12, 11, 0.94)),
+    url('/game/assets/bg_panelka.jpg') center / cover no-repeat;
 }
 
 .story-box {
@@ -1686,103 +1688,135 @@ body {
   font-weight: 400;
 }
 
-/* INTERACTIVE TUTORIAL */
-.modal-tutorial {
-  z-index: 540;
-  background: rgba(5, 7, 6, 0.72);
-  padding: 12px;
+/* INTERACTIVE IN-GAME COACH MARKS (NON-BLOCKING) */
+.tut-coach {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(462px, calc(100vw - 16px));
+  z-index: 95;
+  background: rgba(20, 24, 21, 0.97);
+  border: 3px solid #ffd24d;
+  box-shadow: 0 0 0 2px #000, 5px 5px 0 #000;
+  padding: 9px 10px;
+  pointer-events: auto;
+  animation: preview-pop 0.14s ease-out;
 }
 
-.modal-tutorial.tut-pos-top {
-  align-items: flex-start;
-  padding-top: 50px;
+.tut-coach.tut-pos-top {
+  top: 52px;
 }
 
-.modal-tutorial.tut-pos-bottom {
-  align-items: flex-end;
-  padding-bottom: 16px;
+.tut-coach.tut-pos-bottom {
+  bottom: 12px;
 }
 
-.modal-tutorial.tut-pos-center {
+.tut-coach-head {
+  display: flex;
   align-items: center;
-}
-
-.tut-box {
-  max-width: 440px;
-  border-color: #ffd24d;
-  box-shadow: 0 0 0 2px #000, 6px 6px 0 #000;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
 }
 
 .tut-title {
   font-family: var(--font-pixel);
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 9.5px;
+  line-height: 1.3;
   color: #fff2c4;
-  margin: 2px 0 8px;
+  margin: 0;
+  flex: 1;
+}
+
+.tut-skip-btn {
+  padding: 3px 6px;
+  font-size: 9px;
+  flex-shrink: 0;
 }
 
 .tut-icons-bar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   background: #101413;
-  border: 2px solid #3c453e;
-  padding: 6px 8px;
-  margin-bottom: 8px;
+  border: 1px solid #3c453e;
+  padding: 4px 6px;
+  margin-bottom: 6px;
 }
 
 .tut-ico-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   background: #1d2320;
   border: 1px solid #586357;
-  padding: 3px 6px;
+  padding: 2px 5px;
   font-family: var(--font-compact);
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--paper);
 }
 
 .tut-body {
   font-family: var(--font-compact);
-  font-size: 15px;
-  line-height: 1.32;
+  font-size: 14px;
+  line-height: 1.28;
   color: var(--paper);
-  margin: 0 0 8px;
+  margin: 0 0 6px;
 }
 
-.tut-tip {
-  font-family: var(--font-compact);
-  font-size: 13.5px;
-  line-height: 1.25;
-  color: #ffe299;
-  background: rgba(186, 62, 39, 0.24);
-  border-left: 3px solid var(--nicotine);
-  padding: 6px 8px;
-  margin-bottom: 10px;
-}
-
-.tut-footer {
+.tut-coach-foot {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tut-tip-inline {
+  font-family: var(--font-compact);
+  font-size: 13px;
+  line-height: 1.22;
+  color: #ffd24d;
+  flex: 1;
 }
 
 .tut-next-btn {
-  padding: 8px 11px;
+  padding: 7px 10px;
   font-size: 9.5px;
+  flex-shrink: 0;
 }
 
-.tut-spotlight {
+.tut-pointer {
+  position: fixed;
+  z-index: 92;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #b8291d;
+  color: #fff8df;
+  border: 2px solid #ffd24d;
+  box-shadow: 3px 3px 0 #000;
+  padding: 4px 7px;
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  white-space: nowrap;
+  animation: ptr-bounce 0.65s steps(2) infinite;
+}
+
+@keyframes ptr-bounce {
+  0%, 100% { transform: translate(-50%, 0); }
+  50% { transform: translate(-50%, -5px); }
+}
+
+.tut-pulse-target {
   position: relative !important;
-  z-index: 545 !important;
-  box-shadow: 0 0 0 3px #ffd24d, 0 0 18px rgba(255, 210, 77, 0.85) !important;
-  animation: tut-glow 0.9s steps(2) infinite;
+  z-index: 55 !important;
+  box-shadow: 0 0 0 3px #ffd24d, 0 0 16px rgba(255, 210, 77, 0.9) !important;
+  animation: tut-glow 0.8s steps(2) infinite;
 }
 
 @keyframes tut-glow {
   0%, 100% { filter: brightness(1); }
-  50% { filter: brightness(1.16); }
+  50% { filter: brightness(1.18); }
 }

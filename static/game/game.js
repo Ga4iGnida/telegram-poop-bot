@@ -11,6 +11,7 @@
   let previewingUlt = false;
   let dealAnimationNeeded = false;
   let storyQueue = null;
+  let tutActive = false;
   let tutStepIdx = 0;
   let currentSpotEl = null;
 
@@ -18,7 +19,7 @@
 
   function hasSeenTutorial() {
     try {
-      return !!(window.localStorage && window.localStorage.getItem("tanya_tut_seen_v1") === "1");
+      return !!(window.localStorage && window.localStorage.getItem("tanya_tut_seen_v2") === "1");
     } catch (_) {
       return false;
     }
@@ -26,7 +27,7 @@
 
   function markTutorialSeen() {
     try {
-      if (window.localStorage) window.localStorage.setItem("tanya_tut_seen_v1", "1");
+      if (window.localStorage) window.localStorage.setItem("tanya_tut_seen_v2", "1");
     } catch (_) {}
   }
 
@@ -230,14 +231,80 @@
 
   function clearTutSpotlight() {
     if (currentSpotEl) {
-      currentSpotEl.classList.remove("tut-spotlight");
+      currentSpotEl.classList.remove("tut-pulse-target");
       currentSpotEl = null;
+    }
+    const ptr = $("tut-pointer");
+    if (ptr) ptr.classList.add("hidden");
+  }
+
+  function getTutTargetEl(targetKey) {
+    if (!screens.battle || !screens.battle.classList.contains("active")) return null;
+    if (targetKey === "hand") {
+      const hc = $("hand-cards");
+      if (!hc) return null;
+      if (state && state.hand && CONFIG) {
+        const idx = state.hand.findIndex((cid, i) => i !== state.lockedCardIdx && getCardCost(CONFIG.cards[cid]) <= state.hero.energy);
+        if (idx >= 0 && hc.children[idx]) return hc.children[idx];
+      }
+      return hc.children[0] || hc;
+    }
+    if (targetKey === "play_btn") return $("btn-play-selected");
+    if (targetKey === "boss_intent") return $("boss-intent");
+    if (targetKey === "end_turn") return $("btn-end-turn");
+    if (targetKey === "allies") return $("allies-col");
+    if (targetKey === "rage") return $("hero-rage-wrap");
+    return null;
+  }
+
+  function positionTutorialUI() {
+    const coach = $("tut-coach");
+    const ptr = $("tut-pointer");
+    if (!tutActive || !coach || coach.classList.contains("hidden")) return;
+
+    const steps = (CONFIG && CONFIG.tutorial) || [];
+    const st = steps[tutStepIdx];
+    if (!st) return;
+
+    const modalAlly = $("modal-ally");
+    const allyOpen = modalAlly && !modalAlly.classList.contains("hidden");
+    const storyModal = $("modal-story");
+    const storyOpen = storyModal && !storyModal.classList.contains("hidden");
+    if (allyOpen || storyOpen) {
+      clearTutSpotlight();
+      return;
+    }
+
+    clearTutSpotlight();
+    const targetEl = getTutTargetEl(st.target);
+    if (!targetEl) return;
+
+    targetEl.classList.add("tut-pulse-target");
+    currentSpotEl = targetEl;
+
+    if (ptr && typeof targetEl.getBoundingClientRect === "function") {
+      const r = targetEl.getBoundingClientRect();
+      if (r && (r.width > 0 || r.height > 0)) {
+        const vw = window.innerWidth || 420;
+        const vh = window.innerHeight || 740;
+        const pointAbove = st.target === "hand" || st.target === "play_btn" || st.target === "end_turn";
+        const arrowEl = $("tut-pointer-arrow");
+        const labelEl = $("tut-pointer-label");
+        if (arrowEl) arrowEl.textContent = pointAbove ? "▼" : "▲";
+        if (labelEl) labelEl.textContent = st.pointer || "СЮДА";
+        const cx = Math.max(76, Math.min(vw - 76, r.left + r.width / 2));
+        const topPx = pointAbove ? Math.max(54, r.top - 32) : Math.min(vh - 38, r.bottom + 6);
+        ptr.style.left = `${Math.round(cx)}px`;
+        ptr.style.top = `${Math.round(topPx)}px`;
+        ptr.classList.remove("hidden");
+      }
     }
   }
 
   function renderTutorialStep() {
     const steps = (CONFIG && CONFIG.tutorial) || [];
-    if (!steps.length) {
+    const inBattle = !!(screens.battle && screens.battle.classList.contains("active"));
+    if (!steps.length || !inBattle) {
       closeTutorial(false);
       return;
     }
@@ -245,13 +312,13 @@
     if (tutStepIdx >= steps.length) tutStepIdx = steps.length - 1;
 
     const st = steps[tutStepIdx];
-    const modal = $("modal-tutorial");
-    const inBattle = !!(screens.battle && screens.battle.classList.contains("active"));
+    const coach = $("tut-coach");
+    if (!coach) return;
 
-    $("tut-step-badge").textContent = `ОБУЧЕНИЕ · ${tutStepIdx + 1}/${steps.length}`;
+    $("tut-step-badge").textContent = `${tutStepIdx + 1}/${steps.length}`;
     $("tut-title").textContent = st.title;
     $("tut-body").textContent = st.body;
-    $("tut-tip").textContent = `Совет: ${st.tip}`;
+    $("tut-tip").textContent = st.tip || "";
 
     const iconsBar = $("tut-icons");
     iconsBar.innerHTML = (st.icons || []).map((item) => {
@@ -261,37 +328,51 @@
       return `<span class="tut-ico-chip">${pic}<span>${escHtml(item.label)}</span></span>`;
     }).join("");
 
-    modal.classList.remove("tut-pos-top", "tut-pos-bottom", "tut-pos-center");
-    const pos = inBattle ? (st.pos || "center") : "center";
-    modal.classList.add(`tut-pos-${pos}`);
+    coach.classList.remove("tut-pos-top", "tut-pos-bottom");
+    coach.classList.add(`tut-pos-${st.pos === "bottom" ? "bottom" : "top"}`);
 
-    clearTutSpotlight();
-    if (inBattle && st.target_id) {
-      const targetEl = $(st.target_id);
-      if (targetEl) {
-        targetEl.classList.add("tut-spotlight");
-        currentSpotEl = targetEl;
-      }
+    const nextBtn = $("btn-tut-next");
+    const canAllySkip = st.id === "call_ally" && state && state.allies.liza.cd > 0 && state.allies.rita.cd > 0;
+    const showNext = st.mode === "ack" || canAllySkip;
+    nextBtn.classList.toggle("hidden", !showNext);
+    if (showNext) {
+      nextBtn.textContent = tutStepIdx >= steps.length - 1 ? "ДОБИВАЙ!" : "ДАЛЬШЕ →";
     }
 
-    $("btn-tut-prev").disabled = tutStepIdx === 0;
-    $("btn-tut-next").textContent = tutStepIdx >= steps.length - 1
-      ? (inBattle ? "В БОЙ!" : "ПОНЯТНО!")
-      : "ДАЛЬШЕ →";
+    coach.classList.remove("hidden");
+    positionTutorialUI();
   }
 
   function openTutorial(startIdx = 0) {
     if (!CONFIG || !CONFIG.tutorial || !CONFIG.tutorial.length) return;
+    if (!screens.battle || !screens.battle.classList.contains("active")) {
+      startNewRun(true);
+      return;
+    }
+    tutActive = true;
     tutStepIdx = startIdx;
     renderTutorialStep();
-    $("modal-tutorial").classList.remove("hidden");
+  }
+
+  function advanceTutorial(expectedId) {
+    if (!tutActive) return;
+    const steps = (CONFIG && CONFIG.tutorial) || [];
+    const cur = steps[tutStepIdx];
+    if (!cur || cur.id !== expectedId) return;
+    if (tutStepIdx >= steps.length - 1) {
+      closeTutorial(true);
+      return;
+    }
+    tutStepIdx += 1;
+    renderTutorialStep();
   }
 
   function closeTutorial(markSeen = true) {
+    tutActive = false;
     if (markSeen) markTutorialSeen();
     clearTutSpotlight();
-    const modal = $("modal-tutorial");
-    if (modal) modal.classList.add("hidden");
+    const coach = $("tut-coach");
+    if (coach) coach.classList.add("hidden");
   }
 
   function renderDossier() {
@@ -343,7 +424,7 @@
 
   // --- RUN LIFECYCLE ---
 
-  function startNewRun() {
+  function startNewRun(forceTut = false) {
     if (!CONFIG) return;
     window.GameSFX.click();
     const starterDeck = [];
@@ -360,6 +441,7 @@
       score: 0,
       totalTurns: 0,
       totalDamage: 0,
+      forceTutorial: forceTut === true,
       deck: starterDeck,
       hero: {
         hp: CONFIG.hero.max_hp,
@@ -445,15 +527,17 @@
     showScreen("battle");
     renderBattle();
 
-    // Показываем сюжетную сценку перед боем (+ пролог и обучение на старте)
-    const ch = CONFIG.story && CONFIG.story.chapters && CONFIG.story.chapters[tpl.id];
+    // На кнопке "ОБУЧЕНИЕ" сразу стартует живой интерактивный разбор первого боя
+    if (idx === 0 && state.forceTutorial) {
+      state.forceTutorial = false;
+      openTutorial(0);
+      return;
+    }
+
+    // В обычном забеге: сначала диалог девочек / переходная сценка, затем на 1-м бое интерактивное обучение
     const scene = idx === 0 && CONFIG.story && CONFIG.story.prologue
-      ? {
-          tag: "ПРОЛОГ · ГЛАВА 1/8",
-          title: (ch && ch.title) || CONFIG.story.prologue.title,
-          lines: [...CONFIG.story.prologue.lines, ...(ch ? ch.lines : [])]
-        }
-      : ch;
+      ? CONFIG.story.prologue
+      : (CONFIG.story && CONFIG.story.chapters && CONFIG.story.chapters[tpl.id]);
 
     if (scene && scene.lines && scene.lines.length) {
       openStoryScene(scene, "В БОЙ!", () => {
@@ -737,6 +821,7 @@
     logMsg(msg);
     if (!checkBattleOutcome()) {
       renderBattle();
+      advanceTutorial("play_card");
     }
   }
 
@@ -840,6 +925,7 @@
     });
 
     $("modal-ally").classList.remove("hidden");
+    positionTutorialUI();
   }
 
   function executeAllySkill(allyId, skillId) {
@@ -892,6 +978,7 @@
     logMsg(msg);
     if (!checkBattleOutcome()) {
       renderBattle();
+      advanceTutorial("call_ally");
     }
   }
 
@@ -1076,6 +1163,7 @@
       if (!finished) {
         state.busy = false;
         renderBattle();
+        advanceTutorial("end_turn");
       }
     }
   }
@@ -1083,12 +1171,14 @@
   function checkBattleOutcome(victoryDelayMs = 700) {
     if (state.hero.hp <= 0) {
       state.busy = true;
+      closeTutorial(false);
       finishRun(false);
       return true;
     }
 
     if (state.boss.hp <= 0) {
       state.busy = true;
+      closeTutorial(true);
       $("boss-poop-stamp").classList.remove("hidden");
       const b = state.boss;
       const speedBonus = Math.max(20, 180 - state.battleTurn * 16);
@@ -1332,6 +1422,7 @@
           selectedHandIdx = idx;
           renderCardPreview(card, cost, isLocked);
           renderBattle();
+          advanceTutorial("pick_card");
         }
       };
       handEl.appendChild(div);
@@ -1348,6 +1439,7 @@
 
     $("deck-counts").textContent = `Колода: ${state.drawPile.length} | Сброс: ${state.discardPile.length}`;
     $("btn-end-turn").disabled = state.busy;
+    if (tutActive) positionTutorialUI();
   }
 
   function renderCardPreview(card, cost, isLocked) {
@@ -1362,8 +1454,7 @@
 
   $("btn-help").onclick = () => {
     window.GameSFX.click();
-    const modal = $("modal-tutorial");
-    if (modal && !modal.classList.contains("hidden")) {
+    if (tutActive) {
       closeTutorial(false);
     } else {
       openTutorial(0);
@@ -1377,10 +1468,10 @@
     window.GameSFX.click();
     showScreen("menu");
   };
-  $("btn-start-run").onclick = startNewRun;
+  $("btn-start-run").onclick = () => startNewRun(false);
   $("btn-tutorial").onclick = () => {
     window.GameSFX.click();
-    openTutorial(0);
+    startNewRun(true);
   };
   $("btn-story").onclick = () => {
     window.GameSFX.click();
@@ -1407,13 +1498,6 @@
     closeStoryModal(true);
   };
 
-  $("btn-tut-prev").onclick = () => {
-    window.GameSFX.click();
-    if (tutStepIdx > 0) {
-      tutStepIdx -= 1;
-      renderTutorialStep();
-    }
-  };
   $("btn-tut-next").onclick = () => {
     window.GameSFX.click();
     const steps = (CONFIG && CONFIG.tutorial) || [];
@@ -1425,10 +1509,6 @@
     }
   };
   $("btn-tut-skip").onclick = () => {
-    window.GameSFX.click();
-    closeTutorial(true);
-  };
-  $("btn-tut-close").onclick = () => {
     window.GameSFX.click();
     closeTutorial(true);
   };
@@ -1452,7 +1532,10 @@
 
   $("btn-ally-liza").onclick = () => openAllyModal("liza");
   $("btn-ally-rita").onclick = () => openAllyModal("rita");
-  $("btn-close-ally").onclick = () => $("modal-ally").classList.add("hidden");
+  $("btn-close-ally").onclick = () => {
+    $("modal-ally").classList.add("hidden");
+    if (tutActive) positionTutorialUI();
+  };
   $("btn-ult").onclick = triggerUlt;
   $("hero-rage-wrap").onclick = () => {
     window.GameSFX.click();
@@ -1471,10 +1554,17 @@
     selectedHandIdx = null;
     previewingUlt = false;
     $("card-preview").classList.add("hidden");
+    if (tutActive) {
+      const steps = (CONFIG && CONFIG.tutorial) || [];
+      if (steps[tutStepIdx] && steps[tutStepIdx].id === "play_card") {
+        tutStepIdx = 0;
+        renderTutorialStep();
+      }
+    }
     renderBattle();
   };
 
-  $("btn-play-again").onclick = startNewRun;
+  $("btn-play-again").onclick = () => startNewRun(false);
   $("btn-end-to-top").onclick = () => { renderLeaderboard(); showScreen("leaderboard"); };
   $("btn-share-score").onclick = () => {
     if (window.TelegramGameProxy && typeof window.TelegramGameProxy.shareScore === "function") {
@@ -1486,5 +1576,6 @@
     }
   };
 
+  window.addEventListener("resize", () => { if (tutActive) positionTutorialUI(); });
   window.addEventListener("DOMContentLoaded", init);
 })();
