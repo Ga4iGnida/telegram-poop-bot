@@ -1688,6 +1688,20 @@ body {
   font-weight: 400;
 }
 
+.story-subhead {
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  letter-spacing: 0.4px;
+  color: #b7c4af;
+  margin: 8px 0 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #3d453b;
+}
+
+.story-subhead.boss-subhead {
+  color: #ffb88c;
+}
+
 /* INTERACTIVE IN-GAME COACH MARKS (NON-BLOCKING) */
 .tut-coach {
   position: fixed;

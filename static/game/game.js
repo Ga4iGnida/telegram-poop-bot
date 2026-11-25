@@ -151,40 +151,70 @@
     $("player-best-label").textContent = `Рекорд: ${best} · Побед: ${wins}`;
   }
 
+  function renderStoryLinesHtml(lines) {
+    return (lines || []).map((ln) => `
+      <div class="story-line">
+        <img class="story-line-avatar" src="${escHtml(ln.avatar)}" onerror="this.src='/game/assets/card_back.jpg'" alt="${escHtml(ln.speaker)}" />
+        <div class="story-line-body">
+          <b>${escHtml(ln.speaker)}</b> <span class="muted">(${escHtml(ln.role)})</span>: ${escHtml(ln.text)}
+        </div>
+      </div>
+    `).join("");
+  }
+
   function renderStoryChronicle() {
     if (!CONFIG || !CONFIG.story) return;
     const list = $("story-chronicle-list");
     if (!list) return;
     list.innerHTML = "";
     const story = CONFIG.story;
-    const sections = [];
-    if (story.prologue) sections.push(story.prologue);
-    CONFIG.bosses.forEach((b) => {
-      const ch = story.chapters && story.chapters[b.id];
-      if (ch) sections.push(ch);
-    });
-    if (story.epilogue) sections.push(story.epilogue);
 
-    sections.forEach((sec) => {
+    const addSimpleCard = (sec) => {
+      if (!sec) return;
       const card = document.createElement("div");
       card.className = "story-chapter-card";
-      const linesHtml = (sec.lines || []).map((ln) => `
-        <div class="story-line">
-          <img class="story-line-avatar" src="${escHtml(ln.avatar)}" onerror="this.src='/game/assets/card_back.jpg'" alt="${escHtml(ln.speaker)}" />
-          <div class="story-line-body">
-            <b>${escHtml(ln.speaker)}</b> <span class="muted">(${escHtml(ln.role)})</span>: ${escHtml(ln.text)}
-          </div>
-        </div>
-      `).join("");
       card.innerHTML = `
         <div class="story-chapter-head">
           <strong>${escHtml(sec.title)}</strong>
           <span class="rating-chip">${escHtml(sec.tag)}</span>
         </div>
-        ${linesHtml}
+        ${renderStoryLinesHtml(sec.lines)}
+      `;
+      list.appendChild(card);
+    };
+
+    addSimpleCard(story.prologue);
+
+    CONFIG.bosses.forEach((b) => {
+      const ch = story.chapters && story.chapters[b.id];
+      const creepsHtml = (b.creeps || []).map((c, idx) => {
+        const cScene = story.creeps && story.creeps[c.id];
+        if (!cScene) return "";
+        return `
+          <div class="story-subhead">ШЕСТЁРКА ${idx + 1}/2 · ${escHtml(c.name)}</div>
+          ${renderStoryLinesHtml(cScene.lines)}
+        `;
+      }).join("");
+      const bossHtml = ch ? `
+        <div class="story-subhead boss-subhead">БОСС ЭТАПА · ${escHtml(b.name)} (${b.rating}/10)</div>
+        ${renderStoryLinesHtml(ch.lines)}
+      ` : "";
+      if (!creepsHtml && !bossHtml) return;
+
+      const card = document.createElement("div");
+      card.className = "story-chapter-card";
+      card.innerHTML = `
+        <div class="story-chapter-head">
+          <strong>${escHtml((ch && ch.title) || b.name)}</strong>
+          <span class="rating-chip">${escHtml((ch && ch.tag) || `${b.rating}/10`)}</span>
+        </div>
+        ${creepsHtml}
+        ${bossHtml}
       `;
       list.appendChild(card);
     });
+
+    addSimpleCard(story.epilogue);
   }
 
   function renderStoryLine() {
@@ -653,21 +683,37 @@
       return;
     }
 
-    // В начале каждой главы (waveIndex === 0): сюжетный диалог перехода и обучение на 1-м бое
-    if (waveIndex === 0) {
-      const scene = stageIdx === 0 && CONFIG.story && CONFIG.story.prologue
-        ? CONFIG.story.prologue
-        : (CONFIG.story && CONFIG.story.chapters && CONFIG.story.chapters[stageTpl.id]);
-
-      if (scene && scene.lines && scene.lines.length) {
-        openStoryScene(scene, "В БОЙ!", () => {
-          if (stageIdx === 0 && !hasSeenTutorial()) {
-            openTutorial(0);
-          }
-        });
-      } else if (stageIdx === 0 && !hasSeenTutorial()) {
-        openTutorial(0);
+    // В начале каждой волны: пролог/шестёрка -> вторая шестёрка -> выход босса этапа
+    const story = CONFIG.story || {};
+    let scene = null;
+    if (stageIdx === 0 && waveIndex === 0) {
+      const prol = story.prologue;
+      const creep1 = story.creeps && story.creeps[tpl.id];
+      const mergedLines = [
+        ...((prol && prol.lines) || []),
+        ...((creep1 && creep1.lines) || [])
+      ];
+      if (mergedLines.length) {
+        scene = {
+          tag: (prol && prol.tag) || "ПРОЛОГ · VHS·94",
+          title: (prol && prol.title) || "Сходка у Немировича 147",
+          lines: mergedLines
+        };
       }
+    } else if (isCreep) {
+      scene = (story.creeps && story.creeps[tpl.id]) || null;
+    } else {
+      scene = (story.chapters && story.chapters[stageTpl.id]) || null;
+    }
+
+    if (scene && scene.lines && scene.lines.length) {
+      openStoryScene(scene, "В БОЙ!", () => {
+        if (stageIdx === 0 && waveIndex === 0 && !hasSeenTutorial()) {
+          openTutorial(0);
+        }
+      });
+    } else if (stageIdx === 0 && waveIndex === 0 && !hasSeenTutorial()) {
+      openTutorial(0);
     }
   }
 
