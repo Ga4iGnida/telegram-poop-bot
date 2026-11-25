@@ -30,7 +30,9 @@ from aiogram.types import (
     CallbackGame,
     WebAppInfo,
     InlineQuery,
-    InlineQueryResultGame
+    InlineQueryResultGame,
+    InlineQueryResultArticle,
+    InputTextMessageContent,
 )
 from aiogram.utils.keyboard import InlineKeyboardBuilder, ReplyKeyboardBuilder
 from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
@@ -1621,18 +1623,43 @@ def build_user_game_url(user: types.User, chat_id: int | None = None, message_id
     return f"{get_public_url()}/game/?token={token}"
 
 
-def format_leaderboard_text(rows: list[dict], requester_id: int | None = None) -> str:
+def build_game_reply_markup() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎮 Играть: Таня vs Бывшие", callback_game=CallbackGame())],
+        [InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")],
+    ])
+
+
+def _build_leaderboard_refresh_markup() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔄 Обновить", callback_data="game_leaderboard_refresh")]
+    ])
+
+
+def format_leaderboard_text(
+    rows: list[dict],
+    requester_id: int | None = None,
+    meta: dict | None = None,
+) -> str:
     if not rows:
         return "🏆 <b>Рейтинг «Таня vs Бывшие» пуст!</b>\n\nЗапусти <code>/game</code> и стань первым, кто пройдёт до Никиты (10/10)!"
 
+    total_players = meta["total_players"] if meta and meta.get("total_players") else len(rows)
+    player_rank = meta.get("player_rank") if meta else None
+
     boss_by_stage = {b["stage"]: f"{b['name']} ({b['rating']}/10)" for b in BOSSES}
-    lines = ["🏆 <b>ДОСКА ПОЧЁТА: ТАНЯ VS БЫВШИЕ (90-е)</b>\n"]
+    lines = [
+        "🏆 <b>ГЛОБАЛЬНЫЙ РЕЙТИНГ: ТАНЯ VS БЫВШИЕ (90-е)</b>",
+        f"<i>Общий по всем чатам · Игроков: {total_players}</i>\n",
+    ]
     medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+    shown_ids = set()
     for r in rows[:15]:
+        shown_ids.add(r["user_id"])
         m = medals.get(r["rank"], f"{r['rank']}.")
-        name = r["display_name"]
-        if r["username"]:
-            name += f" (@{r['username']})"
+        name = html.escape((r.get("display_name") or "Игрок").strip() or "Игрок")
+        if r.get("username"):
+            name += f" (@{html.escape(r['username'])})"
         stage = r["max_stage"]
         stage_label = "👑 ВСЕХ РАЗЪЕБАЛА" if stage >= 8 and r["wins_count"] > 0 else (
             f"до {boss_by_stage.get(stage, f'ур.{stage}')}" if stage > 0 else "старт"
@@ -1642,7 +1669,51 @@ def format_leaderboard_text(rows: list[dict], requester_id: int | None = None) -
         lines.append(
             f"{m} <b>{name}</b> — <b>{r['best_score']}</b> очк. ({stage_label}, побед: {r['wins_count']}{turns_txt}){you}"
         )
+    if requester_id and player_rank and requester_id not in shown_ids:
+        lines.append(f"\n📍 <b>Твоё место в мире: #{player_rank}</b>")
     return "\n".join(lines)
+
+
+def format_leaderboard_alert(
+    rows: list[dict],
+    requester_id: int | None = None,
+    meta: dict | None = None,
+) -> str:
+    """Компактная сводка глобального рейтинга (<= 200 символов) для inline-сообщений."""
+    if not rows:
+        return "🏆 Глобальный рейтинг пока пуст!\nЖми «Играть» и стань первым до Никиты (10/10)!"
+
+    total_players = meta["total_players"] if meta and meta.get("total_players") else len(rows)
+    player_rank = meta.get("player_rank") if meta else None
+    medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+
+    header = f"🏆 ГЛОБАЛЬНЫЙ РЕЙТИНГ ({total_players})"
+    row_lines = []
+    for r in rows[:4]:
+        m = medals.get(r["rank"], f"{r['rank']}.")
+        raw_name = (r.get("display_name") or r.get("username") or "Игрок").strip() or "Игрок"
+        short_name = raw_name[:12] + ("…" if len(raw_name) > 12 else "")
+        crown = " 👑" if r["max_stage"] >= 8 and r["wins_count"] > 0 else ""
+        mark = " ⬅" if requester_id and r["user_id"] == requester_id else ""
+        row_lines.append(f"{m} {short_name} — {r['best_score']}{crown}{mark}")
+
+    footer = (
+        f"📍 Твоё место: #{player_rank}"
+        if player_rank
+        else "🎯 Сыграй партию, чтобы попасть в топ!"
+    )
+    hint = "Все игроки: /top или «РЕЙТИНГ» в игре"
+
+    candidates = [
+        "\n".join([header, *row_lines, footer, hint]),
+        "\n".join([header, *row_lines[:3], footer, hint]),
+        "\n".join([header, *row_lines[:3], footer]),
+        "\n".join([header, *row_lines[:2], footer]),
+    ]
+    for candidate in candidates:
+        if len(candidate) <= 200:
+            return candidate
+    return candidates[-1][:200]
 
 
 @dp.message(F.text.in_({"🎮 Игра", "Игра"}), any_state)
@@ -1650,10 +1721,7 @@ def format_leaderboard_text(rows: list[dict], requester_id: int | None = None) -
 async def cmd_game(message: types.Message, state: FSMContext):
     await state.clear()
     short_name = get_game_short_name()
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🎮 Играть: Таня vs Бывшие", callback_game=CallbackGame())],
-        [InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")]
-    ])
+    kb = build_game_reply_markup()
     try:
         await bot.send_game(
             chat_id=message.chat.id,
@@ -1693,39 +1761,88 @@ async def cb_launch_html5_game(callback: CallbackQuery):
 @dp.inline_query()
 async def inline_game_query(inline_query: InlineQuery):
     short_name = get_game_short_name()
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🎮 Играть: Таня vs Бывшие", callback_game=CallbackGame())]
-    ])
-    await inline_query.answer(
-        results=[
-            InlineQueryResultGame(
-                id=short_name,
-                game_short_name=short_name,
-                reply_markup=kb
-            )
-        ],
-        cache_time=10
+    uid = inline_query.from_user.id if inline_query.from_user else None
+    rows = get_game_leaderboard(limit=15)
+    meta = get_game_leaderboard_meta(uid)
+    lb_text = format_leaderboard_text(rows, requester_id=uid, meta=meta)
+
+    if rows:
+        leader = rows[0]
+        leader_name = (leader.get("display_name") or leader.get("username") or "Лидер").strip()
+        lb_desc = f"Игроков: {meta['total_players']} · #1 {leader_name} ({leader['best_score']} очк.)"
+    else:
+        lb_desc = "Пока пусто — отправь в чат или стань первым!"
+
+    game_result = InlineQueryResultGame(
+        id=short_name,
+        game_short_name=short_name,
+        reply_markup=build_game_reply_markup(),
     )
+    leaderboard_result = InlineQueryResultArticle(
+        id="global_leaderboard",
+        title="🏆 Глобальный рейтинг — Таня vs Бывшие",
+        description=lb_desc[:120],
+        input_message_content=InputTextMessageContent(
+            message_text=lb_text,
+            parse_mode=ParseMode.HTML,
+        ),
+        reply_markup=_build_leaderboard_refresh_markup(),
+    )
+
+    q = (inline_query.query or "").strip().lower()
+    want_top_first = any(k in q for k in ("топ", "top", "рейт", "rank", "лидер", "таблиц"))
+    results = [leaderboard_result, game_result] if want_top_first else [game_result, leaderboard_result]
+    await inline_query.answer(results=results, cache_time=5, is_personal=True)
 
 
 @dp.message(F.text.in_({"🏆 Рейтинг", "Рейтинг"}), any_state)
 @dp.message(Command(commands=["top", "rating"]), any_state)
 async def cmd_game_leaderboard(message: types.Message, state: FSMContext):
     await state.clear()
+    uid = message.from_user.id if message.from_user else None
     rows = get_game_leaderboard(limit=15)
-    text = format_leaderboard_text(rows, requester_id=message.from_user.id if message.from_user else None)
-    await message.reply(text)
+    meta = get_game_leaderboard_meta(uid)
+    text = format_leaderboard_text(rows, requester_id=uid, meta=meta)
+    await message.reply(text, reply_markup=_build_leaderboard_refresh_markup())
 
 
 @dp.callback_query(F.data == "game_leaderboard")
 async def cb_game_leaderboard(callback: CallbackQuery):
+    uid = callback.from_user.id
     rows = get_game_leaderboard(limit=15)
-    text = format_leaderboard_text(rows, requester_id=callback.from_user.id)
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🔄 Обновить", callback_data="game_leaderboard")]
-    ])
-    await callback.message.answer(text, reply_markup=kb)
-    await callback.answer()
+    meta = get_game_leaderboard_meta(uid)
+    if callback.message:
+        text = format_leaderboard_text(rows, requester_id=uid, meta=meta)
+        await callback.message.answer(text, reply_markup=_build_leaderboard_refresh_markup())
+        await callback.answer()
+    else:
+        alert_text = format_leaderboard_alert(rows, requester_id=uid, meta=meta)
+        await callback.answer(alert_text, show_alert=True)
+
+
+@dp.callback_query(F.data == "game_leaderboard_refresh")
+async def cb_game_leaderboard_refresh(callback: CallbackQuery):
+    uid = callback.from_user.id
+    rows = get_game_leaderboard(limit=15)
+    meta = get_game_leaderboard_meta(uid)
+    text = format_leaderboard_text(rows, requester_id=uid, meta=meta)
+    kb = _build_leaderboard_refresh_markup()
+    try:
+        if callback.message:
+            await callback.message.edit_text(text, reply_markup=kb)
+        elif callback.inline_message_id:
+            await bot.edit_message_text(
+                inline_message_id=callback.inline_message_id,
+                text=text,
+                reply_markup=kb,
+            )
+        await callback.answer("🔄 Рейтинг обновлён!")
+    except TelegramBadRequest as e:
+        if "message is not modified" in str(e.message).lower():
+            await callback.answer("✅ Рейтинг уже актуален!")
+        else:
+            logging.debug(f"game_leaderboard_refresh note: {e.message}")
+            await callback.answer()
 
 
 @dp.message(Command(commands=["debug"]))
