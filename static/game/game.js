@@ -925,7 +925,7 @@
         handPenaltyNext: 0,
         combo: 0,
         critBuffTurns: 0,
-        critGuarantee: false,
+        critNextBonus: 0,
         passiveUsed: false
       },
       allies: {
@@ -972,14 +972,14 @@
     state.hero.reflectTurns = 0;
     state.hero.combo = 0;
     state.hero.critBuffTurns = 0;
-    state.hero.critGuarantee = false;
+    state.hero.critNextBonus = 0;
     state.hero.energy = state.hero.maxEnergy;
-    state.hero.passiveUsed = false;
+    if (waveIndex === 0) state.hero.passiveUsed = false;
 
-    if (stageIdx > 0 || waveIndex > 0) {
+    if (stageIdx > 0 && waveIndex === 0) {
       state.allies.liza.cd = Math.max(0, state.allies.liza.cd - 1);
       state.allies.rita.cd = Math.max(0, state.allies.rita.cd - 1);
-    } else {
+    } else if (stageIdx === 0 && waveIndex === 0) {
       state.allies.liza.cd = CONFIG.allies.liza.initial_cd ?? 1;
       state.allies.rita.cd = CONFIG.allies.rita.initial_cd ?? 1;
     }
@@ -1088,10 +1088,9 @@
   function getHeroCritChance(extraCrit = 0) {
     const h = state && state.hero;
     const b = state && state.boss;
-    if (!h) return 0.12;
-    if (h.critGuarantee) return 1.0;
-    let chance = 0.12 + Math.max(0, (h.combo || 0) - 1) * 0.07;
-    if (h.critBuffTurns > 0) chance += 0.25;
+    if (!h) return 0.08;
+    let chance = 0.08 + Math.max(0, (h.combo || 0) - 1) * 0.04 + (h.critNextBonus || 0);
+    if (h.critBuffTurns > 0) chance += 0.20;
     if (b && b.vulnTurns > 0) chance += 0.20;
     if (b && b.phase2 && b.phase2Cfg && b.phase2Cfg.anti_crit && b.block > 0) {
       chance -= b.phase2Cfg.anti_crit;
@@ -1135,17 +1134,17 @@
     const h = state.hero;
     let dmg = rawDmg;
     if (direct && h.combo > 1) {
-      dmg = Math.round(dmg * (1 + Math.min(0.4, (h.combo - 1) * 0.10)));
+      dmg = Math.round(dmg * (1 + Math.min(0.20, (h.combo - 1) * 0.05)));
     }
     if (applyDepression && h.depressionTurns > 0) dmg = Math.round(dmg * 0.75);
     if (b.vulnTurns > 0) dmg = Math.round(dmg * 1.35);
     if (direct && b.evadeTurns > 0) dmg = Math.round(dmg * 0.6);
 
     let isCrit = false;
-    if (canCrit && (!tutActive || h.critGuarantee)) {
-      isCrit = h.critGuarantee ? true : (Math.random() < getHeroCritChance(extraCrit));
-      if (h.critGuarantee && isCrit) h.critGuarantee = false;
-      if (isCrit) dmg = Math.round(dmg * 1.75);
+    if (canCrit && (!tutActive || (h.critNextBonus || 0) >= 1)) {
+      isCrit = Math.random() < getHeroCritChance(extraCrit);
+      h.critNextBonus = 0;
+      if (isCrit) dmg = Math.round(dmg * 1.55);
     }
     dmg = Math.max(1, dmg);
 
@@ -1164,22 +1163,22 @@
     triggerAnim($("hero-portrait-box"), "anime-hero-dash");
     shakeBoss();
     if (isCrit || actualDmg >= 18) {
-      playAnimeFX("heavy", "boss-float-layer", { label: isCrit ? "КРИТ x1.75!" : "МОЩНО!", color: isCrit ? "#ffcf5c" : "#ff4733" });
+      playAnimeFX("heavy", "boss-float-layer", { label: isCrit ? "КРИТ x1.55!" : "МОЩНО!", color: isCrit ? "#ffcf5c" : "#ff4733" });
       if (isCrit) sfx("heavyHit");
     } else if (actualDmg > 0) {
       playAnimeFX("slash", "boss-float-layer");
     }
 
     if (wasBlock > 0 && b.block === 0 && b.hp > 0) {
-      const shatterBonus = (b.phase2 && b.id === "nikita") ? 18 : 5;
+      const shatterBonus = (b.phase2 && b.id === "nikita") ? 14 : 4;
       b.hp = Math.max(0, b.hp - shatterBonus);
       state.totalDamage += shatterBonus;
-      h.rage = Math.min(100, h.rage + 15);
+      h.rage = Math.min(100, h.rage + 10);
       spawnFloat("boss-float-layer", `ПРОБИТ ЩИТ -${shatterBonus}!`, "crit");
       playAnimeFX("heavy", "boss-float-layer", { label: "ЩИТ СЛОМАН!", color: "#ffcf5c" });
       flashScreenOverlay("anime-impact-flash", 220);
       sfx("heavyHit");
-      logMsg(`Щит ${b.name} пробит! +${shatterBonus} ур. от осколков и +15% Ярости!`);
+      logMsg(`Щит ${b.name} пробит! +${shatterBonus} ур. от осколков и +10% Ярости!`);
     }
 
     if (direct && b.reflectTurns > 0 && b.hp > 0 && actualDmg > 0) {
@@ -1335,11 +1334,13 @@
         const hpPct = st.hp_pct ?? 0.5;
         if (b.hp <= b.max_hp * hpPct) {
           const eGain = st.energy ?? 1;
+          const cNext = st.crit_next ?? 0.6;
           h.energy += eGain;
-          h.critGuarantee = true;
+          h.critNextBonus = Math.max(h.critNextBonus || 0, cNext);
           sfx("energy");
-          playAnimeFX("energy", "hero-float-layer", { label: `+${eGain} ОД / 100% КРИТ!` });
-          msg = `«${card.displayName}!» ${dealt} чистого урона + ${eGain} ОД и 100% КРИТ на след. атаку!`;
+          const cPct = Math.round(cNext * 100);
+          playAnimeFX("energy", "hero-float-layer", { label: `+${eGain} ОД / +${cPct}% КРИТ!` });
+          msg = `«${card.displayName}!» ${dealt} чистого урона + ${eGain} ОД и +${cPct}% к Криту на след. удар!`;
         } else {
           msg = `«${card.displayName}!» ${dealt} урона сквозь броню.`;
         }
@@ -1619,8 +1620,8 @@
     } else if (skillId === "rita_ult") {
       const u = ally.ult;
       al.ultReady = false;
-      const healed = healHero(u.heal || 22);
-      const blk = u.block || 16;
+      const healed = healHero(u.heal || 16);
+      const blk = u.block || 12;
       addHeroBlock(blk);
       h.energy += (u.energy || 1);
       h.poison = 0;
@@ -1629,7 +1630,7 @@
       h.depressionTurns = 0;
       h.healCut = false;
       h.cardTax = 0;
-      const dmg = (!b.isCreep && b.rating >= 8) ? (u.dmg_high || 30) : (u.dmg || 24);
+      const dmg = (!b.isCreep && b.rating >= 8) ? (u.dmg_high || 26) : (u.dmg || 20);
       const dealt = dealDamageToBoss(dmg, { pierce: true, direct: false, applyDepression: false });
       b.stunned = true;
       spawnFloat("boss-float-layer", `-${dealt} БИТА! СТАН!`, "crit");
@@ -1654,8 +1655,8 @@
 
       const sk = (ally.skills || []).find((s) => s.id === skillId) || {};
       if (skillId === "liza_shield") {
-        const blk = sk.block ?? 14;
-        const dmgVal = sk.dmg ?? 6;
+        const blk = sk.block ?? 11;
+        const dmgVal = sk.dmg ?? 5;
         addHeroBlock(blk);
         h.reflectTurns = 1;
         const dealt = dealDamageToBoss(dmgVal, { pierce: true, direct: false, applyDepression: false });
@@ -1667,7 +1668,7 @@
         b.block = 0;
         b.atkBonus = 0;
         b.weakTurns = Math.max(b.weakTurns, 2);
-        const dmgVal = sk.dmg ?? 8;
+        const dmgVal = sk.dmg ?? 7;
         const dealt = dealDamageToBoss(dmgVal, { pierce: true, direct: false, applyDepression: false });
         sfx("ally", "liza");
         sfx("debuff");
@@ -1676,7 +1677,7 @@
         cutinEffect = `Сняла броню/ярость, -${dealt} HP и -35% АТК!${ultNote}`;
         msg = `Лиза: «Где табличка?! А минусы будут?!» (снята броня/ярость, -${dealt} HP, враг ослаблен)${ultNote}`;
       } else if (skillId === "rita_bat") {
-        const base = (!b.isCreep && b.rating >= 8) ? (sk.dmg_high ?? 26) : (sk.dmg ?? 18);
+        const base = (!b.isCreep && b.rating >= 8) ? (sk.dmg_high ?? 21) : (sk.dmg ?? 15);
         const dealt = dealDamageToBoss(base, { pierce: true, direct: false, applyDepression: false });
         b.weakTurns = Math.max(b.weakTurns, 2);
         sfx("ally", "rita");
@@ -1686,7 +1687,7 @@
         cutinEffect = `-${dealt} HP сквозь броню и -35% АТК врага!${ultNote}`;
         msg = `Рита с битой от бабушки! -${dealt} HP сквозь броню + враг ослаблен!${ultNote}`;
       } else if (skillId === "rita_carbonara") {
-        const healed = healHero(sk.heal ?? 18);
+        const healed = healHero(sk.heal ?? 14);
         sfx("ally", "rita");
         h.poison = 0;
         h.burn = 0;
@@ -2049,17 +2050,18 @@
       container.appendChild(btn);
     });
 
+    const restHeal = defeatedEnemy.isCreep ? 10 : 20;
     const restBtn = document.createElement("button");
     restBtn.className = "reward-choice";
     restBtn.innerHTML = `
       <img src="/game/assets/cards/card_carbonara.jpg" onerror="this.src='/game/assets/card_back.jpg'" />
       <div>
         <strong>Кухня с Ритой (Отдых)</strong>
-        <div class="muted">Восстанавливает +18 HP Выдержки перед следующим боем!</div>
+        <div class="muted">Восстанавливает +${restHeal} HP Выдержки перед следующим боем!</div>
       </div>
     `;
     restBtn.onclick = () => {
-      state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + 18);
+      state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + restHeal);
       window.GameSFX.heal();
       advanceAfterReward();
     };
@@ -2220,9 +2222,9 @@
 
     const hSt = [];
     const critPct = Math.round(getHeroCritChance() * 100);
-    if (h.combo > 1) hSt.push(`Комбо x${h.combo} (+${Math.min(40, (h.combo - 1) * 10)}% ур.)`);
-    if (h.critGuarantee) hSt.push(`${ico("sword", "px-ico-sm")} 100% КРИТ!`);
-    else if (critPct > 12 || h.critBuffTurns > 0) hSt.push(`${ico("sword", "px-ico-sm")} Крит ${critPct}%`);
+    if (h.combo > 1) hSt.push(`Комбо x${h.combo} (+${Math.min(20, (h.combo - 1) * 5)}% ур.)`);
+    if (critPct >= 100) hSt.push(`${ico("sword", "px-ico-sm")} 100% КРИТ!`);
+    else if ((h.critNextBonus || 0) > 0 || critPct > 8 || h.critBuffTurns > 0) hSt.push(`${ico("sword", "px-ico-sm")} Крит ${critPct}%`);
     if (h.reflectTurns > 0) hSt.push(`${ico("shield", "px-ico-sm")} Отражение (${h.reflectTurns})`);
     if (h.poison > 0) hSt.push(`${ico("poison", "px-ico-sm")} Яд ${h.poison}`);
     if (h.burn > 0) hSt.push(`${ico("rage", "px-ico-sm")} Духота -${h.burn}`);
