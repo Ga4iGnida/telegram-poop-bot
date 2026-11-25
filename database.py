@@ -810,16 +810,16 @@ def get_player_game_stats(user_id: int) -> dict | None:
     return None
 
 
-def get_game_leaderboard(limit: int = 20) -> list[dict]:
+def get_game_leaderboard(limit: int = 50) -> list[dict]:
     query = """
         SELECT user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage
         FROM game_scores
-        ORDER BY best_score DESC, wins_count DESC, best_turns ASC, max_stage DESC
+        ORDER BY best_score DESC, wins_count DESC, best_turns ASC, max_stage DESC, user_id ASC
         LIMIT %s;
     """ if is_postgres() else """
         SELECT user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage
         FROM game_scores
-        ORDER BY best_score DESC, wins_count DESC, best_turns ASC, max_stage DESC
+        ORDER BY best_score DESC, wins_count DESC, best_turns ASC, max_stage DESC, user_id ASC
         LIMIT ?;
     """
     rows = []
@@ -852,3 +852,31 @@ def get_game_leaderboard(limit: int = 20) -> list[dict]:
             "total_damage": row[8] or 0,
         })
     return res
+
+
+def get_game_leaderboard_meta(user_id: int | None = None) -> dict:
+    """Возвращает общее количество игроков и глобальное место конкретного игрока."""
+    query = """
+        SELECT user_id
+        FROM game_scores
+        ORDER BY best_score DESC, wins_count DESC, best_turns ASC, max_stage DESC, user_id ASC;
+    """
+    ids: list[int] = []
+    try:
+        if is_postgres():
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(query)
+                    ids = [row[0] for row in cur.fetchall()]
+        else:
+            with sqlite3.connect(DB_PATH) as conn:
+                cur = conn.cursor()
+                cur.execute(query)
+                ids = [row[0] for row in cur.fetchall()]
+    except Exception as e:
+        logging.error(f"Ошибка чтения метаданных глобального рейтинга: {e}")
+
+    player_rank = None
+    if user_id and user_id in ids:
+        player_rank = ids.index(user_id) + 1
+    return {"total_players": len(ids), "player_rank": player_rank}

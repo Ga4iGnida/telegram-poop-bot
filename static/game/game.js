@@ -5,6 +5,8 @@
   let CONFIG = null;
   let PLAYER = { user_id: 0, username: "", display_name: "Гость", authorized: false, stats: null };
   let LEADERBOARD = [];
+  let TOTAL_PLAYERS = 0;
+  let PLAYER_RANK = null;
 
   let state = null;
   let selectedHandIdx = null;
@@ -132,6 +134,8 @@
         CONFIG = data.game;
         PLAYER = data.player;
         LEADERBOARD = data.leaderboard || [];
+        TOTAL_PLAYERS = data.total_players || 0;
+        PLAYER_RANK = data.player_rank || null;
       }
     } catch (e) {
       console.error("Config load error:", e);
@@ -506,8 +510,18 @@
   function renderLeaderboard() {
     const list = $("leaderboard-list");
     list.innerHTML = "";
+    const metaParts = [`Общий рейтинг по всем чатам · Игроков: ${TOTAL_PLAYERS || LEADERBOARD.length}`];
+    if (PLAYER_RANK) metaParts.push(`Твоё место: #${PLAYER_RANK}`);
+    const headCard = document.createElement("div");
+    headCard.className = "dossier-item";
+    headCard.innerHTML = `<div class="dossier-meta">${escHtml(metaParts.join(" · "))}</div>`;
+    list.appendChild(headCard);
+
     if (!LEADERBOARD.length) {
-      list.innerHTML = `<div class="dossier-item"><div class="dossier-meta">Пока пусто. Стань первым, кто разъебёт Никиту (10/10)!</div></div>`;
+      const emptyCard = document.createElement("div");
+      emptyCard.className = "dossier-item";
+      emptyCard.innerHTML = `<div class="dossier-meta">Пока пусто. Стань первым, кто разъебёт Никиту (10/10)!</div>`;
+      list.appendChild(emptyCard);
       return;
     }
     LEADERBOARD.forEach((r) => {
@@ -1561,6 +1575,8 @@
       if (data.ok) {
         if (data.stats) PLAYER.stats = data.stats;
         if (data.leaderboard) LEADERBOARD = data.leaderboard;
+        if (data.total_players) TOTAL_PLAYERS = data.total_players;
+        if (data.player_rank) PLAYER_RANK = data.player_rank;
         renderMenuProfile();
         renderLeaderboard();
       }
@@ -1831,7 +1847,10 @@
     try {
       const r = await fetch("/api/game/leaderboard");
       const d = await r.json();
-      if (d.ok) LEADERBOARD = d.leaderboard;
+      if (d.ok) {
+        LEADERBOARD = d.leaderboard;
+        if (d.total_players) TOTAL_PLAYERS = d.total_players;
+      }
     } catch (_) {}
     renderLeaderboard();
     showScreen("leaderboard");

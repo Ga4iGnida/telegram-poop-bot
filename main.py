@@ -56,6 +56,7 @@ from database import (
     save_db_admin_data,
     submit_game_run,
     get_game_leaderboard,
+    get_game_leaderboard_meta,
     get_player_game_stats,
     PRESET_LIZA,
     PRESET_TANYA
@@ -1347,7 +1348,7 @@ async def cmd_game(message: types.Message, state: FSMContext):
     short_name = get_game_short_name()
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🎮 Играть: Таня vs Бывшие", callback_game=CallbackGame())],
-        [InlineKeyboardButton(text="🏆 Рейтинг чата", callback_data="game_leaderboard")]
+        [InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")]
     ])
     try:
         await bot.send_game(
@@ -1363,7 +1364,7 @@ async def cmd_game(message: types.Message, state: FSMContext):
             fallback_rows.append([InlineKeyboardButton(text="🎮 Открыть игру (WebApp)", web_app=WebAppInfo(url=direct_url))])
         else:
             fallback_rows.append([InlineKeyboardButton(text="🎮 Открыть игру (HTML5)", url=direct_url)])
-        fallback_rows.append([InlineKeyboardButton(text="🏆 Рейтинг чата", callback_data="game_leaderboard")])
+        fallback_rows.append([InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")])
         await message.reply(
             "🃏 <b>Таня vs Бывшие (90-е Edition)</b>\n\n"
             "Чтобы игра открывалась через встроенную карточку Telegram (<code>sendGame</code>) для всех участников группы:\n"
@@ -1572,9 +1573,12 @@ async def game_config_api(request):
     token = request.query.get("token", "")
     user_payload = verify_game_token(token)
     player_stats = None
+    uid = None
     if user_payload and user_payload.get("uid"):
-        player_stats = get_player_game_stats(int(user_payload["uid"]))
+        uid = int(user_payload["uid"])
+        player_stats = get_player_game_stats(uid)
 
+    lb_meta = get_game_leaderboard_meta(uid)
     return web.json_response({
         "ok": True,
         "player": {
@@ -1585,14 +1589,19 @@ async def game_config_api(request):
             "stats": player_stats,
         },
         "game": get_client_game_config(),
-        "leaderboard": get_game_leaderboard(limit=20)
+        "leaderboard": get_game_leaderboard(limit=50),
+        "total_players": lb_meta["total_players"],
+        "player_rank": lb_meta["player_rank"]
     })
 
 
 async def game_leaderboard_api(request):
+    lb_meta = get_game_leaderboard_meta(None)
     return web.json_response({
         "ok": True,
-        "leaderboard": get_game_leaderboard(limit=20)
+        "leaderboard": get_game_leaderboard(limit=50),
+        "total_players": lb_meta["total_players"],
+        "player_rank": None
     })
 
 
@@ -1650,11 +1659,14 @@ async def game_score_api(request):
         except Exception as e:
             logging.debug(f"set_game_score error: {e}")
 
+    lb_meta = get_game_leaderboard_meta(uid)
     return web.json_response({
         "ok": True,
         "stats": stats,
         "tg_synced": tg_synced,
-        "leaderboard": get_game_leaderboard(limit=20)
+        "leaderboard": get_game_leaderboard(limit=50),
+        "total_players": lb_meta["total_players"],
+        "player_rank": lb_meta["player_rank"]
     })
 
 

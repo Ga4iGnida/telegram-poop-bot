@@ -337,13 +337,14 @@ body {
   display: inline-block;
   flex-shrink: 0;
   vertical-align: middle;
+  border: 0;
 }
 
-.px-ico { width: 14px; height: 14px; vertical-align: -2px; }
-.px-ico-sm { width: 12px; height: 12px; vertical-align: -2px; }
-.px-ico-md { width: 16px; height: 16px; vertical-align: -3px; }
-.px-ico-lg { width: 20px; height: 20px; vertical-align: -4px; }
-.px-ico-stamp { width: 52px; height: 52px; }
+img.px-ico { width: 14px; height: 14px; vertical-align: -2px; border: 0; }
+img.px-ico-sm { width: 12px; height: 12px; vertical-align: -2px; border: 0; }
+img.px-ico-md { width: 16px; height: 16px; vertical-align: -3px; border: 0; }
+img.px-ico-lg { width: 20px; height: 20px; vertical-align: -4px; border: 0; }
+img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 
 .screen {
   display: none;
@@ -1398,7 +1399,7 @@ body {
   margin-bottom: 4px;
 }
 
-.reward-choice img {
+.reward-choice > img {
   width: 50px;
   height: 50px;
   object-fit: cover;
