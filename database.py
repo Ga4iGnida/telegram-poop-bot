@@ -7,6 +7,8 @@ from pathlib import Path
 DB_PATH = Path(__file__).parent / "history.db"
 _SETTINGS_CACHE = {}
 _PROFILES_CACHE = {}
+_CHAT_MEMBERS_CACHE: dict[int, dict[int, dict]] = {}
+_LOADED_MEMBER_CHATS: set[int] = set()
 
 
 def is_postgres() -> bool:
@@ -126,6 +128,21 @@ def init_db():
                             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                         );
                     """)
+                    cur.execute("""
+                        CREATE TABLE IF NOT EXISTS chat_members (
+                            chat_id BIGINT,
+                            user_id BIGINT,
+                            username VARCHAR(255) DEFAULT '',
+                            full_name VARCHAR(255) DEFAULT '',
+                            is_bot BOOLEAN DEFAULT FALSE,
+                            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                            PRIMARY KEY (chat_id, user_id)
+                        );
+                    """)
+                    cur.execute("""
+                        CREATE INDEX IF NOT EXISTS idx_chat_members_chat
+                        ON chat_members (chat_id);
+                    """)
                 conn.commit()
             logging.info("🐘 PostgreSQL: таблицы готовы!")
         except Exception as e:
@@ -174,6 +191,21 @@ def init_db():
                     total_damage INTEGER DEFAULT 0,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS chat_members (
+                    chat_id INTEGER,
+                    user_id INTEGER,
+                    username TEXT DEFAULT '',
+                    full_name TEXT DEFAULT '',
+                    is_bot INTEGER DEFAULT 0,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (chat_id, user_id)
+                )
+            """)
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_chat_members_chat
+                ON chat_members (chat_id)
             """)
             conn.commit()
         logging.info("📁 SQLite: таблицы готовы.")
@@ -694,6 +726,187 @@ def get_recent_chat_users(chat_id: int, limit: int = 8) -> list[str]:
                 LIMIT ?
             """, (chat_id, limit))
             return [row[0] for row in cur.fetchall()]
+
+
+def _db_run(query_pg: str, query_sqlite: str, params: tuple = (), fetch: bool = False) -> list:
+    """Выполняет параметризованный запрос в PostgreSQL или SQLite."""
+    pg = is_postgres()
+    sql = query_pg if pg else query_sqlite
+    if pg:
+        with get_pg_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                rows = cur.fetchall() if fetch else []
+            conn.commit()
+            return rows
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        with conn:
+            cur = conn.cursor()
+            cur.execute(sql, params)
+            return cur.fetchall() if fetch else []
+    finally:
+        conn.close()
+
+
+def _ensure_chat_members_loaded(chat_id: int) -> dict[int, dict]:
+    """Лениво загружает известных участников чата из chat_members в кэш."""
+    if chat_id in _LOADED_MEMBER_CHATS:
+        return _CHAT_MEMBERS_CACHE.setdefault(chat_id, {})
+
+    members: dict[int, dict] = {}
+    try:
+        rows = _db_run(
+            "SELECT user_id, username, full_name, is_bot FROM chat_members WHERE chat_id = %s;",
+            "SELECT user_id, username, full_name, is_bot FROM chat_members WHERE chat_id = ?;",
+            (chat_id,),
+            fetch=True,
+        )
+        for uid, uname, fname, bot_flag in rows:
+            members[int(uid)] = {
+                "user_id": int(uid),
+                "username": (uname or "").strip(),
+                "full_name": (fname or "").strip(),
+                "is_bot": bool(bot_flag),
+            }
+    except Exception as e:
+        logging.error(f"Ошибка загрузки chat_members для {chat_id}: {e}")
+
+    _CHAT_MEMBERS_CACHE[chat_id] = members
+    _LOADED_MEMBER_CHATS.add(chat_id)
+    return members
+
+
+def upsert_chat_member(
+    chat_id: int,
+    user_id: int,
+    username: str | None = "",
+    full_name: str | None = "",
+    is_bot: bool = False,
+):
+    """Сохраняет или обновляет участника группового чата при любом изменении данных."""
+    clean_user = (username or "").strip().lstrip("@")[:255]
+    clean_name = (full_name or "").strip()[:255]
+    bot_flag = bool(is_bot)
+
+    cached_chat = _ensure_chat_members_loaded(chat_id)
+    existing = cached_chat.get(user_id)
+    if existing and (
+        existing["username"] == clean_user
+        and (not clean_name or existing["full_name"] == clean_name)
+        and existing["is_bot"] == bot_flag
+    ):
+        return
+
+    merged_name = clean_name or (existing["full_name"] if existing else "")
+    cached_chat[user_id] = {
+        "user_id": user_id,
+        "username": clean_user,
+        "full_name": merged_name,
+        "is_bot": bot_flag,
+    }
+
+    try:
+        bot_db_val = bot_flag if is_postgres() else int(bot_flag)
+        _db_run(
+            """
+                INSERT INTO chat_members (chat_id, user_id, username, full_name, is_bot, updated_at)
+                VALUES (%s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                ON CONFLICT (chat_id, user_id) DO UPDATE SET
+                    username = EXCLUDED.username,
+                    full_name = COALESCE(NULLIF(EXCLUDED.full_name, ''), chat_members.full_name),
+                    is_bot = EXCLUDED.is_bot,
+                    updated_at = CURRENT_TIMESTAMP;
+            """,
+            """
+                INSERT INTO chat_members (chat_id, user_id, username, full_name, is_bot, updated_at)
+                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(chat_id, user_id) DO UPDATE SET
+                    username = excluded.username,
+                    full_name = COALESCE(NULLIF(excluded.full_name, ''), chat_members.full_name),
+                    is_bot = excluded.is_bot,
+                    updated_at = CURRENT_TIMESTAMP;
+            """,
+            (chat_id, user_id, clean_user, clean_name, bot_db_val),
+        )
+    except Exception as e:
+        logging.debug(f"Ошибка сохранения chat_member ({chat_id}, {user_id}): {e}")
+
+
+def remove_chat_member(chat_id: int, user_id: int):
+    """Удаляет ушедшего или кикнутого участника из базы чата."""
+    if chat_id in _CHAT_MEMBERS_CACHE:
+        _CHAT_MEMBERS_CACHE[chat_id].pop(user_id, None)
+    try:
+        _db_run(
+            "DELETE FROM chat_members WHERE chat_id = %s AND user_id = %s;",
+            "DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?;",
+            (chat_id, user_id),
+        )
+    except Exception as e:
+        logging.debug(f"Ошибка удаления chat_member ({chat_id}, {user_id}): {e}")
+
+
+def get_chat_member_candidates(chat_id: int) -> dict[int, dict]:
+    """Собирает кандидатов в участники чата из chat_members и истории сообщений."""
+    members = {uid: dict(info) for uid, info in _ensure_chat_members_loaded(chat_id).items()}
+
+    try:
+        msg_rows = _db_run(
+            """
+                SELECT DISTINCT ON (user_id) user_id, username
+                FROM messages
+                WHERE chat_id = %s AND user_id IS NOT NULL
+                ORDER BY user_id, message_id DESC;
+            """,
+            """
+                SELECT user_id, username, MAX(message_id)
+                FROM messages
+                WHERE chat_id = ? AND user_id IS NOT NULL
+                GROUP BY user_id;
+            """,
+            (chat_id,),
+            fetch=True,
+        )
+        for row in msg_rows:
+            uid = int(row[0])
+            uname = (row[1] or "").strip().lstrip("@")
+            if uid not in members:
+                members[uid] = {
+                    "user_id": uid,
+                    "username": uname,
+                    "full_name": "",
+                    "is_bot": False,
+                }
+            elif uname and not members[uid]["username"]:
+                members[uid]["username"] = uname
+    except Exception as e:
+        logging.error(f"Ошибка чтения участников из messages для {chat_id}: {e}")
+
+    return members
+
+
+def get_known_game_player_ids(limit: int = 100) -> list[dict]:
+    """Возвращает игроков из game_scores для дополнительной проверки членства в чате."""
+    try:
+        rows = _db_run(
+            "SELECT user_id, username, display_name FROM game_scores ORDER BY updated_at DESC LIMIT %s;",
+            "SELECT user_id, username, display_name FROM game_scores ORDER BY updated_at DESC LIMIT ?;",
+            (limit,),
+            fetch=True,
+        )
+        return [
+            {
+                "user_id": int(r[0]),
+                "username": (r[1] or "").strip().lstrip("@"),
+                "full_name": (r[2] or "").strip(),
+            }
+            for r in rows
+            if r[0]
+        ]
+    except Exception as e:
+        logging.debug(f"Ошибка чтения игроков game_scores: {e}")
+        return []
 
 
 # --- Рейтинг и статистика HTML5-игры ---

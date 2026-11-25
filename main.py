@@ -1,10 +1,12 @@
 import asyncio
+import html
 import json
 import logging
 import os
 import re
 import random
 import collections
+import time
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -15,6 +17,11 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup, any_state
 from aiogram.client.default import DefaultBotProperties
 from aiogram.types import (
+    BotCommand,
+    BotCommandScopeAllGroupChats,
+    BotCommandScopeAllPrivateChats,
+    ChatMemberUpdated,
+    MessageReactionUpdated,
     ReactionTypeEmoji,
     InlineKeyboardMarkup,
     InlineKeyboardButton,
@@ -44,6 +51,10 @@ from database import (
     get_user_messages,
     get_last_chat_for_user,
     get_recent_chat_users,
+    upsert_chat_member,
+    remove_chat_member,
+    get_chat_member_candidates,
+    get_known_game_player_ids,
     get_all_target_profiles,
     get_target_profile,
     create_target_profile,
@@ -95,6 +106,50 @@ bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher()
 
 _PENDING_MEDIA_BY_USER: dict[int, dict] = {}
+_NON_MEMBER_CACHE: dict[int, set[int]] = {}
+_EVERYONE_COOLDOWN: dict[int, float] = {}
+
+SYSTEM_USER_IDS = {777000, 1087968824, 136817688}
+EVERYONE_COOLDOWN_SEC = 30
+EVERYONE_CHUNK_SIZE = 5
+
+
+def track_telegram_user(chat: types.Chat | None, user: types.User | None):
+    """Запоминает участника группового чата для команды /everyone."""
+    if not chat or not user or chat.type not in ("group", "supergroup"):
+        return
+    if user.id in SYSTEM_USER_IDS:
+        return
+    _NON_MEMBER_CACHE.get(chat.id, set()).discard(user.id)
+    upsert_chat_member(
+        chat_id=chat.id,
+        user_id=user.id,
+        username=user.username or "",
+        full_name=user.full_name or user.first_name or "",
+        is_bot=bool(user.is_bot),
+    )
+
+
+@dp.message.outer_middleware()
+async def track_message_members_mw(handler, event: types.Message, data: dict):
+    """Фиксирует отправителей, упомянутых в reply, вступивших и вышедших участников."""
+    if event.chat and event.chat.type in ("group", "supergroup"):
+        track_telegram_user(event.chat, event.from_user)
+        if event.reply_to_message:
+            track_telegram_user(event.chat, event.reply_to_message.from_user)
+        if event.new_chat_members:
+            for member in event.new_chat_members:
+                track_telegram_user(event.chat, member)
+        if event.left_chat_member:
+            remove_chat_member(event.chat.id, event.left_chat_member.id)
+    return await handler(event, data)
+
+
+@dp.callback_query.outer_middleware()
+async def track_callback_members_mw(handler, event: types.CallbackQuery, data: dict):
+    if event.message and event.message.chat.type in ("group", "supergroup"):
+        track_telegram_user(event.message.chat, event.from_user)
+    return await handler(event, data)
 
 
 # --- FSM Состояния ---
@@ -428,6 +483,252 @@ async def cmd_start(message: types.Message, state: FSMContext):
     else:
         sent = await message.reply("👋 Привет! Я бот-реактор 💩. Управлять ботом может только владелец.")
         schedule_delete(sent, delay=5)
+
+
+# --- Команда /everyone ---
+
+async def _probe_chat_member(sem: asyncio.Semaphore, chat_id: int, uid: int) -> tuple[int, types.ChatMember | None, str]:
+    """Проверяет актуальный статус участника в чате с ограничением параллелизма."""
+    async with sem:
+        for attempt in range(2):
+            try:
+                member = await bot.get_chat_member(chat_id=chat_id, user_id=uid)
+                status = getattr(member, "status", "")
+                if status in ("left", "kicked"):
+                    return uid, None, "gone"
+                return uid, member, "ok"
+            except TelegramRetryAfter as e:
+                if attempt == 0:
+                    await asyncio.sleep(min(e.retry_after, 5))
+                    continue
+                return uid, None, "error"
+            except TelegramBadRequest as e:
+                err = str(e.message).lower()
+                if any(k in err for k in ("user not found", "participant_id_invalid", "user_id_invalid", "member not found")):
+                    return uid, None, "gone"
+                return uid, None, "error"
+            except Exception:
+                return uid, None, "error"
+    return uid, None, "error"
+
+
+async def _collect_active_chat_humans(chat_id: int) -> tuple[list[dict], int]:
+    """Собирает и актуализирует всех известных боту живых участников чата."""
+    candidates = get_chat_member_candidates(chat_id)
+    non_members = _NON_MEMBER_CACHE.setdefault(chat_id, set())
+
+    admins_res, count_res = await asyncio.gather(
+        bot.get_chat_administrators(chat_id),
+        bot.get_chat_member_count(chat_id),
+        return_exceptions=True,
+    )
+
+    total_chat_count = count_res if isinstance(count_res, int) else 0
+    verified_admins: dict[int, dict] = {}
+    known_bot_ids: set[int] = set()
+    if bot.id:
+        known_bot_ids.add(bot.id)
+
+    if isinstance(admins_res, list):
+        for admin_member in admins_res:
+            u = admin_member.user
+            if not u or u.id in SYSTEM_USER_IDS:
+                continue
+            full_name = (u.full_name or u.first_name or "").strip()
+            uname = (u.username or "").strip()
+            upsert_chat_member(chat_id, u.id, uname, full_name, bool(u.is_bot))
+            non_members.discard(u.id)
+            if u.is_bot:
+                known_bot_ids.add(u.id)
+            else:
+                verified_admins[u.id] = {
+                    "user_id": u.id,
+                    "username": uname,
+                    "full_name": full_name,
+                }
+            candidates.pop(u.id, None)
+
+    probe_ids: list[int] = []
+    extra_probe_ids: set[int] = set()
+    for uid, info in candidates.items():
+        if uid in SYSTEM_USER_IDS:
+            continue
+        if info.get("is_bot"):
+            known_bot_ids.add(uid)
+            continue
+        probe_ids.append(uid)
+
+    known_count_so_far = len(verified_admins) + len(probe_ids) + len(known_bot_ids)
+    if not total_chat_count or known_count_so_far < total_chat_count:
+        for player in get_known_game_player_ids():
+            pid = player["user_id"]
+            if pid in SYSTEM_USER_IDS or pid in verified_admins or pid in candidates or pid in non_members:
+                continue
+            probe_ids.append(pid)
+            extra_probe_ids.add(pid)
+
+    active_by_id: dict[int, dict] = dict(verified_admins)
+    if probe_ids:
+        sem = asyncio.Semaphore(8)
+        results = await asyncio.gather(*(_probe_chat_member(sem, chat_id, uid) for uid in probe_ids))
+        for uid, member_obj, tag in results:
+            if tag == "ok" and member_obj and member_obj.user:
+                u = member_obj.user
+                full_name = (u.full_name or u.first_name or "").strip()
+                uname = (u.username or "").strip()
+                if not (uname or full_name):
+                    continue
+                upsert_chat_member(chat_id, u.id, uname, full_name, bool(u.is_bot))
+                non_members.discard(u.id)
+                if u.is_bot:
+                    known_bot_ids.add(u.id)
+                else:
+                    active_by_id[u.id] = {
+                        "user_id": u.id,
+                        "username": uname,
+                        "full_name": full_name,
+                    }
+            elif tag == "gone":
+                if uid in extra_probe_ids:
+                    non_members.add(uid)
+                else:
+                    remove_chat_member(chat_id, uid)
+            elif tag == "error" and uid in candidates and not candidates[uid].get("is_bot"):
+                info = candidates[uid]
+                if info.get("username") or info.get("full_name"):
+                    active_by_id[uid] = info
+
+    active_humans = list(active_by_id.values())
+    approx_humans = max(len(active_humans), total_chat_count - max(1, len(known_bot_ids))) if total_chat_count else len(active_humans)
+    return active_humans, approx_humans
+
+
+def _format_member_mention(member: dict, allow_id_link: bool = True) -> str:
+    username = (member.get("username") or "").strip().lstrip("@")
+    if username:
+        return f"@{html.escape(username)}"
+    label = html.escape((member.get("full_name") or "").strip() or "Участник")
+    if not allow_id_link:
+        return label
+    return f'<a href="tg://user?id={member["user_id"]}">{label}</a>'
+
+
+async def _send_html_safely(message: types.Message, text: str, reply_to_cmd: bool):
+    for attempt in range(2):
+        try:
+            if reply_to_cmd:
+                try:
+                    await message.reply(text, disable_web_page_preview=True)
+                    return
+                except TelegramBadRequest as e:
+                    if "message to be replied not found" in str(e.message).lower():
+                        await message.answer(text, disable_web_page_preview=True)
+                        return
+                    raise
+            await message.answer(text, disable_web_page_preview=True)
+            return
+        except TelegramRetryAfter as e:
+            if attempt == 0:
+                await asyncio.sleep(min(e.retry_after, 10))
+                continue
+            raise
+
+
+async def _send_everyone_chunk(
+    message: types.Message,
+    chunk: list[dict],
+    header: str,
+    footer: str,
+    reply_to_cmd: bool,
+):
+    mentions = " ".join(_format_member_mention(m, allow_id_link=True) for m in chunk)
+    text = f"{header}{mentions}{footer}"
+    try:
+        await _send_html_safely(message, text, reply_to_cmd=reply_to_cmd)
+    except TelegramBadRequest as e:
+        logging.warning(f"/everyone fallback for chunk ({e.message})")
+        safe_mentions = " ".join(
+            _format_member_mention(m, allow_id_link=False)
+            if not (m.get("username") or "").strip()
+            else _format_member_mention(m, allow_id_link=True)
+            for m in chunk
+        )
+        fallback_text = f"{header}{safe_mentions}{footer}".strip()
+        if fallback_text:
+            await _send_html_safely(message, fallback_text, reply_to_cmd=reply_to_cmd)
+
+
+@dp.message(Command(commands=["everyone"]), any_state)
+async def cmd_everyone(message: types.Message, state: FSMContext):
+    await state.clear()
+    if message.chat.type not in ("group", "supergroup"):
+        await message.reply(
+            "📢 Команда <code>/everyone</code> работает только в групповых чатах!\n"
+            "Добавьте бота в группу и отправьте там <code>/everyone</code> "
+            "(можно добавить текст, например: <code>/everyone общий сбор!</code>)."
+        )
+        return
+
+    chat_id = message.chat.id
+    now = time.monotonic()
+    last_used = _EVERYONE_COOLDOWN.get(chat_id, 0.0)
+    if not is_admin(message.from_user) and (now - last_used) < EVERYONE_COOLDOWN_SEC:
+        wait_sec = int(EVERYONE_COOLDOWN_SEC - (now - last_used)) + 1
+        sent = await message.reply(f"⏳ Команду <code>/everyone</code> можно вызывать раз в {EVERYONE_COOLDOWN_SEC} сек. Подождите еще <b>{wait_sec} сек.</b>")
+        schedule_delete(sent, delay=5)
+        return
+    _EVERYONE_COOLDOWN[chat_id] = now
+
+    try:
+        await bot.send_chat_action(chat_id=chat_id, action="typing")
+    except Exception:
+        pass
+
+    active_humans, approx_humans = await _collect_active_chat_humans(chat_id)
+    caller_id = message.from_user.id if message.from_user else None
+    targets = [m for m in active_humans if m["user_id"] != caller_id]
+
+    if not targets:
+        sent = await message.reply(
+            "🤷 Пока я не знаю других участников этого чата.\n"
+            "Чтобы попасть в список <code>/everyone</code>, участникам достаточно отправить хотя бы одно сообщение или поставить реакцию!"
+        )
+        schedule_delete(sent, delay=10)
+        return
+
+    targets.sort(key=lambda m: ((m.get("username") or m.get("full_name") or "").lower(), m["user_id"]))
+
+    raw_text = (message.text or "").strip()
+    parts = raw_text.split(maxsplit=1)
+    custom_note = parts[1].strip() if len(parts) > 1 else ""
+
+    chunks = [targets[i:i + EVERYONE_CHUNK_SIZE] for i in range(0, len(targets), EVERYONE_CHUNK_SIZE)]
+    missing_note = ""
+    if approx_humans > len(active_humans) + 1:
+        missing_note = (
+            f"\n\n<i>ℹ️ Отмечены известные боту участники ({len(active_humans)} из ~{approx_humans}). "
+            "Остальных бот запомнит после их первого сообщения или реакции.</i>"
+        )
+
+    for idx, chunk in enumerate(chunks):
+        if idx == 0:
+            header = (
+                f"📢 <b>{html.escape(custom_note)}</b>\n\n"
+                if custom_note
+                else f"📢 <b>Общий сбор ({len(targets)}):</b>\n\n"
+            )
+        else:
+            header = ""
+        footer = missing_note if idx == len(chunks) - 1 else ""
+        await _send_everyone_chunk(
+            message=message,
+            chunk=chunk,
+            header=header,
+            footer=footer,
+            reply_to_cmd=(idx == 0),
+        )
+        if idx < len(chunks) - 1:
+            await asyncio.sleep(0.35)
 
 
 # --- Быстрый переход к Лизе ---
@@ -1275,7 +1576,10 @@ async def cmd_help(message: types.Message, state: FSMContext):
         "   • «💩 Забомбить N» / «🧹 Снять реакции» — массовые действия\n\n"
         "2. <b>Загрузка стикеров:</b>\n"
         "   Просто отправьте боту любой стикер, фото или анимацию в личные сообщения — он спросит, к кому их привязать!\n\n"
-        "3. <b>В группах:</b> сообщения бота исчезают через 5–10 секунд!",
+        "3. <b>Команды в группах:</b>\n"
+        "   • <code>/everyone</code> [текст] — тегнуть всех участников чата\n"
+        "   • <code>/game</code> и <code>/top</code> — мини-игра «Таня vs Бывшие» и рейтинг\n"
+        "   • Сообщения админ-меню бота исчезают через 5–10 секунд!",
         reply_markup=get_main_reply_keyboard()
     )
     schedule_delete(sent, delay=10)
@@ -1444,6 +1748,25 @@ async def cmd_debug_tg(message: types.Message):
 
 
 # --- Фоновая обработка сообщений: Сохранение + Стикеры + Авто-говно ---
+
+@dp.chat_member()
+async def on_chat_member_update(event: ChatMemberUpdated):
+    if event.chat.type not in ("group", "supergroup"):
+        return
+    new_member = event.new_chat_member
+    if not new_member or not new_member.user:
+        return
+    if new_member.status in ("left", "kicked"):
+        remove_chat_member(event.chat.id, new_member.user.id)
+    else:
+        track_telegram_user(event.chat, new_member.user)
+
+
+@dp.message_reaction()
+async def on_message_reaction(event: MessageReactionUpdated):
+    if event.chat.type in ("group", "supergroup") and event.user:
+        track_telegram_user(event.chat, event.user)
+
 
 @dp.message()
 async def handle_incoming_chat_message(message: types.Message):
@@ -1701,6 +2024,29 @@ async def main():
     logging.info(f"Веб-сервер запущен на порту {port}")
 
     await bot.delete_webhook(drop_pending_updates=True)
+    try:
+        await bot.set_my_commands(
+            [
+                BotCommand(command="everyone", description="Тегнуть всех участников чата"),
+                BotCommand(command="game", description="Игра: Таня vs Бывшие"),
+                BotCommand(command="top", description="Глобальный рейтинг игры"),
+                BotCommand(command="menu", description="Панель управления (владелец)"),
+            ],
+            scope=BotCommandScopeAllGroupChats(),
+        )
+        await bot.set_my_commands(
+            [
+                BotCommand(command="start", description="Открыть панель управления"),
+                BotCommand(command="targets", description="Список всех целей"),
+                BotCommand(command="stickers", description="Управление стикерами"),
+                BotCommand(command="game", description="Игра: Таня vs Бывшие"),
+                BotCommand(command="top", description="Глобальный рейтинг игры"),
+            ],
+            scope=BotCommandScopeAllPrivateChats(),
+        )
+    except Exception as e:
+        logging.warning(f"Не удалось зарегистрировать список команд бота: {e}")
+
     await dp.start_polling(bot)
 
 
