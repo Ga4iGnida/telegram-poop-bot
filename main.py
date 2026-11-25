@@ -19,11 +19,22 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     InlineKeyboardButton,
     ReplyKeyboardMarkup,
-    CallbackQuery
+    CallbackQuery,
+    CallbackGame,
+    WebAppInfo,
+    InlineQuery,
+    InlineQueryResultGame
 )
 from aiogram.utils.keyboard import InlineKeyboardBuilder, ReplyKeyboardBuilder
 from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
 from aiohttp import web
+
+from game_data import (
+    sign_game_token,
+    verify_game_token,
+    get_client_game_config,
+    BOSSES
+)
 
 from database import (
     init_db,
@@ -43,6 +54,9 @@ from database import (
     set_profile_triggers,
     get_db_admin_data,
     save_db_admin_data,
+    submit_game_run,
+    get_game_leaderboard,
+    get_player_game_stats,
     PRESET_LIZA,
     PRESET_TANYA
 )
@@ -246,6 +260,8 @@ def is_admin(user: types.User | None) -> bool:
 def get_main_reply_keyboard() -> ReplyKeyboardMarkup:
     """Расширенная панель нижних кнопок для быстрого управления"""
     builder = ReplyKeyboardBuilder()
+    builder.button(text="🎮 Игра")
+    builder.button(text="🏆 Рейтинг")
     builder.button(text="👱‍♀️ Лиза")
     builder.button(text="👩 Таня")
     builder.button(text="🎯 Мои цели")
@@ -255,7 +271,7 @@ def get_main_reply_keyboard() -> ReplyKeyboardMarkup:
     builder.button(text="💩 Забомбить N")
     builder.button(text="🧹 Снять реакции")
     builder.button(text="ℹ️ Помощь")
-    builder.adjust(2, 2, 2, 2, 1)
+    builder.adjust(2, 2, 2, 2, 2, 1)
     return builder.as_markup(resize_keyboard=True)
 
 
@@ -1269,6 +1285,144 @@ async def cmd_menu(message: types.Message, state: FSMContext):
     await cmd_start(message, state)
 
 
+# --- HTML5-Игра: Таня против Бывших ---
+
+STATIC_GAME_DIR = Path(__file__).parent / "static" / "game"
+
+
+def get_public_url() -> str:
+    url = (
+        os.getenv("PUBLIC_URL")
+        or os.getenv("RENDER_EXTERNAL_URL")
+        or "https://botyara-lizyara.onrender.com"
+    ).strip().rstrip("/")
+    return url
+
+
+def get_game_short_name() -> str:
+    return os.getenv("GAME_SHORT_NAME", "tanya_vs_ex").strip()
+
+
+def build_user_game_url(user: types.User, chat_id: int | None = None, message_id: int | None = None, inline_message_id: str | None = None) -> str:
+    payload = {
+        "uid": user.id,
+        "un": user.username or "",
+        "fn": user.full_name or user.first_name or "Игрок",
+        "cid": chat_id,
+        "mid": message_id,
+        "imid": inline_message_id,
+    }
+    token = sign_game_token(payload)
+    return f"{get_public_url()}/game/?token={token}"
+
+
+def format_leaderboard_text(rows: list[dict], requester_id: int | None = None) -> str:
+    if not rows:
+        return "🏆 <b>Рейтинг «Таня vs Бывшие» пуст!</b>\n\nЗапусти <code>/game</code> и стань первым, кто пройдёт до Никиты (10/10)!"
+
+    boss_by_stage = {b["stage"]: f"{b['name']} ({b['rating']}/10)" for b in BOSSES}
+    lines = ["🏆 <b>ДОСКА ПОЧЁТА: ТАНЯ VS БЫВШИЕ (90-е)</b>\n"]
+    medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+    for r in rows[:15]:
+        m = medals.get(r["rank"], f"{r['rank']}.")
+        name = r["display_name"]
+        if r["username"]:
+            name += f" (@{r['username']})"
+        stage = r["max_stage"]
+        stage_label = "👑 ВСЕХ РАЗЪЕБАЛА" if stage >= 8 and r["wins_count"] > 0 else (
+            f"до {boss_by_stage.get(stage, f'ур.{stage}')}" if stage > 0 else "старт"
+        )
+        turns_txt = f" · ⚡ {r['best_turns']} х." if r.get("best_turns") else ""
+        you = " ⬅️ ТЫ" if requester_id and r["user_id"] == requester_id else ""
+        lines.append(
+            f"{m} <b>{name}</b> — <b>{r['best_score']}</b> очк. ({stage_label}, побед: {r['wins_count']}{turns_txt}){you}"
+        )
+    return "\n".join(lines)
+
+
+@dp.message(F.text.in_({"🎮 Игра", "Игра"}), any_state)
+@dp.message(Command(commands=["game"]), any_state)
+async def cmd_game(message: types.Message, state: FSMContext):
+    await state.clear()
+    short_name = get_game_short_name()
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎮 Играть: Таня vs Бывшие", callback_game=CallbackGame())],
+        [InlineKeyboardButton(text="🏆 Рейтинг чата", callback_data="game_leaderboard")]
+    ])
+    try:
+        await bot.send_game(
+            chat_id=message.chat.id,
+            game_short_name=short_name,
+            reply_markup=kb
+        )
+    except TelegramBadRequest as e:
+        logging.warning(f"send_game fallback (short_name={short_name}): {e.message}")
+        direct_url = build_user_game_url(message.from_user, chat_id=message.chat.id)
+        fallback_rows = []
+        if message.chat.type == "private":
+            fallback_rows.append([InlineKeyboardButton(text="🎮 Открыть игру (WebApp)", web_app=WebAppInfo(url=direct_url))])
+        else:
+            fallback_rows.append([InlineKeyboardButton(text="🎮 Открыть игру (HTML5)", url=direct_url)])
+        fallback_rows.append([InlineKeyboardButton(text="🏆 Рейтинг чата", callback_data="game_leaderboard")])
+        await message.reply(
+            "🃏 <b>Таня vs Бывшие (90-е Edition)</b>\n\n"
+            "Чтобы игра открывалась через встроенную карточку Telegram (<code>sendGame</code>) для всех участников группы:\n"
+            "1. Откройте @BotFather → <code>/newgame</code>\n"
+            "2. Выберите этого бота и задайте short name: <code>" + short_name + "</code>\n\n"
+            "👇 А пока можно зайти и протестить напрямую по кнопке:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=fallback_rows)
+        )
+
+
+@dp.callback_query(F.game_short_name)
+async def cb_launch_html5_game(callback: CallbackQuery):
+    url = build_user_game_url(
+        user=callback.from_user,
+        chat_id=callback.message.chat.id if callback.message else None,
+        message_id=callback.message.message_id if callback.message else None,
+        inline_message_id=callback.inline_message_id
+    )
+    await callback.answer(url=url)
+
+
+@dp.inline_query()
+async def inline_game_query(inline_query: InlineQuery):
+    short_name = get_game_short_name()
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎮 Играть: Таня vs Бывшие", callback_game=CallbackGame())]
+    ])
+    await inline_query.answer(
+        results=[
+            InlineQueryResultGame(
+                id=short_name,
+                game_short_name=short_name,
+                reply_markup=kb
+            )
+        ],
+        cache_time=10
+    )
+
+
+@dp.message(F.text.in_({"🏆 Рейтинг", "Рейтинг"}), any_state)
+@dp.message(Command(commands=["top", "rating"]), any_state)
+async def cmd_game_leaderboard(message: types.Message, state: FSMContext):
+    await state.clear()
+    rows = get_game_leaderboard(limit=15)
+    text = format_leaderboard_text(rows, requester_id=message.from_user.id if message.from_user else None)
+    await message.reply(text)
+
+
+@dp.callback_query(F.data == "game_leaderboard")
+async def cb_game_leaderboard(callback: CallbackQuery):
+    rows = get_game_leaderboard(limit=15)
+    text = format_leaderboard_text(rows, requester_id=callback.from_user.id)
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔄 Обновить", callback_data="game_leaderboard")]
+    ])
+    await callback.message.answer(text, reply_markup=kb)
+    await callback.answer()
+
+
 @dp.message(Command(commands=["debug"]))
 async def cmd_debug_tg(message: types.Message):
     if not is_admin(message.from_user):
@@ -1402,6 +1556,108 @@ async def debug_endpoint(request):
     })
 
 
+async def game_redirect_slash(request):
+    qs = f"?{request.query_string}" if request.query_string else ""
+    raise web.HTTPFound(f"/game/{qs}")
+
+
+async def game_index_handler(request):
+    index_path = STATIC_GAME_DIR / "index.html"
+    if not index_path.exists():
+        return web.Response(text="Game UI not built yet", status=404)
+    return web.FileResponse(index_path)
+
+
+async def game_config_api(request):
+    token = request.query.get("token", "")
+    user_payload = verify_game_token(token)
+    player_stats = None
+    if user_payload and user_payload.get("uid"):
+        player_stats = get_player_game_stats(int(user_payload["uid"]))
+
+    return web.json_response({
+        "ok": True,
+        "player": {
+            "user_id": user_payload.get("uid") if user_payload else 0,
+            "username": user_payload.get("un", "") if user_payload else "",
+            "display_name": user_payload.get("fn", "Гость") if user_payload else "Гость",
+            "authorized": bool(user_payload),
+            "stats": player_stats,
+        },
+        "game": get_client_game_config(),
+        "leaderboard": get_game_leaderboard(limit=20)
+    })
+
+
+async def game_leaderboard_api(request):
+    return web.json_response({
+        "ok": True,
+        "leaderboard": get_game_leaderboard(limit=20)
+    })
+
+
+async def game_score_api(request):
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Invalid JSON"}, status=400)
+
+    token = str(body.get("token", ""))
+    user_payload = verify_game_token(token)
+    if not user_payload or not user_payload.get("uid"):
+        return web.json_response({"ok": False, "error": "Invalid or expired game token"}, status=403)
+
+    uid = int(user_payload["uid"])
+    username = str(user_payload.get("un", ""))
+    display_name = str(user_payload.get("fn", "Игрок"))
+    score = max(0, min(999999, int(body.get("score", 0))))
+    stage = max(0, min(8, int(body.get("stage", 0))))
+    won = bool(body.get("won", False))
+    turns = max(1, min(9999, int(body.get("turns", 1))))
+    damage = max(0, min(999999, int(body.get("damage", 0))))
+
+    stats = submit_game_run(
+        user_id=uid,
+        username=username,
+        display_name=display_name,
+        score=score,
+        stage=stage,
+        won=won,
+        turns=turns,
+        damage=damage,
+    )
+
+    # Синхронизация со встроенным рейтингом Telegram HTML5 Game (если игра запущена через sendGame)
+    cid = user_payload.get("cid")
+    mid = user_payload.get("mid")
+    imid = user_payload.get("imid")
+    tg_synced = False
+    if score > 0 and ((cid and mid) or imid):
+        try:
+            await bot.set_game_score(
+                user_id=uid,
+                score=max(score, int(stats.get("best_score", score))),
+                force=True,
+                disable_edit_message=False,
+                chat_id=int(cid) if cid else None,
+                message_id=int(mid) if mid else None,
+                inline_message_id=str(imid) if imid else None,
+            )
+            tg_synced = True
+        except TelegramBadRequest as e:
+            if "SCORE_NOT_MODIFIED" not in str(e.message):
+                logging.debug(f"set_game_score note: {e.message}")
+        except Exception as e:
+            logging.debug(f"set_game_score error: {e}")
+
+    return web.json_response({
+        "ok": True,
+        "stats": stats,
+        "tg_synced": tg_synced,
+        "leaderboard": get_game_leaderboard(limit=20)
+    })
+
+
 async def main():
     init_db()
     bot_info = await bot.get_me()
@@ -1418,6 +1674,14 @@ async def main():
     app.router.add_get("/health", health_check)
     app.router.add_get("/logs", logs_endpoint)
     app.router.add_get("/debug", debug_endpoint)
+
+    STATIC_GAME_DIR.mkdir(parents=True, exist_ok=True)
+    app.router.add_get("/game", game_redirect_slash)
+    app.router.add_get("/game/", game_index_handler)
+    app.router.add_get("/api/game/config", game_config_api)
+    app.router.add_get("/api/game/leaderboard", game_leaderboard_api)
+    app.router.add_post("/api/game/score", game_score_api)
+    app.router.add_static("/game/", path=str(STATIC_GAME_DIR), show_index=False)
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", port)

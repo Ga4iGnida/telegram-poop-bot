@@ -112,6 +112,20 @@ def init_db():
                             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                         );
                     """)
+                    cur.execute("""
+                        CREATE TABLE IF NOT EXISTS game_scores (
+                            user_id BIGINT PRIMARY KEY,
+                            username VARCHAR(255),
+                            display_name VARCHAR(255),
+                            best_score INTEGER DEFAULT 0,
+                            max_stage INTEGER DEFAULT 0,
+                            wins_count INTEGER DEFAULT 0,
+                            best_turns INTEGER DEFAULT 9999,
+                            total_runs INTEGER DEFAULT 0,
+                            total_damage INTEGER DEFAULT 0,
+                            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        );
+                    """)
                 conn.commit()
             logging.info("🐘 PostgreSQL: таблицы готовы!")
         except Exception as e:
@@ -145,6 +159,20 @@ def init_db():
                     stickers TEXT DEFAULT '[]',
                     triggers TEXT DEFAULT '[]',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS game_scores (
+                    user_id INTEGER PRIMARY KEY,
+                    username TEXT,
+                    display_name TEXT,
+                    best_score INTEGER DEFAULT 0,
+                    max_stage INTEGER DEFAULT 0,
+                    wins_count INTEGER DEFAULT 0,
+                    best_turns INTEGER DEFAULT 9999,
+                    total_runs INTEGER DEFAULT 0,
+                    total_damage INTEGER DEFAULT 0,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
             conn.commit()
@@ -666,3 +694,161 @@ def get_recent_chat_users(chat_id: int, limit: int = 8) -> list[str]:
                 LIMIT ?
             """, (chat_id, limit))
             return [row[0] for row in cur.fetchall()]
+
+
+# --- Рейтинг и статистика HTML5-игры ---
+
+def submit_game_run(
+    user_id: int,
+    username: str,
+    display_name: str,
+    score: int,
+    stage: int,
+    won: bool,
+    turns: int,
+    damage: int
+) -> dict:
+    clean_user = (username or "").strip().lstrip("@")
+    clean_name = (display_name or clean_user or f"Игрок {user_id}")[:120]
+    score = max(0, int(score))
+    stage = max(0, min(8, int(stage)))
+    turns = max(1, int(turns))
+    damage = max(0, int(damage))
+    win_inc = 1 if won else 0
+    win_turns = turns if won else 9999
+
+    if is_postgres():
+        try:
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        INSERT INTO game_scores
+                            (user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage, updated_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, 1, %s, CURRENT_TIMESTAMP)
+                        ON CONFLICT (user_id) DO UPDATE SET
+                            username = EXCLUDED.username,
+                            display_name = EXCLUDED.display_name,
+                            best_score = GREATEST(game_scores.best_score, EXCLUDED.best_score),
+                            max_stage = GREATEST(game_scores.max_stage, EXCLUDED.max_stage),
+                            wins_count = game_scores.wins_count + EXCLUDED.wins_count,
+                            best_turns = LEAST(game_scores.best_turns, EXCLUDED.best_turns),
+                            total_runs = game_scores.total_runs + 1,
+                            total_damage = game_scores.total_damage + EXCLUDED.total_damage,
+                            updated_at = CURRENT_TIMESTAMP;
+                    """, (user_id, clean_user, clean_name, score, stage, win_inc, win_turns, damage))
+                conn.commit()
+        except Exception as e:
+            logging.error(f"Ошибка сохранения результата игры в PG: {e}")
+    else:
+        try:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("""
+                    INSERT INTO game_scores
+                        (user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT(user_id) DO UPDATE SET
+                        username = excluded.username,
+                        display_name = excluded.display_name,
+                        best_score = MAX(game_scores.best_score, excluded.best_score),
+                        max_stage = MAX(game_scores.max_stage, excluded.max_stage),
+                        wins_count = game_scores.wins_count + excluded.wins_count,
+                        best_turns = MIN(game_scores.best_turns, excluded.best_turns),
+                        total_runs = game_scores.total_runs + 1,
+                        total_damage = game_scores.total_damage + excluded.total_damage,
+                        updated_at = CURRENT_TIMESTAMP;
+                """, (user_id, clean_user, clean_name, score, stage, win_inc, win_turns, damage))
+                conn.commit()
+        except Exception as e:
+            logging.error(f"Ошибка сохранения результата игры в SQLite: {e}")
+
+    return get_player_game_stats(user_id) or {
+        "user_id": user_id,
+        "username": clean_user,
+        "display_name": clean_name,
+        "best_score": score,
+        "max_stage": stage,
+        "wins_count": win_inc,
+        "best_turns": win_turns,
+        "total_runs": 1,
+        "total_damage": damage,
+    }
+
+
+def get_player_game_stats(user_id: int) -> dict | None:
+    query = """
+        SELECT user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage
+        FROM game_scores WHERE user_id = %s;
+    """ if is_postgres() else """
+        SELECT user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage
+        FROM game_scores WHERE user_id = ?;
+    """
+    try:
+        if is_postgres():
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(query, (user_id,))
+                    row = cur.fetchone()
+        else:
+            with sqlite3.connect(DB_PATH) as conn:
+                cur = conn.cursor()
+                cur.execute(query, (user_id,))
+                row = cur.fetchone()
+        if row:
+            return {
+                "user_id": row[0],
+                "username": row[1] or "",
+                "display_name": row[2] or "Игрок",
+                "best_score": row[3] or 0,
+                "max_stage": row[4] or 0,
+                "wins_count": row[5] or 0,
+                "best_turns": row[6] if row[6] and row[6] < 9999 else None,
+                "total_runs": row[7] or 0,
+                "total_damage": row[8] or 0,
+            }
+    except Exception as e:
+        logging.error(f"Ошибка чтения статистики игрока {user_id}: {e}")
+    return None
+
+
+def get_game_leaderboard(limit: int = 20) -> list[dict]:
+    query = """
+        SELECT user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage
+        FROM game_scores
+        ORDER BY best_score DESC, wins_count DESC, best_turns ASC, max_stage DESC
+        LIMIT %s;
+    """ if is_postgres() else """
+        SELECT user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage
+        FROM game_scores
+        ORDER BY best_score DESC, wins_count DESC, best_turns ASC, max_stage DESC
+        LIMIT ?;
+    """
+    rows = []
+    try:
+        if is_postgres():
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(query, (limit,))
+                    rows = cur.fetchall()
+        else:
+            with sqlite3.connect(DB_PATH) as conn:
+                cur = conn.cursor()
+                cur.execute(query, (limit,))
+                rows = cur.fetchall()
+    except Exception as e:
+        logging.error(f"Ошибка чтения рейтинга игры: {e}")
+
+    res = []
+    for idx, row in enumerate(rows, 1):
+        res.append({
+            "rank": idx,
+            "user_id": row[0],
+            "username": row[1] or "",
+            "display_name": row[2] or "Игрок",
+            "best_score": row[3] or 0,
+            "max_stage": row[4] or 0,
+            "wins_count": row[5] or 0,
+            "best_turns": row[6] if row[6] and row[6] < 9999 else None,
+            "total_runs": row[7] or 0,
+            "total_damage": row[8] or 0,
+        })
+    return res
