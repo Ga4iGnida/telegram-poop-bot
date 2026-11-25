@@ -19,6 +19,122 @@
 
   const $ = (id) => document.getElementById(id);
 
+  function sfx(name, ...args) {
+    if (window.GameSFX && typeof window.GameSFX[name] === "function") {
+      return window.GameSFX[name](...args);
+    }
+    return undefined;
+  }
+
+  const UI_PREFS_KEY = "tanya_ui_prefs_v1";
+  let uiPrefs = { fontMode: "pixel", fontScalePct: 100 };
+
+  function loadUiPrefs() {
+    try {
+      const raw = window.localStorage && window.localStorage.getItem(UI_PREFS_KEY);
+      if (!raw) return;
+      const p = JSON.parse(raw);
+      if (p.fontMode === "pixel" || p.fontMode === "normal") uiPrefs.fontMode = p.fontMode;
+      if (typeof p.fontScalePct === "number") {
+        uiPrefs.fontScalePct = Math.max(80, Math.min(135, Math.round(p.fontScalePct)));
+      }
+    } catch (_) {}
+  }
+
+  function saveUiPrefs() {
+    try {
+      if (window.localStorage) window.localStorage.setItem(UI_PREFS_KEY, JSON.stringify(uiPrefs));
+    } catch (_) {}
+  }
+
+  function getScreenScaleInfo() {
+    const w = (window && window.innerWidth) || 420;
+    const h = (window && window.innerHeight) || 740;
+    let mult = 1;
+    if (w <= 375) mult = 0.9;
+    else if (h <= 660) mult = 0.91;
+    else if (w >= 960 && h >= 820) mult = 1.12;
+    else if (w >= 600 && h >= 760) mult = 1.07;
+    return { w, h, mult };
+  }
+
+  function applyUiSettings() {
+    const body = document.body;
+    const root = document.documentElement;
+    if (body && body.classList) {
+      body.classList.toggle("font-normal", uiPrefs.fontMode === "normal");
+    }
+    if (root && root.style && typeof root.style.setProperty === "function") {
+      root.style.setProperty("--ui-font-scale", String((uiPrefs.fontScalePct / 100).toFixed(2)));
+    }
+    syncSettingsUI();
+  }
+
+  function syncSoundButtonIcon() {
+    const on = window.GameSFX && typeof window.GameSFX.isEnabled === "function" ? window.GameSFX.isEnabled() : true;
+    const btn = $("btn-sound");
+    if (btn) btn.innerHTML = ico(on ? "sound" : "sound_off", "px-ico-md", "Звук");
+  }
+
+  function syncSettingsUI() {
+    const sfxPct = Math.round((sfx("getSfxVolume") ?? 0.75) * 100);
+    const musPct = Math.round((sfx("getMusicVolume") ?? 0.45) * 100);
+    if ($("val-sfx-vol")) $("val-sfx-vol").textContent = `${sfxPct}%`;
+    if ($("set-sfx-vol")) $("set-sfx-vol").value = String(sfxPct);
+    if ($("val-music-vol")) $("val-music-vol").textContent = `${musPct}%`;
+    if ($("set-music-vol")) $("set-music-vol").value = String(musPct);
+
+    if ($("val-font-mode")) $("val-font-mode").textContent = uiPrefs.fontMode === "normal" ? "Обычный" : "Пиксельный";
+    if ($("btn-font-pixel")) $("btn-font-pixel").classList.toggle("active", uiPrefs.fontMode === "pixel");
+    if ($("btn-font-normal")) $("btn-font-normal").classList.toggle("active", uiPrefs.fontMode === "normal");
+
+    if ($("val-font-scale")) $("val-font-scale").textContent = `${uiPrefs.fontScalePct}%`;
+    if ($("set-font-scale")) $("set-font-scale").value = String(uiPrefs.fontScalePct);
+
+    const presets = $("font-presets");
+    if (presets && presets.children) {
+      Array.from(presets.children).forEach((el) => {
+        if (el.dataset && el.dataset.scale && el.classList) {
+          el.classList.toggle("active", Number(el.dataset.scale) === uiPrefs.fontScalePct);
+        }
+      });
+    }
+
+    const scr = getScreenScaleInfo();
+    if ($("settings-screen-info")) {
+      $("settings-screen-info").textContent = `Экран ${scr.w}x${scr.h} -> авто-масштаб ${Math.round(scr.mult * 100)}% (итог ${Math.round(uiPrefs.fontScalePct * scr.mult)}%)`;
+    }
+  }
+
+  function openSettingsModal() {
+    sfx("unlockAudio");
+    sfx("click");
+    syncSettingsUI();
+    if ($("modal-settings")) $("modal-settings").classList.remove("hidden");
+  }
+
+  function closeSettingsModal() {
+    sfx("click");
+    if ($("modal-settings")) $("modal-settings").classList.add("hidden");
+    if (tutActive) positionTutorialUI();
+  }
+
+  function setFontMode(mode) {
+    uiPrefs.fontMode = mode === "normal" ? "normal" : "pixel";
+    saveUiPrefs();
+    applyUiSettings();
+    sfx("click");
+  }
+
+  function setFontScalePct(pct) {
+    uiPrefs.fontScalePct = Math.max(80, Math.min(135, Math.round(Number(pct) || 100)));
+    saveUiPrefs();
+    applyUiSettings();
+    if (tutActive) positionTutorialUI();
+  }
+
+  loadUiPrefs();
+
   function hasSeenTutorial() {
     try {
       return !!(window.localStorage && window.localStorage.getItem("tanya_tut_seen_v2") === "1");
@@ -55,12 +171,24 @@
     end: $("screen-end")
   };
 
+  function syncMusicMood(screenName = null) {
+    if (screenName === "battle" && state && state.boss) {
+      const isBoss = !state.boss.isCreep && state.boss.rating >= 8;
+      sfx("setMusicMood", isBoss ? "boss" : "battle");
+    } else if (screenName === "battle") {
+      sfx("setMusicMood", "battle");
+    } else {
+      sfx("setMusicMood", "menu");
+    }
+  }
+
   function showScreen(name) {
     closeTutorial(false);
     closeStoryModal(false);
     if ($("modal-enemy")) $("modal-enemy").classList.add("hidden");
     Object.values(screens).forEach((el) => el.classList.remove("active"));
     if (screens[name]) screens[name].classList.add("active");
+    syncMusicMood(name);
   }
 
   function shuffle(arr) {
@@ -120,6 +248,8 @@
   }
 
   async function init() {
+    applyUiSettings();
+    syncSoundButtonIcon();
     if (window.Telegram && window.Telegram.WebApp) {
       try {
         window.Telegram.WebApp.ready();
@@ -921,9 +1051,10 @@
       case "chair_pgvgv": {
         const dealt = dealDamageToBoss(st.dmg ?? 15);
         h.rage = Math.min(100, h.rage + (st.rage ?? 15));
-        window.GameSFX.heavyHit();
+        sfx("heavyHit");
         if (Math.random() < (st.stun ?? 0.25) && b.hp > 0) {
           b.stunned = true;
+          sfx("stun");
           spawnFloat("boss-float-layer", "СТАН!", "crit");
           msg = `${card.displayName}! -${dealt} HP + ${b.name} ОГЛУШЁН!`;
         } else {
@@ -937,17 +1068,18 @@
         addHeroBlock(blk);
         if (b.atkBonus > 0) b.atkBonus = Math.max(0, b.atkBonus - (st.atk_strip ?? 3));
         h.rage = Math.min(100, h.rage + (st.rage ?? 8));
-        window.GameSFX.hit();
+        sfx("hit");
         msg = `«${card.displayName}!» -${dealt} HP врагу, +${blk} Брони.`;
         break;
       }
       case "fact": {
         const dealt = dealDamageToBoss(st.dmg ?? 5, { pierce: true, direct: false });
-        window.GameSFX.hit();
+        sfx("hit");
         const hpPct = st.hp_pct ?? 0.5;
         if (b.hp <= b.max_hp * hpPct) {
           const eGain = st.energy ?? 1;
           h.energy += eGain;
+          sfx("energy");
           msg = `«${card.displayName}!» ${dealt} чистого урона + ${eGain} ОД (у врага <=${Math.round(hpPct * 100)}% HP)!`;
         } else {
           msg = `«${card.displayName}!» ${dealt} урона сквозь броню.`;
@@ -958,7 +1090,7 @@
         const w = st.weak ?? 2;
         b.weakTurns = Math.max(b.weakTurns, w);
         const dealt = dealDamageToBoss(st.dmg ?? 4, { pierce: true, direct: false });
-        window.GameSFX.click();
+        sfx("debuff");
         msg = `«${card.displayName}!» ${b.name} ослаблен (-35% на ${w} х., -${dealt} HP).`;
         break;
       }
@@ -968,7 +1100,8 @@
         const extraBlk = st.block ?? 5;
         addHeroBlock(stolen + extraBlk);
         const dealt = dealDamageToBoss(st.dmg ?? 9);
-        window.GameSFX.heavyHit();
+        sfx("heavyHit");
+        sfx("debuff");
         msg = `${card.displayName}! Украдено ${stolen} брони, ещё +${extraBlk} себе и -${dealt} HP!`;
         break;
       }
@@ -976,7 +1109,7 @@
         const p = st.poison ?? 5;
         b.poison += p;
         spawnFloat("boss-float-layer", `ЯД +${p}`, "dmg");
-        window.GameSFX.click();
+        sfx("poison");
         msg = `${card.displayName}! Наложено ${p} стаков Яда.`;
         break;
       }
@@ -1004,7 +1137,7 @@
         const dmg = Math.round((st.base ?? 12) + ratingScale * (st.mult ?? 1.5));
         const dealt = dealDamageToBoss(dmg, { direct: false });
         h.rage = Math.min(100, h.rage + (st.rage ?? 15));
-        window.GameSFX.heavyHit();
+        sfx("heavyHit");
         msg = `${card.displayName}: -${dealt} HP!`;
         break;
       }
@@ -1017,7 +1150,8 @@
         h.energy += eGain;
         h.rage = Math.min(100, h.rage + rg);
         spawnFloat("hero-float-layer", `-${selfD} HP`, "dmg");
-        window.GameSFX.heavyHit();
+        sfx("heavyHit");
+        sfx("energy");
         msg = `${card.displayName}! -${dealt} HP врагу, +${eGain} ОД и +${rg}% Ярости!`;
         break;
       }
@@ -1029,7 +1163,7 @@
         drawCards(dr);
         dealAnimationNeeded = true;
         spawnFloat("boss-float-layer", "+35% УР.", "crit");
-        window.GameSFX.click();
+        sfx("debuff");
         msg = `${card.displayName} на ${vl} х.! ${b.name} получает +35% урона (+${dr} к.).`;
         break;
       }
@@ -1127,7 +1261,7 @@
     showUltFx(dealt);
     spawnFloat("boss-float-layer", `-${dealt} РАЗНОС!`, "crit");
     spawnFloat("boss-float-layer", "СТАН!", "crit");
-    window.GameSFX.heavyHit();
+    sfx("ult");
     logMsg(`УЛЬТА «БИЙСКИЙ РАЗНОС»! -${dealt} чистого урона, +${ult.block} Брони и СТАН!`);
     if (!checkBattleOutcome(1150)) {
       renderBattle();
@@ -1204,7 +1338,8 @@
       b.poison += stacks;
       spawnFloat("boss-float-layer", `БУКЕТ -${dealt} / +${stacks} ЯД`, "crit");
       spawnFloat("hero-float-layer", "ДЕПРЕССИЯ -25%", "dmg");
-      window.GameSFX.heavyHit();
+      sfx("allyUlt");
+      sfx("poison");
       cutinTitle = `УЛЬТА · ${u.name}`;
       cutinEffect = `Венерический букет: -${dealt} ядом + ${stacks} Яда! Тане депрессия -25% (3 х.)`;
       msg = `УЛЬТА ЛИЗЫ «${u.name}»! Боссу -${dealt} ядом и +${stacks} Яда, Таня в депрессии (-25% ур., 3 х.)!`;
@@ -1225,7 +1360,8 @@
       const dealt = dealDamageToBoss(dmg, { pierce: true, direct: false, applyDepression: false });
       b.stunned = true;
       spawnFloat("boss-float-layer", `-${dealt} БИТА! СТАН!`, "crit");
-      window.GameSFX.heavyHit();
+      sfx("allyUlt");
+      sfx("stun");
       cutinTitle = `УЛЬТА · ${u.name}`;
       cutinEffect = `+${healed} HP, +${blk} Щит, чистка, -${dealt} ур. и СТАН!`;
       msg = `УЛЬТА РИТЫ «${u.name}»! +${healed} HP, +${blk} Щит, +1 ОД, чистка дебаффов, -${dealt} HP и СТАН!`;
@@ -1247,6 +1383,7 @@
         addHeroBlock(blk);
         h.reflectTurns = 1;
         const dealt = dealDamageToBoss(dmgVal, { pierce: true, direct: false, applyDepression: false });
+        sfx("ally", "liza");
         cutinTitle = "Черствая тварь";
         cutinEffect = `+${blk} Щита, Отражение 50% и -${dealt} HP!${ultNote}`;
         msg = `Лиза: «Я бессердечная черствая тварь!» (+${blk} Брони, Отражение, -${dealt} HP)${ultNote}`;
@@ -1256,7 +1393,8 @@
         b.weakTurns = Math.max(b.weakTurns, 2);
         const dmgVal = sk.dmg ?? 8;
         const dealt = dealDamageToBoss(dmgVal, { pierce: true, direct: false, applyDepression: false });
-        window.GameSFX.hit();
+        sfx("ally", "liza");
+        sfx("debuff");
         cutinTitle = "Где табличка?!";
         cutinEffect = `Сняла броню/ярость, -${dealt} HP и -35% АТК!${ultNote}`;
         msg = `Лиза: «Где табличка?! А минусы будут?!» (снята броня/ярость, -${dealt} HP, враг ослаблен)${ultNote}`;
@@ -1264,12 +1402,14 @@
         const base = (!b.isCreep && b.rating >= 8) ? (sk.dmg_high ?? 26) : (sk.dmg ?? 18);
         const dealt = dealDamageToBoss(base, { pierce: true, direct: false, applyDepression: false });
         b.weakTurns = Math.max(b.weakTurns, 2);
-        window.GameSFX.heavyHit();
+        sfx("ally", "rita");
+        sfx("heavyHit");
         cutinTitle = "Бита от бабушки";
         cutinEffect = `-${dealt} HP сквозь броню и -35% АТК врага!${ultNote}`;
         msg = `Рита с битой от бабушки! -${dealt} HP сквозь броню + враг ослаблен!${ultNote}`;
       } else if (skillId === "rita_carbonara") {
         const healed = healHero(sk.heal ?? 18);
+        sfx("ally", "rita");
         h.poison = 0;
         h.burn = 0;
         h.vulnerableTurns = 0;
@@ -1291,6 +1431,7 @@
 
   async function endTurn() {
     if (!state || state.busy) return;
+    sfx("endTurn");
     state.busy = true;
     selectedHandIdx = null;
     renderBattle();
@@ -1330,6 +1471,7 @@
         const pdmg = b.poison;
         b.hp = Math.max(0, b.hp - pdmg);
         spawnFloat("boss-float-layer", `-${pdmg} ЯД`, "dmg");
+        sfx("poison");
         b.poison = Math.max(0, b.poison - 1);
         if (checkBattleOutcome()) {
           finished = true;
@@ -1356,6 +1498,7 @@
             break;
           case "buff":
             b.block += m.block;
+            sfx("bossBuff");
             dealDamageToHero(m.dmg);
             break;
           case "multi":
@@ -1364,6 +1507,7 @@
             }
             break;
           case "buff_atk":
+            sfx("bossBuff");
             dealDamageToHero(m.dmg);
             b.atkBonus += m.atk_up;
             break;
@@ -1372,29 +1516,35 @@
             h.rage = Math.min(100, h.rage + 6);
             break;
           case "tax":
+            sfx("debuff");
             dealDamageToHero(m.dmg);
             h.cardTax = 1;
             break;
           case "drain":
+            sfx("bossBuff");
             dealDamageToHero(m.dmg);
             b.hp = Math.min(b.max_hp, b.hp + m.heal);
             spawnFloat("boss-float-layer", `+${m.heal}`, "heal");
             break;
           case "poison":
+            sfx("poison");
             dealDamageToHero(m.dmg);
             h.poison += m.poison;
             if (m.id === "chips" || m.id === "crunch_mic") h.healCut = true;
             break;
           case "burn":
+            sfx("bossBuff");
             b.block += m.block || 0;
             dealDamageToHero(m.dmg);
             h.burn = Math.max(h.burn, m.burn);
             break;
           case "lock":
+            sfx("debuff");
             dealDamageToHero(m.dmg);
             didLockAttack = true;
             break;
           case "evade":
+            sfx("bossBuff");
             b.block += m.block;
             b.evadeTurns = 1;
             dealDamageToHero(m.dmg);
@@ -1754,6 +1904,7 @@
     handEl.innerHTML = "";
     const shouldDeal = dealAnimationNeeded;
     dealAnimationNeeded = false;
+    if (shouldDeal) sfx("deal");
 
     state.hand.forEach((cid, idx) => {
       const card = getCardView(cid);
@@ -1777,11 +1928,11 @@
       `;
       div.onclick = () => {
         if (state.busy) return;
-        window.GameSFX.click();
         previewingUlt = false;
         if (selectedHandIdx === idx) {
           playHandCard(idx);
         } else {
+          sfx("cardSelect");
           selectedHandIdx = idx;
           renderCardPreview(card, cost, isLocked);
           renderBattle();
@@ -1824,9 +1975,65 @@
     }
   };
   $("btn-sound").onclick = () => {
+    sfx("unlockAudio");
     const on = window.GameSFX.toggle();
-    $("btn-sound").innerHTML = ico(on ? "sound" : "sound_off", "px-ico-md", "Звук");
+    syncSoundButtonIcon();
+    if (on) sfx("click");
   };
+  if ($("btn-settings")) $("btn-settings").onclick = openSettingsModal;
+  if ($("btn-menu-settings")) $("btn-menu-settings").onclick = openSettingsModal;
+  if ($("btn-close-settings")) $("btn-close-settings").onclick = closeSettingsModal;
+  if ($("btn-close-settings-done")) $("btn-close-settings-done").onclick = closeSettingsModal;
+
+  if ($("set-sfx-vol")) {
+    $("set-sfx-vol").oninput = (e) => {
+      sfx("setSfxVolume", Number(e.target.value) / 100);
+      syncSettingsUI();
+    };
+    $("set-sfx-vol").onchange = () => { sfx("unlockAudio"); sfx("click"); };
+  }
+  if ($("btn-sfx-down")) $("btn-sfx-down").onclick = () => { sfx("setSfxVolume", (sfx("getSfxVolume") ?? 0.75) - 0.1); syncSettingsUI(); sfx("click"); };
+  if ($("btn-sfx-up")) $("btn-sfx-up").onclick = () => { sfx("unlockAudio"); sfx("setSfxVolume", (sfx("getSfxVolume") ?? 0.75) + 0.1); syncSettingsUI(); sfx("click"); };
+
+  if ($("set-music-vol")) {
+    $("set-music-vol").oninput = (e) => {
+      sfx("unlockAudio");
+      sfx("setMusicVolume", Number(e.target.value) / 100);
+      syncSettingsUI();
+    };
+  }
+  if ($("btn-music-down")) $("btn-music-down").onclick = () => { sfx("setMusicVolume", (sfx("getMusicVolume") ?? 0.45) - 0.1); syncSettingsUI(); };
+  if ($("btn-music-up")) $("btn-music-up").onclick = () => { sfx("unlockAudio"); sfx("setMusicVolume", (sfx("getMusicVolume") ?? 0.45) + 0.1); syncSettingsUI(); };
+
+  if ($("btn-font-pixel")) $("btn-font-pixel").onclick = () => setFontMode("pixel");
+  if ($("btn-font-normal")) $("btn-font-normal").onclick = () => setFontMode("normal");
+
+  if ($("set-font-scale")) {
+    $("set-font-scale").oninput = (e) => setFontScalePct(e.target.value);
+    $("set-font-scale").onchange = () => sfx("click");
+  }
+  if ($("btn-font-smaller")) $("btn-font-smaller").onclick = () => { setFontScalePct(uiPrefs.fontScalePct - 5); sfx("click"); };
+  if ($("btn-font-larger")) $("btn-font-larger").onclick = () => { setFontScalePct(uiPrefs.fontScalePct + 5); sfx("click"); };
+  if ($("font-presets") && $("font-presets").children) {
+    Array.from($("font-presets").children).forEach((btn) => {
+      btn.onclick = () => {
+        if (btn.dataset && btn.dataset.scale) {
+          setFontScalePct(btn.dataset.scale);
+          sfx("click");
+        }
+      };
+    });
+  }
+  if ($("btn-reset-settings")) {
+    $("btn-reset-settings").onclick = () => {
+      sfx("setSfxVolume", 0.75);
+      sfx("setMusicVolume", 0.45);
+      uiPrefs = { fontMode: "pixel", fontScalePct: 100 };
+      saveUiPrefs();
+      applyUiSettings();
+      sfx("click");
+    };
+  }
   $("btn-home").onclick = () => {
     window.GameSFX.click();
     showScreen("menu");
@@ -1844,7 +2051,7 @@
   $("btn-dossier").onclick = () => { window.GameSFX.click(); showScreen("dossier"); };
 
   $("btn-story-next").onclick = () => {
-    window.GameSFX.click();
+    sfx("storyNext");
     if (!storyQueue) {
       closeStoryModal(true);
       return;
@@ -1928,6 +2135,7 @@
     }
   };
   $("btn-cancel-selected").onclick = () => {
+    sfx("cardCancel");
     selectedHandIdx = null;
     previewingUlt = false;
     $("card-preview").classList.add("hidden");
@@ -1953,6 +2161,9 @@
     }
   };
 
-  window.addEventListener("resize", () => { if (tutActive) positionTutorialUI(); });
+  window.addEventListener("resize", () => {
+    syncSettingsUI();
+    if (tutActive) positionTutorialUI();
+  });
   window.addEventListener("DOMContentLoaded", init);
 })();

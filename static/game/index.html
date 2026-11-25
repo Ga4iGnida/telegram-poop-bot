@@ -48,6 +48,7 @@
       <div class="topbar-actions">
         <button id="btn-help" class="icon-btn icon-btn-txt" title="Обучение">?</button>
         <button id="btn-sound" class="icon-btn" title="Звук"><img src="/game/assets/icons/icon_sound.png" class="px-ico-md" alt="Звук" /></button>
+        <button id="btn-settings" class="icon-btn" title="Настройки"><img src="/game/assets/icons/icon_settings.png" class="px-ico-md" alt="Настройки" /></button>
         <button id="btn-home" class="icon-btn" title="Меню"><img src="/game/assets/icons/icon_home.png" class="px-ico-md" alt="Меню" /></button>
       </div>
     </header>
@@ -78,6 +79,7 @@
             <button id="btn-dossier" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_poop.png" class="px-ico-md" alt="" /></span><span>ДОСЬЕ (1-10)</span></button>
             <button id="btn-leaderboard" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_trophy.png" class="px-ico-md" alt="" /></span><span>РЕЙТИНГ</span></button>
           </div>
+          <button id="btn-menu-settings" class="btn-secondary menu-wide-btn"><span class="btn-ico"><img src="/game/assets/icons/icon_settings.png" class="px-ico-md" alt="" /></span><span>НАСТРОЙКИ · ЗВУК И ШРИФТ</span></button>
         </div>
       </div>
     </section>
@@ -249,6 +251,82 @@
         <div id="enemy-modal-intro" class="enemy-modal-intro"></div>
         <div class="enemy-moves-title">ПРИЁМЫ ВРАГА:</div>
         <div id="enemy-modal-moves" class="enemy-moves-list"></div>
+      </div>
+    </div>
+
+    <!-- SETTINGS MODAL -->
+    <div id="modal-settings" class="modal modal-settings hidden">
+      <div class="modal-box settings-box">
+        <div class="modal-head">
+          <h3><img src="/game/assets/icons/icon_settings.png" class="px-ico-md" alt="" /> НАСТРОЙКИ</h3>
+          <button id="btn-close-settings" class="btn-small">X</button>
+        </div>
+
+        <div class="settings-list">
+          <div class="setting-row">
+            <div class="setting-label">
+              <span><img src="/game/assets/icons/icon_sound.png" class="px-ico-sm" alt="" /> Эффекты (SFX)</span>
+              <strong id="val-sfx-vol">75%</strong>
+            </div>
+            <div class="slider-row">
+              <button id="btn-sfx-down" class="btn-small step-btn">-</button>
+              <input id="set-sfx-vol" class="range-slider" type="range" min="0" max="100" step="5" value="75" />
+              <button id="btn-sfx-up" class="btn-small step-btn">+</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <span><img src="/game/assets/icons/icon_music.png" class="px-ico-sm" alt="" /> Фоновая музыка</span>
+              <strong id="val-music-vol">45%</strong>
+            </div>
+            <div class="slider-row">
+              <button id="btn-music-down" class="btn-small step-btn">-</button>
+              <input id="set-music-vol" class="range-slider" type="range" min="0" max="100" step="5" value="45" />
+              <button id="btn-music-up" class="btn-small step-btn">+</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <span>Стиль текста</span>
+              <strong id="val-font-mode">Пиксельный</strong>
+            </div>
+            <div class="seg-group">
+              <button id="btn-font-pixel" class="seg-btn active" data-font="pixel">ПИКСЕЛЬНЫЙ</button>
+              <button id="btn-font-normal" class="seg-btn" data-font="normal">ОБЫЧНЫЙ</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <span>Размер шрифта</span>
+              <strong id="val-font-scale">100%</strong>
+            </div>
+            <div class="slider-row">
+              <button id="btn-font-smaller" class="btn-small step-btn">A-</button>
+              <input id="set-font-scale" class="range-slider" type="range" min="80" max="135" step="5" value="100" />
+              <button id="btn-font-larger" class="btn-small step-btn">A+</button>
+            </div>
+            <div class="seg-group seg-4" id="font-presets">
+              <button class="seg-btn" data-scale="85">Мелкий</button>
+              <button class="seg-btn active" data-scale="100">Норм</button>
+              <button class="seg-btn" data-scale="115">Крупн.</button>
+              <button class="seg-btn" data-scale="130">Макс</button>
+            </div>
+            <div id="settings-screen-info" class="muted settings-hint">Автомасштаб под экран: 100%</div>
+          </div>
+
+          <div class="settings-preview-box">
+            <strong>Пример текста на экране</strong>
+            <div class="muted">15 урона. Шанс 25% оглушить бывшего на 1 ход.</div>
+          </div>
+        </div>
+
+        <div class="settings-actions">
+          <button id="btn-reset-settings" class="btn-small">Сброс</button>
+          <button id="btn-close-settings-done" class="btn-play">ГОТОВО</button>
+        </div>
       </div>
     </div>
 
