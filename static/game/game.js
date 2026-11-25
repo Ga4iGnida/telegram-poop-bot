@@ -1224,7 +1224,7 @@
     const comboStacks = isPreview ? (h.combo || 0) : Math.max(0, (h.combo || 0) - 1);
     let chance = 0.08 + comboStacks * 0.04 + (h.critNextBonus || 0);
     if (h.critBuffTurns > 0) chance += 0.20;
-    if (h.berserkReady) chance += 0.30;
+    if (h.berserkReady) chance += 0.20;
     if (b && b.vulnTurns > 0) chance += 0.20;
     if (b && b.phase2 && b.phase2Cfg && b.phase2Cfg.anti_crit && b.block > 0) {
       chance -= b.phase2Cfg.anti_crit;
@@ -1242,7 +1242,7 @@
     if (!h) return 1.0;
     const comboStacks = isPreview ? (h.combo || 0) : Math.max(0, (h.combo || 0) - 1);
     let mult = 1.0 + Math.min(0.20, comboStacks * 0.05);
-    if (h.berserkReady) mult += 0.45;
+    if (h.berserkReady) mult += 0.30;
     if (h.depressionTurns > 0) mult *= 0.75;
     if (b && b.vulnTurns > 0) mult *= 1.35;
     return mult;
@@ -1266,10 +1266,10 @@
 
     if (cat === "toxic") {
       if (b.hp > 0) {
-        const extraP = Math.max(6, b.poison);
+        const extraP = 5;
         b.poison += extraP;
         b.weakTurns = Math.max(b.weakTurns, 1);
-        const sd = dealDamageToBoss(8, { pierce: true, direct: false, applyDepression: false });
+        const sd = dealDamageToBoss(6, { pierce: true, direct: false, applyDepression: false });
         spawnFloat("boss-float-layer", `СУПЕР-ЯД +${extraP}!`, "crit");
         playAnimeFX("poison", "boss-float-layer", { label: "СУПЕР-ЯД!", color: "#a4ff54" });
         flashScreenOverlay("anime-speedlines", 500);
@@ -1278,20 +1278,19 @@
       }
     } else if (cat === "attack") {
       h.berserkReady = true;
-      h.rage = Math.min(100, h.rage + 12);
-      spawnFloat("hero-float-layer", "НАТИСК +45%!", "crit");
-      playAnimeFX("energy", "hero-float-layer", { label: "НАТИСК +45%!", color: "#ffcf5c" });
+      h.rage = Math.min(100, h.rage + 10);
+      spawnFloat("hero-float-layer", "НАТИСК +30%!", "crit");
+      playAnimeFX("energy", "hero-float-layer", { label: "НАТИСК +30%!", color: "#ffcf5c" });
       flashScreenOverlay("anime-speedlines", 460);
       sfx("energy");
-      logMsg("СИНЕРГИЯ «БИЙСКИЙ НАТИСК»! Следующая атака: +45% урона, +30% Крита и +12% Ярости!");
+      logMsg("СИНЕРГИЯ «БИЙСКИЙ НАТИСК»! Следующая атака: +30% урона, +20% Крита и +10% Ярости!");
     } else if (cat === "guard") {
-      addHeroBlock(10);
-      healHero(4);
+      addHeroBlock(8);
       h.energy += 1;
       spawnFloat("hero-float-layer", "+1 ОД ОБОРОНА!", "shield");
       playAnimeFX("barrier", "hero-float-layer", { label: "ОБОРОНА +1 ОД!" });
       sfx("energy");
-      logMsg("СИНЕРГИЯ «ГЛУХАЯ ОБОРОНА»! +10 Брони, +4 HP и +1 ОД!");
+      logMsg("СИНЕРГИЯ «ГЛУХАЯ ОБОРОНА»! +8 Брони и +1 ОД!");
     }
   }
 
@@ -1333,7 +1332,7 @@
       dmg = Math.round(dmg * (1 + Math.min(0.20, (h.combo - 1) * 0.05)));
     }
     if (direct && h.berserkReady) {
-      dmg = Math.round(dmg * 1.45);
+      dmg = Math.round(dmg * 1.30);
     }
     if (applyDepression && h.depressionTurns > 0) dmg = Math.round(dmg * 0.75);
     if (b.vulnTurns > 0) dmg = Math.round(dmg * 1.35);
