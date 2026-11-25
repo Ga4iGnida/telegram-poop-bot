@@ -3195,7 +3195,7 @@ async def game_index_handler(request):
     index_path = STATIC_GAME_DIR / "index.html"
     if not index_path.exists():
         return web.Response(text="Game UI not built yet", status=404)
-    return web.FileResponse(index_path)
+    return web.FileResponse(index_path, headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
 async def game_config_api(request):
