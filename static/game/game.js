@@ -5,6 +5,7 @@
   let CONFIG = null;
   let PLAYER = { user_id: 0, username: "", display_name: "Гость", authorized: false, stats: null };
   let LEADERBOARD = [];
+  let ENDLESS_LEADERBOARD = [];
   let TOTAL_PLAYERS = 0;
   let PLAYER_RANK = null;
 
@@ -632,6 +633,7 @@
           } catch (_) {}
         }
         LEADERBOARD = data.leaderboard || [];
+        ENDLESS_LEADERBOARD = data.endless_leaderboard || [];
         TOTAL_PLAYERS = data.total_players || 0;
         PLAYER_RANK = data.player_rank || null;
         if (data.raid) RAID_STATE = data.raid;
@@ -1115,9 +1117,9 @@
     if (lbTab === "endless") {
       const head = document.createElement("div");
       head.className = "dossier-item";
-      head.innerHTML = `<div class="dossier-meta">Бесконечный режим · Общий топ по очкам (Игроков: ${TOTAL_PLAYERS || LEADERBOARD.length})</div>`;
+      head.innerHTML = `<div class="dossier-meta">Бесконечный режим · Отдельный рейтинг по волнам и очкам</div>`;
       list.appendChild(head);
-      const rows = LEADERBOARD.slice().sort((a, b) => (b.best_score || 0) - (a.best_score || 0));
+      const rows = ENDLESS_LEADERBOARD || [];
       if (!rows.length) {
         const empty = document.createElement("div");
         empty.className = "dossier-item";
@@ -1125,7 +1127,7 @@
         list.appendChild(empty);
         return;
       }
-      rows.forEach((r, idx) => {
+      rows.forEach((r) => {
         const isMe = PLAYER.user_id && r.user_id === PLAYER.user_id;
         const div = document.createElement("div");
         div.className = `lb-item ${isMe ? "lb-me" : ""}`;
@@ -1133,11 +1135,11 @@
         const crown = r.raid_crown ? ` <img src="/game/assets/icons/icon_crown.png" class="px-ico-sm crown-ico" title="Топ-${r.raid_crown} рейда" alt="Корона" />` : "";
         div.innerHTML = `
           <div>
-            <strong>#${idx + 1} ${escHtml(r.display_name)}${uname}${crown}</strong>
-            <div class="muted">Рекорд: ${r.best_score} · Побед в сюжете: ${r.wins_count}</div>
+            <strong>#${r.rank} ${escHtml(r.display_name)}${uname}${crown}</strong>
+            <div class="muted">Макс волна: ${r.endless_best_wave || 0}</div>
           </div>
           <div style="text-align:right;">
-            <strong style="color:#c49bff;font-size:15px;font-family:var(--font-pixel);">${r.best_score}</strong>
+            <strong style="color:#c49bff;font-size:15px;font-family:var(--font-pixel);">${r.endless_best_score || 0}</strong>
             <div class="muted">очков</div>
           </div>
         `;
@@ -3675,6 +3677,7 @@
           const upg = upgradeRandomRaidCard();
           if (upg) {
             sfx("cardSelect");
+            spawnFloat("hero-float-layer", `АП: ${upg.name} +1!`, "crit");
             playAnimeFX("crit", "boss-float-layer", { label: `АП: ${upg.name} +1!` });
             logMsg(`Прокачка колоды (5 ходов): «${upg.name}» улучшена!`);
           }
@@ -3908,13 +3911,16 @@
           stage: stageReached,
           won,
           turns: Math.max(1, state.totalTurns),
-          damage: state.totalDamage
+          damage: state.totalDamage,
+          mode: state.mode || "story",
+          endless_wave: state.endlessWave || 0
         })
       });
       const data = await resp.json();
       if (data.ok) {
         if (data.stats) PLAYER.stats = data.stats;
         if (data.leaderboard) LEADERBOARD = data.leaderboard;
+        if (data.endless_leaderboard) ENDLESS_LEADERBOARD = data.endless_leaderboard;
         if (data.total_players) TOTAL_PLAYERS = data.total_players;
         if (data.player_rank) PLAYER_RANK = data.player_rank;
         renderMenuProfile();
@@ -4416,6 +4422,7 @@
       const d = await r.json();
       if (d.ok) {
         LEADERBOARD = d.leaderboard;
+        if (d.endless_leaderboard) ENDLESS_LEADERBOARD = d.endless_leaderboard;
         if (d.total_players) TOTAL_PLAYERS = d.total_players;
       }
     } catch (_) {}

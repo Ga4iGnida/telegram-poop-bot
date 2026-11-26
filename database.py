@@ -125,9 +125,13 @@ def init_db():
                             best_turns INTEGER DEFAULT 9999,
                             total_runs INTEGER DEFAULT 0,
                             total_damage INTEGER DEFAULT 0,
+                            endless_best_score INTEGER DEFAULT 0,
+                            endless_best_wave INTEGER DEFAULT 0,
                             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                         );
                     """)
+                    cur.execute("ALTER TABLE game_scores ADD COLUMN IF NOT EXISTS endless_best_score INTEGER DEFAULT 0;")
+                    cur.execute("ALTER TABLE game_scores ADD COLUMN IF NOT EXISTS endless_best_wave INTEGER DEFAULT 0;")
                     cur.execute("""
                         CREATE TABLE IF NOT EXISTS chat_members (
                             chat_id BIGINT,
@@ -237,9 +241,16 @@ def init_db():
                     best_turns INTEGER DEFAULT 9999,
                     total_runs INTEGER DEFAULT 0,
                     total_damage INTEGER DEFAULT 0,
+                    endless_best_score INTEGER DEFAULT 0,
+                    endless_best_wave INTEGER DEFAULT 0,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            gs_cols = {r[1] for r in conn.execute("PRAGMA table_info(game_scores)").fetchall()}
+            if "endless_best_score" not in gs_cols:
+                conn.execute("ALTER TABLE game_scores ADD COLUMN endless_best_score INTEGER DEFAULT 0")
+            if "endless_best_wave" not in gs_cols:
+                conn.execute("ALTER TABLE game_scores ADD COLUMN endless_best_wave INTEGER DEFAULT 0")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS game_saves (
                     user_id INTEGER PRIMARY KEY,
@@ -1014,7 +1025,9 @@ def submit_game_run(
     stage: int,
     won: bool,
     turns: int,
-    damage: int
+    damage: int,
+    mode: str = "story",
+    endless_wave: int = 0,
 ) -> dict:
     clean_user = (username or "").strip().lstrip("@")
     clean_name = (display_name or clean_user or f"Игрок {user_id}")[:120]
@@ -1022,8 +1035,13 @@ def submit_game_run(
     stage = max(0, min(8, int(stage)))
     turns = max(1, int(turns))
     damage = max(0, int(damage))
-    win_inc = 1 if won else 0
-    win_turns = turns if won else 9999
+    is_endless = (mode == "endless")
+    e_score = score if is_endless else 0
+    e_wave = max(0, int(endless_wave)) if is_endless else 0
+    s_score = 0 if is_endless else score
+    s_stage = 0 if is_endless else stage
+    win_inc = 0 if is_endless else (1 if won else 0)
+    win_turns = turns if (won and not is_endless) else 9999
 
     if is_postgres():
         try:
@@ -1031,8 +1049,8 @@ def submit_game_run(
                 with conn.cursor() as cur:
                     cur.execute("""
                         INSERT INTO game_scores
-                            (user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage, updated_at)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, 1, %s, CURRENT_TIMESTAMP)
+                            (user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage, endless_best_score, endless_best_wave, updated_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s, CURRENT_TIMESTAMP)
                         ON CONFLICT (user_id) DO UPDATE SET
                             username = EXCLUDED.username,
                             display_name = EXCLUDED.display_name,
@@ -1042,8 +1060,10 @@ def submit_game_run(
                             best_turns = LEAST(game_scores.best_turns, EXCLUDED.best_turns),
                             total_runs = game_scores.total_runs + 1,
                             total_damage = game_scores.total_damage + EXCLUDED.total_damage,
+                            endless_best_score = GREATEST(COALESCE(game_scores.endless_best_score, 0), EXCLUDED.endless_best_score),
+                            endless_best_wave = GREATEST(COALESCE(game_scores.endless_best_wave, 0), EXCLUDED.endless_best_wave),
                             updated_at = CURRENT_TIMESTAMP;
-                    """, (user_id, clean_user, clean_name, score, stage, win_inc, win_turns, damage))
+                    """, (user_id, clean_user, clean_name, s_score, s_stage, win_inc, win_turns, damage, e_score, e_wave))
                 conn.commit()
         except Exception as e:
             logging.error(f"Ошибка сохранения результата игры в PG: {e}")
@@ -1052,8 +1072,8 @@ def submit_game_run(
             with sqlite3.connect(DB_PATH) as conn:
                 conn.execute("""
                     INSERT INTO game_scores
-                        (user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP)
+                        (user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage, endless_best_score, endless_best_wave, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, CURRENT_TIMESTAMP)
                     ON CONFLICT(user_id) DO UPDATE SET
                         username = excluded.username,
                         display_name = excluded.display_name,
@@ -1063,8 +1083,10 @@ def submit_game_run(
                         best_turns = MIN(game_scores.best_turns, excluded.best_turns),
                         total_runs = game_scores.total_runs + 1,
                         total_damage = game_scores.total_damage + excluded.total_damage,
+                        endless_best_score = MAX(COALESCE(game_scores.endless_best_score, 0), excluded.endless_best_score),
+                        endless_best_wave = MAX(COALESCE(game_scores.endless_best_wave, 0), excluded.endless_best_wave),
                         updated_at = CURRENT_TIMESTAMP;
-                """, (user_id, clean_user, clean_name, score, stage, win_inc, win_turns, damage))
+                """, (user_id, clean_user, clean_name, s_score, s_stage, win_inc, win_turns, damage, e_score, e_wave))
                 conn.commit()
         except Exception as e:
             logging.error(f"Ошибка сохранения результата игры в SQLite: {e}")
@@ -1159,6 +1181,50 @@ def get_game_leaderboard(limit: int = 50) -> list[dict]:
             "best_turns": row[6] if row[6] and row[6] < 9999 else None,
             "total_runs": row[7] or 0,
             "total_damage": row[8] or 0,
+            "raid_crown": top3_crowns.get(row[0], 0),
+        })
+    return res
+
+
+def get_endless_leaderboard(limit: int = 50) -> list[dict]:
+    query = """
+        SELECT user_id, username, display_name, COALESCE(endless_best_score, 0), COALESCE(endless_best_wave, 0)
+        FROM game_scores
+        WHERE COALESCE(endless_best_score, 0) > 0 OR COALESCE(endless_best_wave, 0) > 0
+        ORDER BY endless_best_wave DESC, endless_best_score DESC, user_id ASC
+        LIMIT %s;
+    """ if is_postgres() else """
+        SELECT user_id, username, display_name, COALESCE(endless_best_score, 0), COALESCE(endless_best_wave, 0)
+        FROM game_scores
+        WHERE COALESCE(endless_best_score, 0) > 0 OR COALESCE(endless_best_wave, 0) > 0
+        ORDER BY endless_best_wave DESC, endless_best_score DESC, user_id ASC
+        LIMIT ?;
+    """
+    rows = []
+    try:
+        if is_postgres():
+            with get_pg_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(query, (limit,))
+                    rows = cur.fetchall()
+        else:
+            with sqlite3.connect(DB_PATH) as conn:
+                cur = conn.cursor()
+                cur.execute(query, (limit,))
+                rows = cur.fetchall()
+    except Exception as e:
+        logging.error(f"Ошибка чтения рейтинга бесконечного режима: {e}")
+
+    top3_crowns = get_raid_top3_ids("vlad_husband")
+    res = []
+    for idx, row in enumerate(rows, 1):
+        res.append({
+            "rank": idx,
+            "user_id": row[0],
+            "username": row[1] or "",
+            "display_name": row[2] or "Игрок",
+            "endless_best_score": row[3] or 0,
+            "endless_best_wave": row[4] or 0,
             "raid_crown": top3_crowns.get(row[0], 0),
         })
     return res

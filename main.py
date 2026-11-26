@@ -73,6 +73,7 @@ from database import (
     save_db_admin_data,
     submit_game_run,
     get_game_leaderboard,
+    get_endless_leaderboard,
     get_game_leaderboard_meta,
     get_player_game_stats,
     get_game_overrides,
@@ -1751,16 +1752,38 @@ def build_game_reply_markup() -> InlineKeyboardMarkup:
 
 
 def _build_leaderboard_refresh_markup(tab: str = "global") -> InlineKeyboardMarkup:
-    is_raid = (tab == "raid")
-    g_txt = "✅ 🏆 Глобальный" if not is_raid else "🏆 Глобальный"
-    r_txt = "✅ 👑 Ивент: Владосос" if is_raid else "👑 Ивент: Владосос"
+    g_txt = "✅ 🏆 Сюжет" if tab == "global" else "🏆 Сюжет"
+    e_txt = "✅ ♾ Бесконечный" if tab == "endless" else "♾ Бесконечный"
+    r_txt = "✅ 👑 Ивент" if tab == "raid" else "👑 Ивент"
     return InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(text=g_txt, callback_data="game_leaderboard_tab:global"),
+            InlineKeyboardButton(text=e_txt, callback_data="game_leaderboard_tab:endless"),
             InlineKeyboardButton(text=r_txt, callback_data="game_leaderboard_tab:raid"),
         ],
-        [InlineKeyboardButton(text="🔄 Обновить", callback_data=f"game_leaderboard_refresh:{'raid' if is_raid else 'global'}")],
+        [InlineKeyboardButton(text="🔄 Обновить", callback_data=f"game_leaderboard_refresh:{tab}")],
     ])
+
+
+def format_endless_leaderboard_text(
+    rows: list[dict],
+    requester_id: int | None = None,
+) -> str:
+    header = "♾ <b>РЕЙТИНГ: БЕСКОНЕЧНЫЙ РЕЖИМ</b>\n"
+    if not rows:
+        return header + "\nПока пусто. Зайди в Бесконечный режим и поставь рекорд!"
+    medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+    lines = [header]
+    for r in rows[:15]:
+        m = medals.get(r["rank"], f"{r['rank']}.")
+        name = html.escape((r.get("display_name") or "Игрок").strip() or "Игрок")
+        if r.get("username"):
+            name += f" (@{html.escape(r['username'])})"
+        you = " ⬅️ ТЫ" if requester_id and r["user_id"] == requester_id else ""
+        lines.append(
+            f"{m} <b>{name}</b> — Волна <b>{r.get('endless_best_wave', 0)}</b> · <b>{r.get('endless_best_score', 0)}</b> очк.{you}"
+        )
+    return "\n".join(lines)
 
 
 def format_raid_leaderboard_text(
@@ -1997,12 +2020,15 @@ async def cb_game_leaderboard(callback: CallbackQuery):
 async def cb_game_leaderboard_refresh(callback: CallbackQuery):
     uid = callback.from_user.id
     data = getattr(callback, "data", "") or ""
-    tab = "raid" if data.endswith(":raid") else "global"
+    tab = "raid" if data.endswith(":raid") else ("endless" if data.endswith(":endless") else "global")
     is_tab_switch = data.startswith("game_leaderboard_tab:")
     if tab == "raid":
         rows = get_raid_leaderboard("vlad_husband", limit=15)
         ev = get_raid_event("vlad_husband")
         text = format_raid_leaderboard_text(rows, requester_id=uid, ev=ev)
+    elif tab == "endless":
+        rows = get_endless_leaderboard(limit=15)
+        text = format_endless_leaderboard_text(rows, requester_id=uid)
     else:
         rows = get_game_leaderboard(limit=15)
         meta = get_game_leaderboard_meta(uid)
@@ -3388,6 +3414,7 @@ async def game_config_api(request):
         "raid_leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
         "game": get_client_game_config(),
         "leaderboard": get_game_leaderboard(limit=50),
+        "endless_leaderboard": get_endless_leaderboard(limit=50),
         "total_players": lb_meta["total_players"],
         "player_rank": lb_meta["player_rank"]
     })
@@ -3417,6 +3444,7 @@ async def game_leaderboard_api(request):
     return web.json_response({
         "ok": True,
         "leaderboard": get_game_leaderboard(limit=50),
+        "endless_leaderboard": get_endless_leaderboard(limit=50),
         "total_players": lb_meta["total_players"],
         "player_rank": None
     })
@@ -3451,6 +3479,7 @@ async def game_score_api(request):
             "stats": get_player_game_stats(uid),
             "tg_synced": False,
             "leaderboard": get_game_leaderboard(limit=50),
+        "endless_leaderboard": get_endless_leaderboard(limit=50),
             "total_players": lb_meta["total_players"],
             "player_rank": lb_meta["player_rank"],
         })
@@ -3464,6 +3493,8 @@ async def game_score_api(request):
         won=won,
         turns=turns,
         damage=damage,
+        mode=str(body.get("mode", "story")),
+        endless_wave=max(0, min(9999, int(body.get("endless_wave", 0) or 0))),
     )
 
     # Синхронизация со встроенным рейтингом Telegram HTML5 Game (если игра запущена через sendGame)
@@ -3495,6 +3526,7 @@ async def game_score_api(request):
         "stats": stats,
         "tg_synced": tg_synced,
         "leaderboard": get_game_leaderboard(limit=50),
+        "endless_leaderboard": get_endless_leaderboard(limit=50),
         "total_players": lb_meta["total_players"],
         "player_rank": lb_meta["player_rank"]
     })
