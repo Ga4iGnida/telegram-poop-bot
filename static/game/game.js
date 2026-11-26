@@ -1271,7 +1271,7 @@
       state.allies.rita.cd = CONFIG.allies.rita.initial_cd ?? 1;
     }
 
-    const creepMech = isCreep ? (tpl.mechanic || null) : null;
+    const creepMech = tpl.mechanic || null;
     state.boss = {
       ...tpl,
       moves: (tpl.moves || []).map((m) => ({ ...m })),
@@ -1585,7 +1585,7 @@
     if (h.vulnerableTurns > 0) dmg = Math.round(dmg * 1.25);
     dmg = Math.max(0, dmg);
 
-    const creepPierce = (b.mechanic && b.mechanic.id === "pierce_30") ? 0.70 : 1.0;
+    const creepPierce = (b.mechanic && b.mechanic.id === "pierce_30") ? 0.70 : (b.mechanic && b.mechanic.id === "pierce_25") ? 0.75 : 1.0;
     const effectiveBlock = pierceHalf ? Math.floor(h.block / 2) : Math.floor(h.block * creepPierce);
     const blocked = Math.min(effectiveBlock, dmg);
     h.block = Math.max(0, h.block - blocked);
@@ -2350,6 +2350,13 @@
           } else if (b.mechanic.id === "cleanse_debuff") {
             if (b.poison > 0) b.poison = Math.max(0, b.poison - 1);
             if (b.vulnTurns > 0) b.vulnTurns = Math.max(0, b.vulnTurns - 1);
+          } else if (b.mechanic.id === "shield_regen_hp" && b.block > 0) {
+            const rh = b.mechanic.val || 6;
+            b.hp = Math.min(b.max_hp, b.hp + rh);
+            spawnFloat("boss-float-layer", `+${rh} HP`, "heal");
+          } else if (b.mechanic.id === "enrage_turn" && !b.stunned && b.weakTurns === 0) {
+            b.atkBonus += (b.mechanic.val || 2);
+            spawnFloat("boss-float-layer", `+${b.mechanic.val || 2} АТК`, "crit");
           }
         }
         b.tempAtkBonus = 0;
