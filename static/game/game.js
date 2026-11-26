@@ -3674,13 +3674,7 @@
         state.raid.turnsSinceUpgrade = (state.raid.turnsSinceUpgrade || 0) + 1;
         if (state.raid.turnsSinceUpgrade >= 5) {
           state.raid.turnsSinceUpgrade = 0;
-          const upg = upgradeRandomRaidCard();
-          if (upg) {
-            sfx("cardSelect");
-            spawnFloat("hero-float-layer", `АП: ${upg.name} +1!`, "crit");
-            playAnimeFX("crit", "boss-float-layer", { label: `АП: ${upg.name} +1!` });
-            logMsg(`Прокачка колоды (5 ходов): «${upg.name}» улучшена!`);
-          }
+          state.raid._openReward = true;
         }
       }
       if (state.mode === "raid") syncRaidToServer(false);
@@ -3721,12 +3715,23 @@
         renderBattle();
         saveRunProgress();
         advanceTutorial("end_turn");
+        if (state.mode === "raid" && state.raid && state.raid._openReward) {
+          state.raid._openReward = false;
+          openRewardScreen({ isCreep: true, name: "Прокачка (5 ходов)", rating: 0 }, 0);
+        }
       }
     }
   }
 
   function advanceAfterReward() {
     state.pendingReward = null;
+    if (state.mode === "raid") {
+      state.busy = false;
+      showScreen("battle");
+      renderBattle();
+      syncRaidToServer(false);
+      return;
+    }
     if (state.mode === "endless") {
       state.endlessWave = (state.endlessWave || 1) + 1;
       startEncounter(0, 0);
