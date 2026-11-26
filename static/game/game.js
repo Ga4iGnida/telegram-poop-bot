@@ -279,6 +279,7 @@
   const screens = {
     menu: $("screen-menu"),
     story: $("screen-story"),
+    deckbuilder: $("screen-deckbuilder"),
     dossier: $("screen-dossier"),
     leaderboard: $("screen-leaderboard"),
     battle: $("screen-battle"),
@@ -2825,7 +2826,7 @@
       container.appendChild(btn);
     });
 
-    const restHeal = defeatedEnemy.isCreep ? 10 : 20;
+    const restHeal = defeatedEnemy.isCreep ? 12 : 22;
     const restBtn = document.createElement("button");
     restBtn.className = "reward-choice";
     restBtn.innerHTML = `
