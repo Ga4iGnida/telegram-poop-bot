@@ -130,9 +130,17 @@
         <button class="btn-small" data-goto="menu">← Назад</button>
       </div>
       <div class="db-summary-bar">
-        <span id="db-count-badge">Выбрано: 10 / 10</span>
+        <span id="db-count-badge">Обычные: 10 / 10</span>
         <span id="db-leg-badge">Легенда: 0 / 1</span>
         <button id="btn-db-reset" class="btn-small">Сброс</button>
+      </div>
+      <div id="db-filters" class="db-filters">
+        <button class="db-filter-btn active" data-filter="all">Все</button>
+        <button class="db-filter-btn" data-filter="attack">Урон</button>
+        <button class="db-filter-btn" data-filter="defense">Щит</button>
+        <button class="db-filter-btn" data-filter="debuff">Яд/Дебафф</button>
+        <button class="db-filter-btn" data-filter="support">Хил/Сап</button>
+        <button class="db-filter-btn" data-filter="legendary">Легенды</button>
       </div>
       <div id="deckbuilder-list" class="scroll-list db-grid"></div>
     </section>
@@ -273,6 +281,7 @@
             <img class="deck-back-mini" src="/game/assets/card_back.jpg" alt="Колода" />
             <span id="deck-counts" class="deck-counts">Колода: 10 | Сброс: 0</span>
           </div>
+          <button id="btn-hand-sort" class="btn-small btn-sort" title="Сортировка карт в руке">Сорт: Порядок</button>
           <button id="btn-end-turn" class="btn-end-turn"><span class="btn-ico"><img src="/game/assets/icons/icon_next.png" class="px-ico-md" alt="" /></span><span>КОНЕЦ ХОДА</span></button>
         </div>
       </div>

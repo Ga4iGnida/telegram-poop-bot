@@ -27,7 +27,7 @@
   }
 
   const UI_PREFS_KEY = "tanya_ui_prefs_v1";
-  let uiPrefs = { fontMode: "pixel", fontScalePct: 100, introEnabled: true };
+  let uiPrefs = { fontMode: "pixel", fontScalePct: 100, introEnabled: true, handSort: "none" };
 
   function loadUiPrefs() {
     try {
@@ -39,6 +39,7 @@
         uiPrefs.fontScalePct = Math.max(80, Math.min(135, Math.round(p.fontScalePct)));
       }
       if (typeof p.introEnabled === "boolean") uiPrefs.introEnabled = p.introEnabled;
+      if (p.handSort === "none" || p.handSort === "cost_desc" || p.handSort === "type") uiPrefs.handSort = p.handSort;
     } catch (_) {}
   }
 
@@ -1136,35 +1137,78 @@
     return out;
   }
 
+  function getDefaultStarterDeckObj() {
+    return { cards: getDefaultStarterDeck(), legendary: null };
+  }
+
   function getDeckSaveKey() {
     const uid = (PLAYER && PLAYER.user_id) ? PLAYER.user_id : "guest";
     return `tanya_custom_deck_${uid}`;
   }
 
+  function normalizeCustomDeck(rawObj) {
+    const fallback = getDefaultStarterDeckObj();
+    if (!CONFIG || !CONFIG.cards || !rawObj) return fallback;
+    if (Array.isArray(rawObj)) {
+      const cards = [];
+      let legendary = null;
+      for (const cid of rawObj) {
+        const c = CONFIG.cards[cid];
+        if (!c) return fallback;
+        if (c.rarity === "legendary") {
+          if (legendary) return fallback;
+          legendary = cid;
+        } else {
+          cards.push(cid);
+        }
+      }
+      if (cards.length !== 10) return fallback;
+      return { cards, legendary };
+    }
+    if (typeof rawObj === "object" && Array.isArray(rawObj.cards)) {
+      const cards = [];
+      for (const cid of rawObj.cards) {
+        const c = CONFIG.cards[cid];
+        if (!c || c.rarity === "legendary") return fallback;
+        cards.push(cid);
+      }
+      if (cards.length !== 10) return fallback;
+      let legendary = null;
+      if (rawObj.legendary) {
+        const lc = CONFIG.cards[rawObj.legendary];
+        if (!lc || lc.rarity !== "legendary") return fallback;
+        legendary = rawObj.legendary;
+      }
+      return { cards, legendary };
+    }
+    return fallback;
+  }
+
   function loadCustomDeck() {
-    const fallback = getDefaultStarterDeck();
+    const fallback = getDefaultStarterDeckObj();
     if (!CONFIG || !CONFIG.cards) return fallback;
     try {
       const raw = localStorage.getItem(getDeckSaveKey());
       if (!raw) return fallback;
-      const arr = JSON.parse(raw);
-      if (!Array.isArray(arr) || arr.length !== 10) return fallback;
-      let legCount = 0;
-      for (const cid of arr) {
-        const c = CONFIG.cards[cid];
-        if (!c) return fallback;
-        if (c.rarity === "legendary") legCount++;
-      }
-      if (legCount > 1) return fallback;
-      return arr;
+      return normalizeCustomDeck(JSON.parse(raw));
     } catch (_) {
       return fallback;
     }
   }
 
-  function saveCustomDeck(arr) {
+  function getStartingDeckList(forceTut = false) {
+    if (forceTut) return getDefaultStarterDeck();
+    const d = loadCustomDeck();
+    return d.legendary ? [...d.cards, d.legendary] : d.cards.slice();
+  }
+
+  function saveCustomDeck(deckObj) {
     try {
-      localStorage.setItem(getDeckSaveKey(), JSON.stringify(arr));
+      const payload = {
+        cards: Array.isArray(deckObj.cards) ? deckObj.cards.slice() : [],
+        legendary: deckObj.legendary || null
+      };
+      localStorage.setItem(getDeckSaveKey(), JSON.stringify(payload));
     } catch (_) {}
     updateDeckButtonLabel();
   }
@@ -1173,68 +1217,149 @@
     const lbl = $("btn-deck-label");
     if (!lbl || !CONFIG) return;
     const deck = loadCustomDeck();
-    const hasLeg = deck.some((cid) => CONFIG.cards[cid] && CONFIG.cards[cid].rarity === "legendary");
-    lbl.textContent = hasLeg ? `КОЛОДА (10/10 · ЛЕГ)` : `КОЛОДА (${deck.length}/10)`;
+    lbl.textContent = deck.legendary
+      ? `КОЛОДА (${deck.cards.length}/10 + ЛЕГ)`
+      : `КОЛОДА (${deck.cards.length}/10)`;
   }
 
   let workingDeck = null;
+  let dbFilter = "all";
+
+  function matchesDeckFilter(card, filterKey) {
+    const isLeg = card.rarity === "legendary";
+    if (filterKey === "all") return true;
+    if (filterKey === "legendary") return isLeg;
+    if (isLeg) return false;
+    if (filterKey === "support") return card.type === "support" || card.type === "heal";
+    return card.type === filterKey;
+  }
 
   function renderDeckBuilder() {
     if (!CONFIG || !CONFIG.cards) return;
-    if (!workingDeck) workingDeck = loadCustomDeck().slice();
+    if (!workingDeck || !Array.isArray(workingDeck.cards)) {
+      const loaded = loadCustomDeck();
+      workingDeck = { cards: loaded.cards.slice(), legendary: loaded.legendary || null };
+    }
     const list = $("deckbuilder-list");
     if (!list) return;
     list.innerHTML = "";
 
-    const legCount = workingDeck.filter((cid) => CONFIG.cards[cid] && CONFIG.cards[cid].rarity === "legendary").length;
-    if ($("db-count-badge")) $("db-count-badge").textContent = `Выбрано: ${workingDeck.length} / 10`;
-    if ($("db-leg-badge")) $("db-leg-badge").textContent = `Легенда: ${legCount} / 1`;
+    const filterBtns = document.querySelectorAll("#db-filters .db-filter-btn");
+    filterBtns.forEach((fbtn) => {
+      const fk = fbtn.dataset.filter || "all";
+      fbtn.classList.toggle("active", fk === dbFilter);
+      fbtn.onclick = () => {
+        sfx("click");
+        dbFilter = fk;
+        renderDeckBuilder();
+      };
+    });
+
+    if ($("db-count-badge")) $("db-count-badge").textContent = `Обычные: ${workingDeck.cards.length} / 10`;
+    if ($("db-leg-badge")) $("db-leg-badge").textContent = `Легенда: ${workingDeck.legendary ? 1 : 0} / 1`;
 
     const allCards = Object.values(CONFIG.cards).slice().sort((a, b) => {
       const al = a.rarity === "legendary" ? 0 : 1;
       const bl = b.rarity === "legendary" ? 0 : 1;
       if (al !== bl) return al - bl;
       return (a.cost || 0) - (b.cost || 0);
-    });
+    }).filter((c) => matchesDeckFilter(c, dbFilter));
 
     allCards.forEach((c) => {
-      const pickedCount = workingDeck.filter((id) => id === c.id).length;
       const isLeg = c.rarity === "legendary";
-      const btn = document.createElement("button");
-      btn.className = `db-card ${pickedCount > 0 ? "is-picked" : ""} ${isLeg ? "is-legendary" : ""}`;
+      const pickedCount = isLeg
+        ? (workingDeck.legendary === c.id ? 1 : 0)
+        : workingDeck.cards.filter((id) => id === c.id).length;
+
+      const wrap = document.createElement("div");
+      wrap.className = `db-card ${pickedCount > 0 ? "is-picked" : ""} ${isLeg ? "is-legendary" : ""}`;
       const badge = pickedCount > 0 ? ` [${pickedCount}]` : "";
       const tag = isLeg ? "ЛЕГЕНДА · " : "";
-      btn.innerHTML = `
-        <div class="db-card-head">
-          <img src="${c.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="" />
-          <div>
-            <div class="db-card-title">${escHtml(c.name)}${badge} (${c.cost} ОД)</div>
-            <div class="muted">${tag}${escHtml(c.short_desc)}</div>
+
+      if (isLeg) {
+        wrap.innerHTML = `
+          <div class="db-card-head">
+            <img src="${c.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="" />
+            <div>
+              <div class="db-card-title">${escHtml(c.name)}${badge} (${c.cost} ОД)</div>
+              <div class="muted">${tag}${escHtml(c.short_desc)}</div>
+            </div>
           </div>
-        </div>
-        <div class="db-card-desc">${escHtml(c.desc)}</div>
-      `;
-      btn.onclick = () => {
-        const idx = workingDeck.indexOf(c.id);
-        if (idx !== -1) {
-          workingDeck.splice(idx, 1);
-          sfx("cardCancel");
-        } else {
-          if (workingDeck.length >= 10) {
+          <div class="db-card-desc">${escHtml(c.desc)}</div>
+        `;
+        wrap.onclick = () => {
+          if (workingDeck.legendary === c.id) {
+            workingDeck.legendary = null;
+            sfx("cardCancel");
+          } else {
+            workingDeck.legendary = c.id;
+            sfx("cardSelect");
+          }
+          if (workingDeck.cards.length === 10) saveCustomDeck(workingDeck);
+          renderDeckBuilder();
+        };
+      } else {
+        const head = document.createElement("div");
+        head.className = "db-card-head";
+        head.innerHTML = `
+          <img src="${c.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="" />
+          <div style="flex:1">
+            <div class="db-card-title">${escHtml(c.name)}${badge} (${c.cost} ОД)</div>
+            <div class="muted">${escHtml(c.short_desc)}</div>
+          </div>
+        `;
+        const ctrls = document.createElement("div");
+        ctrls.className = "db-card-controls";
+        const subBtn = document.createElement("button");
+        subBtn.type = "button";
+        subBtn.className = "db-step-btn";
+        subBtn.textContent = "-";
+        subBtn.disabled = pickedCount <= 0;
+        const countPill = document.createElement("span");
+        countPill.className = "db-count-pill";
+        countPill.textContent = `x${pickedCount}`;
+        const addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.className = "db-step-btn";
+        addBtn.textContent = "+";
+        addBtn.disabled = workingDeck.cards.length >= 10;
+        ctrls.appendChild(subBtn);
+        ctrls.appendChild(countPill);
+        ctrls.appendChild(addBtn);
+        head.appendChild(ctrls);
+
+        const descEl = document.createElement("div");
+        descEl.className = "db-card-desc";
+        descEl.textContent = c.desc;
+        wrap.appendChild(head);
+        wrap.appendChild(descEl);
+
+        const addCopy = () => {
+          if (workingDeck.cards.length >= 10) {
             sfx("cardCancel");
             return;
           }
-          if (isLeg && legCount >= 1) {
-            sfx("cardCancel");
-            return;
-          }
-          workingDeck.push(c.id);
+          workingDeck.cards.push(c.id);
           sfx("cardSelect");
-        }
-        if (workingDeck.length === 10) saveCustomDeck(workingDeck.slice());
-        renderDeckBuilder();
-      };
-      list.appendChild(btn);
+          if (workingDeck.cards.length === 10) saveCustomDeck(workingDeck);
+          renderDeckBuilder();
+        };
+        const subCopy = () => {
+          const idx = workingDeck.cards.lastIndexOf(c.id);
+          if (idx === -1) {
+            sfx("cardCancel");
+            return;
+          }
+          workingDeck.cards.splice(idx, 1);
+          sfx("cardCancel");
+          if (workingDeck.cards.length === 10) saveCustomDeck(workingDeck);
+          renderDeckBuilder();
+        };
+        subBtn.onclick = (e) => { if (e && e.stopPropagation) e.stopPropagation(); subCopy(); };
+        addBtn.onclick = (e) => { if (e && e.stopPropagation) e.stopPropagation(); addCopy(); };
+        wrap.onclick = addCopy;
+      }
+      list.appendChild(wrap);
     });
   }
 
@@ -1243,7 +1368,7 @@
     if (CONFIG.admin_settings && CONFIG.admin_settings.maintenance && !PLAYER.is_admin) return;
     clearSavedRun();
     window.GameSFX.click();
-    const starterDeck = forceTut ? getDefaultStarterDeck() : loadCustomDeck();
+    const starterDeck = getStartingDeckList(forceTut);
     const cardLevels = {};
     starterDeck.forEach((cid) => {
       cardLevels[cid] = 1;
@@ -1465,6 +1590,41 @@
     }
   }
 
+  function sortHandCards() {
+    if (!state || !Array.isArray(state.hand) || uiPrefs.handSort === "none") return;
+    const lockedId = (state.lockedCardIdx >= 0 && state.lockedCardIdx < state.hand.length)
+      ? state.hand[state.lockedCardIdx]
+      : null;
+    const typeOrder = { attack: 0, debuff: 1, defense: 2, support: 3, heal: 4 };
+    state.hand.sort((a, b) => {
+      const ca = getCardView(a);
+      const cb = getCardView(b);
+      if (uiPrefs.handSort === "cost_desc") {
+        const diff = getCardCost(cb) - getCardCost(ca);
+        if (diff !== 0) return diff;
+      } else if (uiPrefs.handSort === "type") {
+        const ta = typeOrder[ca.type] ?? 9;
+        const tb = typeOrder[cb.type] ?? 9;
+        if (ta !== tb) return ta - tb;
+        const diff = getCardCost(cb) - getCardCost(ca);
+        if (diff !== 0) return diff;
+      }
+      return String(a).localeCompare(String(b));
+    });
+    state.lockedCardIdx = lockedId ? state.hand.indexOf(lockedId) : -1;
+  }
+
+  function cycleHandSort() {
+    const order = ["none", "cost_desc", "type"];
+    const nextIdx = (order.indexOf(uiPrefs.handSort) + 1) % order.length;
+    uiPrefs.handSort = order[nextIdx];
+    saveUiPrefs();
+    selectedHandIdx = null;
+    sortHandCards();
+    sfx("click");
+    if (state) renderBattle();
+  }
+
   function drawCards(count) {
     for (let i = 0; i < count; i++) {
       if (state.hand.length >= 6) break;
@@ -1475,6 +1635,7 @@
       }
       state.hand.push(state.drawPile.pop());
     }
+    sortHandCards();
   }
 
   function pickNextBossMove() {
@@ -3115,6 +3276,14 @@
     }
 
     $("deck-counts").textContent = `Колода: ${state.drawPile.length} | Сброс: ${state.discardPile.length}`;
+    if ($("btn-hand-sort")) {
+      const sortLabels = {
+        none: "Сорт: Порядок",
+        cost_desc: "Сорт: Цена ↓",
+        type: "Сорт: Тип"
+      };
+      $("btn-hand-sort").textContent = sortLabels[uiPrefs.handSort] || "Сорт: Порядок";
+    }
     $("btn-end-turn").disabled = state.busy;
     if (tutActive) positionTutorialUI();
   }
@@ -3216,16 +3385,19 @@
   if ($("btn-endless")) $("btn-endless").onclick = () => startNewRun(false, "endless");
   if ($("btn-deckbuilder")) $("btn-deckbuilder").onclick = () => {
     window.GameSFX.click();
-    workingDeck = loadCustomDeck().slice();
+    const loaded = loadCustomDeck();
+    workingDeck = { cards: loaded.cards.slice(), legendary: loaded.legendary || null };
+    dbFilter = "all";
     renderDeckBuilder();
     showScreen("deckbuilder");
   };
   if ($("btn-db-reset")) $("btn-db-reset").onclick = () => {
     window.GameSFX.click();
-    workingDeck = getDefaultStarterDeck();
-    saveCustomDeck(workingDeck.slice());
+    workingDeck = getDefaultStarterDeckObj();
+    saveCustomDeck(workingDeck);
     renderDeckBuilder();
   };
+  if ($("btn-hand-sort")) $("btn-hand-sort").onclick = cycleHandSort;
   updateContinueButton();
   window.addEventListener("beforeunload", saveRunProgress);
   document.addEventListener("visibilitychange", () => {

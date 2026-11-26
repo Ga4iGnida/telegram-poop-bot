@@ -2910,3 +2910,57 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   color: var(--text-muted);
   line-height: 1.2;
 }
+
+.db-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.db-filter-btn {
+  font-family: var(--font-compact);
+  font-size: calc(12px * var(--fs));
+  padding: 3px 7px;
+  background: #171b19;
+  border: 1px solid #484f49;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.db-filter-btn.active {
+  background: #2f2a1d;
+  border-color: var(--nicotine);
+  color: #ffe89c;
+}
+
+.db-card-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 4px;
+  gap: 6px;
+}
+
+.db-step-btn {
+  font-family: var(--font-pixel);
+  font-size: calc(10px * var(--fs) * var(--pixel-adjust));
+  padding: 2px 8px;
+  background: #2a302d;
+  border: 1px solid #667069;
+  color: var(--paper);
+  cursor: pointer;
+}
+
+.db-count-pill {
+  font-family: var(--font-pixel);
+  font-size: calc(9px * var(--fs) * var(--pixel-adjust));
+  color: #7ee382;
+}
+
+.btn-sort {
+  font-family: var(--font-compact);
+  font-size: calc(12px * var(--fs));
+  padding: 5px 7px;
+}
