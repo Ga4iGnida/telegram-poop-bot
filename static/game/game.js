@@ -1604,7 +1604,7 @@
     state.stageIndex = stageIdx;
     state.waveIndex = waveIndex;
     state.pendingReward = null;
-    state.cardCooldowns = {};
+    if (!state.cardCooldowns) state.cardCooldowns = {};
     state.battleTurn = 1;
     state.totalTurns += 1;
     state.busy = false;
