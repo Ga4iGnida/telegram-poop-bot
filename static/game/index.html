@@ -6,14 +6,29 @@
   <title>Таня vs Бывшие · 90s Edition</title>
   <script src="https://telegram.org/js/games.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261126_1" />
-  <link rel="stylesheet" href="/game/style.css?v=20261126_1" />
+  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261126_2" />
+  <link rel="stylesheet" href="/game/style.css?v=20261126_2" />
 </head>
 <body>
   <div id="crt-overlay" aria-hidden="true"></div>
   <div id="dmg-vignette" aria-hidden="true"></div>
   <div id="anime-speedlines" class="anime-speedlines hidden" aria-hidden="true"></div>
   <div id="anime-impact-flash" class="anime-impact-flash hidden" aria-hidden="true"></div>
+
+  <!-- Startup Preloader Screen -->
+  <div id="loading-screen" class="loading-screen">
+    <div class="loading-box">
+      <div class="poster-tag">VHS·94 · ЗАГРУЗКА КАССЕТЫ</div>
+      <h2>ТАНЯ VS БЫВШИЕ</h2>
+      <div class="loading-bar-track">
+        <div id="loading-bar-fill" class="loading-bar-fill"></div>
+      </div>
+      <div class="loading-meta">
+        <span id="loading-status">Подключение к серверу...</span>
+        <span id="loading-pct">0%</span>
+      </div>
+    </div>
+  </div>
 
   <!-- VHS Intro Prehistory Video Overlay -->
   <div id="intro-overlay" class="intro-overlay hidden" aria-hidden="true">
@@ -87,7 +102,7 @@
     </header>
 
     <!-- SCREEN 1: MAIN MENU -->
-    <section id="screen-menu" class="screen active">
+    <section id="screen-menu" class="screen">
       <div class="hero-card-panel">
         <div class="menu-poster">
           <div class="poster-tag">БИЙСКАЯ ЗАКАЛКА · 1994</div>
@@ -482,7 +497,7 @@
     </section>
   </div>
 
-  <script src="/game/sfx.js?v=20261126_1"></script>
-  <script src="/game/game.js?v=20261126_1"></script>
+  <script src="/game/sfx.js?v=20261126_2"></script>
+  <script src="/game/game.js?v=20261126_2"></script>
 </body>
 </html>

@@ -510,9 +510,100 @@
     $("battle-log").textContent = txt;
   }
 
+  function setLoadingProgress(pct, text) {
+    const fill = $("loading-bar-fill");
+    const status = $("loading-status");
+    const pctEl = $("loading-pct");
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    if (fill && fill.style) fill.style.width = `${clamped}%`;
+    if (status && text) status.textContent = text;
+    if (pctEl) pctEl.textContent = `${clamped}%`;
+  }
+
+  function collectPreloadUrls() {
+    const urls = new Set([
+      "/game/assets/bg_panelka.jpg",
+      "/game/assets/card_back.jpg",
+      "/game/assets/chars/tanya.jpg",
+      "/game/assets/chars/liza.jpg",
+      "/game/assets/chars/rita.jpg"
+    ]);
+    const icons = [
+      "energy", "home", "hp", "lock", "music", "next", "poison",
+      "poop", "rage", "settings", "shield", "sound", "sound_off", "sword", "trophy"
+    ];
+    icons.forEach((ic) => urls.add(`/game/assets/icons/icon_${ic}.png`));
+    if (CONFIG && CONFIG.cards) {
+      Object.values(CONFIG.cards).forEach((c) => { if (c && c.art) urls.add(c.art); });
+    }
+    if (CONFIG && CONFIG.bosses) {
+      CONFIG.bosses.forEach((b) => {
+        if (b && b.art) urls.add(b.art);
+        if (b && b.phase2 && b.phase2.art) urls.add(b.phase2.art);
+        (b && b.creeps ? b.creeps : []).forEach((cr) => { if (cr && cr.art) urls.add(cr.art); });
+      });
+    }
+    return Array.from(urls);
+  }
+
+  function preloadAllAssets() {
+    if (typeof Image === "undefined") return Promise.resolve();
+    const urls = collectPreloadUrls();
+    if (!urls.length) return Promise.resolve();
+    let done = 0;
+    const total = urls.length;
+    return new Promise((resolve) => {
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        resolve();
+      };
+      const safety = setTimeout(finish, 6500);
+      urls.forEach((url) => {
+        const img = new Image();
+        const step = () => {
+          done += 1;
+          const pct = 35 + (done / total) * 55;
+          setLoadingProgress(pct, `Загрузка артов (${done}/${total})...`);
+          if (done >= total) {
+            clearTimeout(safety);
+            finish();
+          }
+        };
+        img.onload = step;
+        img.onerror = step;
+        img.src = url;
+      });
+    });
+  }
+
+  function waitFontsAndVideo() {
+    const tasks = [];
+    if (typeof document !== "undefined" && document.fonts && document.fonts.ready) {
+      tasks.push(Promise.race([
+        document.fonts.ready.catch(() => {}),
+        new Promise((r) => setTimeout(r, 2500))
+      ]));
+    }
+    if (uiPrefs.introEnabled) {
+      const vid = $("intro-video");
+      if (vid && typeof vid.addEventListener === "function" && vid.readyState < 2) {
+        tasks.push(new Promise((r) => {
+          const t = setTimeout(r, 2500);
+          const done = () => { clearTimeout(t); r(); };
+          vid.addEventListener("canplay", done, { once: true });
+          vid.addEventListener("error", done, { once: true });
+        }));
+      }
+    }
+    return Promise.all(tasks);
+  }
+
   async function init() {
     applyUiSettings();
     syncSoundButtonIcon();
+    setLoadingProgress(10, "Подключение к серверу...");
     if (window.Telegram && window.Telegram.WebApp) {
       try {
         window.Telegram.WebApp.ready();
@@ -535,12 +626,22 @@
       console.error("Config load error:", e);
     }
 
+    setLoadingProgress(30, "Загрузка шрифтов и звука...");
+    await waitFontsAndVideo();
+    await preloadAllAssets();
+    setLoadingProgress(98, "Подготовка колоды...");
+
     renderMenuProfile();
     renderStoryChronicle();
     renderDossier();
     renderLeaderboard();
     updateContinueButton();
     updateDeckButtonLabel();
+    showScreen("menu");
+    setLoadingProgress(100, "Готово!");
+
+    const loader = $("loading-screen");
+    if (loader) loader.classList.add("hidden");
 
     if (uiPrefs.introEnabled) {
       openIntroVideo(false);
@@ -1277,17 +1378,30 @@
       const tag = isLeg ? "ЛЕГЕНДА · " : "";
 
       if (isLeg) {
-        wrap.innerHTML = `
-          <div class="db-card-head">
-            <img src="${c.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="" />
-            <div>
-              <div class="db-card-title">${escHtml(c.name)}${badge} (${c.cost} ОД)</div>
-              <div class="muted">${tag}${escHtml(c.short_desc)}</div>
-            </div>
+        const legHead = document.createElement("div");
+        legHead.className = "db-card-head";
+        legHead.innerHTML = `
+          <img src="${c.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="" />
+          <div style="flex:1">
+            <div class="db-card-title">${escHtml(c.name)}${badge} (${c.cost} ОД)</div>
+            <div class="muted">${tag}${escHtml(c.short_desc)}</div>
           </div>
-          <div class="db-card-desc">${escHtml(c.desc)}</div>
         `;
-        wrap.onclick = () => {
+        const legDesc = document.createElement("div");
+        legDesc.className = "db-card-desc";
+        legDesc.textContent = c.desc;
+        const legCtrls = document.createElement("div");
+        legCtrls.className = "db-card-controls";
+        const legBtn = document.createElement("button");
+        legBtn.type = "button";
+        legBtn.className = "db-step-btn db-leg-toggle";
+        legBtn.textContent = pickedCount > 0 ? "УБРАТЬ" : "ВЫБРАТЬ";
+        legCtrls.appendChild(legBtn);
+        wrap.appendChild(legHead);
+        wrap.appendChild(legDesc);
+        wrap.appendChild(legCtrls);
+
+        const toggleLeg = () => {
           if (workingDeck.legendary === c.id) {
             workingDeck.legendary = null;
             sfx("cardCancel");
@@ -1298,6 +1412,8 @@
           if (workingDeck.cards.length === 10) saveCustomDeck(workingDeck);
           renderDeckBuilder();
         };
+        legBtn.onclick = (e) => { if (e && e.stopPropagation) e.stopPropagation(); toggleLeg(); };
+        wrap.onclick = toggleLeg;
       } else {
         const head = document.createElement("div");
         head.className = "db-card-head";
@@ -1308,6 +1424,10 @@
             <div class="muted">${escHtml(c.short_desc)}</div>
           </div>
         `;
+        const descEl = document.createElement("div");
+        descEl.className = "db-card-desc";
+        descEl.textContent = c.desc;
+
         const ctrls = document.createElement("div");
         ctrls.className = "db-card-controls";
         const subBtn = document.createElement("button");
@@ -1326,13 +1446,10 @@
         ctrls.appendChild(subBtn);
         ctrls.appendChild(countPill);
         ctrls.appendChild(addBtn);
-        head.appendChild(ctrls);
 
-        const descEl = document.createElement("div");
-        descEl.className = "db-card-desc";
-        descEl.textContent = c.desc;
         wrap.appendChild(head);
         wrap.appendChild(descEl);
+        wrap.appendChild(ctrls);
 
         const addCopy = () => {
           if (workingDeck.cards.length >= 10) {
