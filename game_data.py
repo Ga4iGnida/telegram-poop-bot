@@ -1088,7 +1088,6 @@ BOSSES = [
         "phase2": {
             "threshold": 0.40,
             "title": "КОРОЛЬ КРИНЖА 10/10",
-            "art": "/game/assets/chars/nikita_p2.jpg?v=2",
             "shield": 49,
             "atk_up": 7,
             "rage_gift": 35,
@@ -1946,7 +1945,7 @@ RAID_EVENT = {
         "name": "Владосос",
         "rating": 20,
         "rating_label": "20/10 уёбищности",
-        "art": "/game/assets/chars/vlad_event.jpg?v=2",
+        "art": "/game/assets/chars/vlad_event.jpg?v=3",
         "bio": "Бывший муж Риты: бил, изменял, жил за её счёт и не работал, постоянно запрещал с кем-то общаться, подал заявление в ЗАГС не спросив.",
         "phases": [
             {
@@ -1954,7 +1953,7 @@ RAID_EVENT = {
                 "min_pct": 80,
                 "max_pct": 100,
                 "name": "Фаза 1: Заявление в ЗАГС без спроса",
-                "art": "/game/assets/chars/vlad_event.jpg?v=2",
+                "art": "/game/assets/chars/vlad_event.jpg?v=3",
                 "mech": "Навязывает штамп: каждые 2 хода вешает Налог на карту (+1 ОД) и бьёт исподтишка.",
                 "moves": [
                     {"name": "Штамп без спроса", "kind": "attack_tax", "dmg": 12, "tax": 1, "intent": "Атака 12 + Налог 1 ОД"},
@@ -2006,7 +2005,7 @@ RAID_EVENT = {
                 "min_pct": 0,
                 "max_pct": 20,
                 "name": "Фаза 5: Тиран в агонии",
-                "art": "/game/assets/chars/vlad_event_p5.jpg?v=2",
+                "art": "/game/assets/chars/vlad_event_p5.jpg?v=3",
                 "mech": "Бьёт наотмашь сквозь 50% Щита! Но получает +25% урона от ульт.",
                 "moves": [
                     {"name": "Кулак тирана", "kind": "pierce_attack", "dmg": 20, "intent": "Удар сквозь 50% Щита (20)"},
