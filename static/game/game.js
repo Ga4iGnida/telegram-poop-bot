@@ -2887,18 +2887,35 @@
     renderBattle();
   }
 
+  function isSecretRitaReady() {
+    return Boolean(state && state.mode === "raid" && state.raid && state.boss && !state.boss.isKent && (state.raid.ritaUses || 0) >= 5);
+  }
+
   function renderUltPreview() {
     const ult = getUltInfo();
     const rage = state.hero.rage;
     const isReady = rage >= 100;
-    const expectedDmg = state.boss && state.boss.rating >= 8 ? ult.dmg_high : ult.dmg;
+    const ritaMode = isSecretRitaReady();
     $("card-preview").classList.remove("hidden");
-    $("preview-title").innerHTML = `${ico("rage", "px-ico-sm")} ${escHtml(ult.name)} (${rage}% / 100%)`;
-    $("preview-desc").textContent = `Сейчас по боссу: ${expectedDmg} ур. сквозь броню, +${ult.block} Щита, СТАН (1 ход). ${ult.desc}`;
-    $("preview-flavor").textContent = ult.flavor;
+    if (ritaMode) {
+      const su = CONFIG.raid_event.secret_ult;
+      $("preview-title").innerHTML = `${ico("crown", "px-ico-sm")} ${escHtml(su.name)} (${rage}% / 100%)`;
+      $("preview-desc").textContent = `Ульта Тани заменена! ${su.desc}`;
+      $("preview-flavor").textContent = su.subtitle;
+    } else {
+      const expectedDmg = state.boss && state.boss.rating >= 8 ? ult.dmg_high : ult.dmg;
+      const raidNote = (state.mode === "raid" && state.raid && !state.boss.isKent)
+        ? ` [Рита: ${state.raid.ritaUses || 0}/5 до Страпоннессы]`
+        : "";
+      $("preview-title").innerHTML = `${ico("rage", "px-ico-sm")} ${escHtml(ult.name)} (${rage}% / 100%)`;
+      $("preview-desc").textContent = `Сейчас по боссу: ${expectedDmg} ур. сквозь броню, +${ult.block} Щита, СТАН (1 ход). ${ult.desc}${raidNote}`;
+      $("preview-flavor").textContent = ult.flavor;
+    }
     const playBtn = $("btn-play-selected");
     playBtn.disabled = !isReady || state.busy;
-    playBtn.innerHTML = isReady ? `${ico("rage", "px-ico-sm")} УЛЬТА!` : `${ico("lock", "px-ico-sm")} НАКОПИ 100%`;
+    playBtn.innerHTML = isReady
+      ? (ritaMode ? `${ico("crown", "px-ico-sm")} РИТА-СТРАПОННЕССА!` : `${ico("rage", "px-ico-sm")} УЛЬТА!`)
+      : `${ico("lock", "px-ico-sm")} НАКОПИ 100%`;
   }
 
   function showUltFx(dealt) {
@@ -3054,6 +3071,9 @@
       msg = `УЛЬТА ЛИЗЫ «${u.name}»! Боссу -${dealt} ядом и +${stacks} Яда, Таня в депрессии (-25% ур., 3 х.)!`;
       triggerSynergyCategory("toxic");
     } else if (skillId === "rita_ult") {
+      if (state.mode === "raid" && state.raid) {
+        state.raid.ritaUses = (state.raid.ritaUses || 0) + 1;
+      }
       const u = ally.ult;
       al.ultReady = false;
       const healed = healHero(u.heal || 16);
@@ -3845,12 +3865,19 @@
     }
 
     const btnUlt = $("btn-ult");
+    const ritaReady = isSecretRitaReady();
     btnUlt.disabled = state.busy;
     btnUlt.classList.toggle("ult-ready", h.rage >= 100);
     btnUlt.classList.toggle("ult-locked", h.rage < 100);
-    btnUlt.innerHTML = h.rage >= 100
-      ? `${ico("rage", "px-ico-sm")} <span>УЛЬТА!</span>`
-      : `${ico("rage", "px-ico-sm")} <span>УЛЬТА ?</span>`;
+    if (ritaReady) {
+      btnUlt.innerHTML = h.rage >= 100
+        ? `${ico("crown", "px-ico-sm")} <span>СТРАПОН!</span>`
+        : `${ico("crown", "px-ico-sm")} <span>РИТА 5/5</span>`;
+    } else {
+      btnUlt.innerHTML = h.rage >= 100
+        ? `${ico("rage", "px-ico-sm")} <span>УЛЬТА!</span>`
+        : `${ico("rage", "px-ico-sm")} <span>УЛЬТА ?</span>`;
+    }
 
     const hSt = [];
     if (h.combo > 0) hSt.push(`Комбо x${h.combo}`);
