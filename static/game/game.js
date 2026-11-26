@@ -524,6 +524,7 @@
       if (data.ok) {
         CONFIG = data.game;
         PLAYER = data.player;
+        SERVER_SAVED_RUN = data.saved_run || null;
         LEADERBOARD = data.leaderboard || [];
         TOTAL_PLAYERS = data.total_players || 0;
         PLAYER_RANK = data.player_rank || null;
@@ -536,6 +537,7 @@
     renderStoryChronicle();
     renderDossier();
     renderLeaderboard();
+    updateContinueButton();
 
     if (uiPrefs.introEnabled) {
       openIntroVideo(false);
@@ -1007,6 +1009,8 @@
     };
   }
 
+  let SERVER_SAVED_RUN = null;
+
   function getRunSaveKey() {
     const uid = (PLAYER && PLAYER.user_id) ? PLAYER.user_id : "guest";
     return `tanya_saved_run_${uid}`;
@@ -1036,11 +1040,23 @@
         battleTurn: state.battleTurn || 1,
         pendingReward: state.pendingReward || null
       };
+      SERVER_SAVED_RUN = payload;
       localStorage.setItem(getRunSaveKey(), JSON.stringify(payload));
+      if (TOKEN && typeof fetch === "function") {
+        fetch("/api/game/save", {
+          method: "POST",
+          keepalive: true,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: TOKEN, save: payload })
+        }).catch(() => {});
+      }
     } catch (_) {}
   }
 
   function loadSavedRun() {
+    if (SERVER_SAVED_RUN && SERVER_SAVED_RUN.hero && SERVER_SAVED_RUN.hero.hp > 0 && SERVER_SAVED_RUN.boss) {
+      return SERVER_SAVED_RUN;
+    }
     try {
       const raw = localStorage.getItem(getRunSaveKey());
       if (!raw) return null;
@@ -1053,9 +1069,20 @@
   }
 
   function clearSavedRun() {
+    SERVER_SAVED_RUN = null;
     try {
       localStorage.removeItem(getRunSaveKey());
     } catch (_) {}
+    if (TOKEN && typeof fetch === "function") {
+      try {
+        fetch("/api/game/save", {
+          method: "POST",
+          keepalive: true,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: TOKEN, clear: true })
+        }).catch(() => {});
+      } catch (_) {}
+    }
     updateContinueButton();
   }
 

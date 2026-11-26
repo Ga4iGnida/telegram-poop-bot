@@ -82,6 +82,9 @@ from database import (
     admin_delete_game_player,
     admin_update_player_score,
     get_game_aggregate_stats,
+    save_game_run,
+    get_game_run,
+    clear_game_run,
     PRESET_LIZA,
     PRESET_TANYA
 )
@@ -3210,6 +3213,15 @@ async def game_config_api(request):
         player_stats = get_player_game_stats(uid)
 
     lb_meta = get_game_leaderboard_meta(uid)
+    saved_run = None
+    if uid:
+        raw_save = get_game_run(uid)
+        if raw_save:
+            try:
+                saved_run = json.loads(raw_save)
+            except Exception:
+                saved_run = None
+
     return web.json_response({
         "ok": True,
         "player": {
@@ -3220,11 +3232,31 @@ async def game_config_api(request):
             "is_admin": _is_admin_identity(uid, un),
             "stats": player_stats,
         },
+        "saved_run": saved_run,
         "game": get_client_game_config(),
         "leaderboard": get_game_leaderboard(limit=50),
         "total_players": lb_meta["total_players"],
         "player_rank": lb_meta["player_rank"]
     })
+
+
+async def game_save_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    user_payload = verify_game_token(str(data.get("token", "")))
+    if not user_payload or not user_payload.get("uid"):
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=403)
+    uid = int(user_payload["uid"])
+    if data.get("clear"):
+        clear_game_run(uid)
+        return web.json_response({"ok": True, "cleared": True})
+    save_obj = data.get("save")
+    if not isinstance(save_obj, dict):
+        return web.json_response({"ok": False, "error": "bad_save"}, status=400)
+    save_game_run(uid, json.dumps(save_obj, ensure_ascii=False))
+    return web.json_response({"ok": True})
 
 
 async def game_leaderboard_api(request):
@@ -3338,6 +3370,7 @@ async def main():
     app.router.add_get("/api/game/config", game_config_api)
     app.router.add_get("/api/game/leaderboard", game_leaderboard_api)
     app.router.add_post("/api/game/score", game_score_api)
+    app.router.add_post("/api/game/save", game_save_api)
     app.router.add_static("/game/", path=str(STATIC_GAME_DIR), show_index=False)
     runner = web.AppRunner(app)
     await runner.setup()

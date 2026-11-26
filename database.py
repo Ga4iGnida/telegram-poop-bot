@@ -143,6 +143,13 @@ def init_db():
                         CREATE INDEX IF NOT EXISTS idx_chat_members_chat
                         ON chat_members (chat_id);
                     """)
+                    cur.execute("""
+                        CREATE TABLE IF NOT EXISTS game_saves (
+                            user_id BIGINT PRIMARY KEY,
+                            save_json TEXT,
+                            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        );
+                    """)
                 conn.commit()
             logging.info("🐘 PostgreSQL: таблицы готовы!")
         except Exception as e:
@@ -189,6 +196,13 @@ def init_db():
                     best_turns INTEGER DEFAULT 9999,
                     total_runs INTEGER DEFAULT 0,
                     total_damage INTEGER DEFAULT 0,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS game_saves (
+                    user_id INTEGER PRIMARY KEY,
+                    save_json TEXT,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
@@ -1231,3 +1245,47 @@ def get_game_aggregate_stats() -> dict:
         "winners_count": int(r[5] or 0),
         "stage_counts": {int(sr[0] or 0): int(sr[1] or 0) for sr in stage_rows},
     }
+
+
+def save_game_run(user_id: int, save_json: str):
+    if not user_id:
+        return
+    _db_run(
+        """
+            INSERT INTO game_saves (user_id, save_json, updated_at)
+            VALUES (%s, %s, CURRENT_TIMESTAMP)
+            ON CONFLICT (user_id) DO UPDATE SET
+                save_json = EXCLUDED.save_json,
+                updated_at = CURRENT_TIMESTAMP;
+        """,
+        """
+            INSERT INTO game_saves (user_id, save_json, updated_at)
+            VALUES (?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT (user_id) DO UPDATE SET
+                save_json = excluded.save_json,
+                updated_at = CURRENT_TIMESTAMP;
+        """,
+        (int(user_id), save_json),
+    )
+
+
+def get_game_run(user_id: int) -> str | None:
+    if not user_id:
+        return None
+    rows = _db_run(
+        "SELECT save_json FROM game_saves WHERE user_id = %s;",
+        "SELECT save_json FROM game_saves WHERE user_id = ?;",
+        (int(user_id),),
+        fetch=True,
+    )
+    return rows[0][0] if rows and rows[0] else None
+
+
+def clear_game_run(user_id: int):
+    if not user_id:
+        return
+    _db_run(
+        "DELETE FROM game_saves WHERE user_id = %s;",
+        "DELETE FROM game_saves WHERE user_id = ?;",
+        (int(user_id),),
+    )
