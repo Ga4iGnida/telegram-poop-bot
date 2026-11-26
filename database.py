@@ -181,6 +181,16 @@ def init_db():
                         VALUES ('vlad_husband', 1, 'Бывший Муж Риты', 'Владосос', 500000, 500000)
                         ON CONFLICT (event_id) DO NOTHING;
                     """)
+                    cur.execute("""
+                        CREATE TABLE IF NOT EXISTS raid_daily (
+                            event_id TEXT,
+                            user_id BIGINT,
+                            day_key TEXT,
+                            best_damage INTEGER DEFAULT 0,
+                            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                            PRIMARY KEY (event_id, user_id, day_key)
+                        );
+                    """)
                 conn.commit()
             logging.info("🐘 PostgreSQL: таблицы готовы!")
         except Exception as e:
@@ -266,6 +276,16 @@ def init_db():
             conn.execute("""
                 INSERT OR IGNORE INTO raid_events (event_id, active, title, boss_name, max_hp, current_hp)
                 VALUES ('vlad_husband', 1, 'Бывший Муж Риты', 'Владосос', 500000, 500000)
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS raid_daily (
+                    event_id TEXT,
+                    user_id INTEGER,
+                    day_key TEXT,
+                    best_damage INTEGER DEFAULT 0,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (event_id, user_id, day_key)
+                )
             """)
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS chat_members (
@@ -1451,6 +1471,24 @@ def get_raid_participant(event_id: str, user_id: int) -> dict | None:
     }
 
 
+def _raid_today_key() -> str:
+    from datetime import datetime, timezone, timedelta
+    return datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
+
+
+def get_raid_daily_best(event_id: str, user_id: int, day_key: str | None = None) -> int:
+    if not user_id:
+        return 0
+    dk = day_key or _raid_today_key()
+    rows = _db_run(
+        "SELECT best_damage FROM raid_daily WHERE event_id = %s AND user_id = %s AND day_key = %s;",
+        "SELECT best_damage FROM raid_daily WHERE event_id = ? AND user_id = ? AND day_key = ?;",
+        (event_id, int(user_id), dk),
+        fetch=True,
+    )
+    return int(rows[0][0] or 0) if rows and rows[0] else 0
+
+
 def sync_raid_damage(
     event_id: str,
     user_id: int,
@@ -1460,19 +1498,42 @@ def sync_raid_damage(
     kents_killed: int = 0,
     unlocked_pct: int = 100,
     run_finished: bool = False,
+    day_key: str | None = None,
 ) -> dict:
     run_damage = max(0, int(run_damage or 0))
     kents_killed = max(0, int(kents_killed or 0))
     unlocked_pct = max(0, min(100, int(unlocked_pct if unlocked_pct is not None else 100)))
+    dk = day_key or _raid_today_key()
     ev = get_raid_event(event_id)
     prev = get_raid_participant(event_id, user_id)
+    prev_daily = get_raid_daily_best(event_id, user_id, dk)
+    delta = max(0, run_damage - prev_daily)
+    new_daily = max(prev_daily, run_damage)
     prev_best = prev["best_run_damage"] if prev else 0
-    delta = max(0, run_damage - prev_best)
     new_best = max(prev_best, run_damage)
     new_total = (prev["total_damage"] if prev else 0) + delta
     new_runs = (prev["runs_count"] if prev else 0) + (1 if run_finished else 0)
     new_kents = max((prev["kents_killed"] if prev else 0), kents_killed)
     new_unlocked = min((prev["unlocked_pct"] if prev else 100), unlocked_pct)
+
+    if new_daily > prev_daily:
+        _db_run(
+            """
+                INSERT INTO raid_daily (event_id, user_id, day_key, best_damage, updated_at)
+                VALUES (%s, %s, %s, %s, CURRENT_TIMESTAMP)
+                ON CONFLICT (event_id, user_id, day_key) DO UPDATE SET
+                    best_damage = GREATEST(raid_daily.best_damage, EXCLUDED.best_damage),
+                    updated_at = CURRENT_TIMESTAMP;
+            """,
+            """
+                INSERT INTO raid_daily (event_id, user_id, day_key, best_damage, updated_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT (event_id, user_id, day_key) DO UPDATE SET
+                    best_damage = MAX(raid_daily.best_damage, excluded.best_damage),
+                    updated_at = CURRENT_TIMESTAMP;
+            """,
+            (event_id, int(user_id), dk, new_daily),
+        )
 
     _db_run(
         """
@@ -1518,6 +1579,8 @@ def sync_raid_damage(
     return {
         "event": ev,
         "best_run_damage": new_best,
+        "today_best_damage": new_daily,
+        "total_damage": new_total,
         "delta": delta,
         "kents_killed": new_kents,
         "unlocked_pct": new_unlocked,
@@ -1529,15 +1592,15 @@ def get_raid_leaderboard(event_id: str = "vlad_husband", limit: int = 50) -> lis
         """
             SELECT user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed
             FROM raid_participants
-            WHERE event_id = %s AND best_run_damage > 0
-            ORDER BY best_run_damage DESC, kents_killed DESC, user_id ASC
+            WHERE event_id = %s AND total_damage > 0
+            ORDER BY total_damage DESC, best_run_damage DESC, kents_killed DESC, user_id ASC
             LIMIT %s;
         """,
         """
             SELECT user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed
             FROM raid_participants
-            WHERE event_id = ? AND best_run_damage > 0
-            ORDER BY best_run_damage DESC, kents_killed DESC, user_id ASC
+            WHERE event_id = ? AND total_damage > 0
+            ORDER BY total_damage DESC, best_run_damage DESC, kents_killed DESC, user_id ASC
             LIMIT ?;
         """,
         (event_id, int(limit)),
@@ -1562,14 +1625,14 @@ def get_raid_top3_ids(event_id: str = "vlad_husband") -> dict[int, int]:
     rows = _db_run(
         """
             SELECT user_id FROM raid_participants
-            WHERE event_id = %s AND best_run_damage > 0
-            ORDER BY best_run_damage DESC, kents_killed DESC, user_id ASC
+            WHERE event_id = %s AND total_damage > 0
+            ORDER BY total_damage DESC, best_run_damage DESC, kents_killed DESC, user_id ASC
             LIMIT 3;
         """,
         """
             SELECT user_id FROM raid_participants
-            WHERE event_id = ? AND best_run_damage > 0
-            ORDER BY best_run_damage DESC, kents_killed DESC, user_id ASC
+            WHERE event_id = ? AND total_damage > 0
+            ORDER BY total_damage DESC, best_run_damage DESC, kents_killed DESC, user_id ASC
             LIMIT 3;
         """,
         (event_id,),
@@ -1584,6 +1647,11 @@ def reset_raid_event(event_id: str = "vlad_husband"):
     _db_run(
         "DELETE FROM raid_participants WHERE event_id = %s;",
         "DELETE FROM raid_participants WHERE event_id = ?;",
+        (event_id,),
+    )
+    _db_run(
+        "DELETE FROM raid_daily WHERE event_id = %s;",
+        "DELETE FROM raid_daily WHERE event_id = ?;",
         (event_id,),
     )
 

@@ -1116,7 +1116,7 @@
       const ev = RAID_STATE || {};
       const head = document.createElement("div");
       head.className = "dossier-item";
-      head.innerHTML = `<div class="dossier-meta">Рейд «${escHtml(ev.title || "Бывший Муж Риты")}» · Осталось HP: ${(ev.current_hp ?? 500000).toLocaleString("ru-RU")} / ${(ev.max_hp || 500000).toLocaleString("ru-RU")} (учитывается макс. урон за 1 заход)</div>`;
+      head.innerHTML = `<div class="dossier-meta">Рейд «${escHtml(ev.title || "Бывший Муж Риты")}» · Осталось HP: ${(ev.current_hp ?? 500000).toLocaleString("ru-RU")} / ${(ev.max_hp || 500000).toLocaleString("ru-RU")} (учитывается макс. урон за день)</div>`;
       list.appendChild(head);
 
       if (!RAID_LEADERBOARD.length) {
@@ -1135,11 +1135,11 @@
         div.innerHTML = `
           <div>
             <strong>#${r.rank} ${escHtml(r.display_name)}${uname}${crown}</strong>
-            <div class="muted">Кентов: ${r.kents_killed} · Заходов: ${r.runs_count}</div>
+            <div class="muted">Макс заход: ${r.best_run_damage.toLocaleString("ru-RU")} · Кентов: ${r.kents_killed}</div>
           </div>
           <div style="text-align:right;">
-            <strong style="color:#ff7ac6;font-size:15px;font-family:var(--font-pixel);">${r.best_run_damage.toLocaleString("ru-RU")}</strong>
-            <div class="muted">макс. урон</div>
+            <strong style="color:#ff7ac6;font-size:15px;font-family:var(--font-pixel);">${r.total_damage.toLocaleString("ru-RU")}</strong>
+            <div class="muted">урон за рейд</div>
           </div>
         `;
         list.appendChild(div);
