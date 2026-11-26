@@ -297,16 +297,17 @@ CARDS = {
         "name": "Бар в Бийске",
         "cost": 1,
         "type": "attack",
+        "exhaust": True,
         "art": "/game/assets/cards/card_bar.jpg",
-        "short_desc": "11 ур. · +2 ОД · -7 HP",
-        "desc": "11 урона, себе -7 HP, но +2 Энергии и +20% Ярости!",
+        "short_desc": "11 ур. · +2 ОД · 1/бой",
+        "desc": "11 урона, себе -7 HP, +2 Энергии и +20% Ярости! (Сгорает до конца боя)",
         "flavor": "«Губу разъебала, зато весело было ХАХАХА»",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"dmg": 11, "self_dmg": 7, "energy": 2, "rage": 20, "short_desc": "11 ур. · +2 ОД · -7 HP", "desc": "11 урона, себе -7 HP, +2 Энергии и +20% Ярости!"},
-            {"dmg": 14, "self_dmg": 6, "energy": 2, "rage": 24, "short_desc": "14 ур. · +2 ОД · -6 HP", "desc": "14 урона, себе -6 HP, +2 Энергии и +24% Ярости!"},
-            {"dmg": 18, "self_dmg": 5, "energy": 2, "rage": 28, "short_desc": "18 ур. · +2 ОД · -5 HP", "desc": "18 урона, себе -5 HP, +2 Энергии и +28% Ярости!"}
+            {"dmg": 11, "self_dmg": 7, "energy": 2, "rage": 20, "short_desc": "11 ур. · +2 ОД · 1/бой", "desc": "11 урона, себе -7 HP, +2 Энергии и +20% Ярости! (1 раз за бой)"},
+            {"dmg": 14, "self_dmg": 6, "energy": 2, "rage": 24, "short_desc": "14 ур. · +2 ОД · 1/бой", "desc": "14 урона, себе -6 HP, +2 Энергии и +24% Ярости! (1 раз за бой)"},
+            {"dmg": 18, "self_dmg": 5, "energy": 2, "rage": 28, "short_desc": "18 ур. · +2 ОД · 1/бой", "desc": "18 урона, себе -5 HP, +2 Энергии и +28% Ярости! (1 раз за бой)"}
         ]
     },
     "poop_stamp": {
@@ -341,6 +342,59 @@ CARDS = {
             {"block": 12, "draw": 1, "rage": 0, "short_desc": "+12 щит · чистка", "desc": "+12 Брони, снимает все дебаффы и добирает 1 карту."},
             {"block": 16, "draw": 1, "rage": 5, "short_desc": "+16 щит · +1к · чист.", "desc": "+16 Брони, снимает все дебаффы, +1 карта и +5% Ярости."},
             {"block": 20, "draw": 2, "rage": 10, "short_desc": "+20 щит · +2к · чист.", "desc": "+20 Брони, снимает все дебаффы, +2 карты и +10% Ярости!"}
+        ]
+    },
+    # Карты поддержки (ХП, Щит, Крит)
+    "support_tea": {
+        "id": "support_tea",
+        "name": "Чай с ромашкой",
+        "cost": 1,
+        "type": "support",
+        "art": "/game/assets/cards/card_carbonara.jpg",
+        "short_desc": "+7 HP · +4 щит",
+        "desc": "Поддержка: +7 HP Выдержки и +4 Брони.",
+        "flavor": "Тёплый чай на кухне на Немировича 147.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"heal": 7, "block": 4, "short_desc": "+7 HP · +4 щит", "desc": "Поддержка: +7 HP Выдержки и +4 Брони."},
+            {"heal": 10, "block": 6, "short_desc": "+10 HP · +6 щит", "desc": "Поддержка: +10 HP Выдержки и +6 Брони."},
+            {"heal": 13, "block": 8, "short_desc": "+13 HP · +8 щит", "desc": "Поддержка: +13 HP Выдержки и +8 Брони!"}
+        ]
+    },
+    "support_makeup": {
+        "id": "support_makeup",
+        "name": "Боевой мейкап",
+        "cost": 1,
+        "type": "support",
+        "art": "/game/assets/cards/card_truecrime.jpg",
+        "short_desc": "+6 щит · +20% крит",
+        "desc": "Поддержка: +6 Брони, +20% к Криту на 2 хода и +10% Ярости.",
+        "flavor": "Стрелки ровные — нервы стальные.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"block": 6, "crit_turns": 2, "rage": 10, "short_desc": "+6 щит · +20% крит", "desc": "Поддержка: +6 Брони, +20% к Криту на 2 хода и +10% Ярости."},
+            {"block": 8, "crit_turns": 2, "rage": 12, "short_desc": "+8 щит · +20% крит", "desc": "Поддержка: +8 Брони, +20% к Криту на 2 хода и +12% Ярости."},
+            {"block": 11, "crit_turns": 3, "rage": 15, "short_desc": "+11 щит · +20% крит", "desc": "Поддержка: +11 Брони, +20% к Криту на 3 хода и +15% Ярости!"}
+        ]
+    },
+    "support_pep_talk": {
+        "id": "support_pep_talk",
+        "name": "Поддержка подруг",
+        "cost": 0,
+        "type": "support",
+        "exhaust": True,
+        "art": "/game/assets/cards/card_liza_shield.jpg",
+        "short_desc": "+5 щит · +4 HP · 1/бой",
+        "desc": "Поддержка: +5 Брони, +4 HP, +20% к Криту на 2 хода и +1 карта (1 раз за бой).",
+        "flavor": "Лиза и Рита всегда на подхвате.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"block": 5, "heal": 4, "crit_turns": 2, "draw": 1, "short_desc": "+5 щит · +4 HP · 1/бой", "desc": "Поддержка: +5 Брони, +4 HP, +20% к Криту на 2 хода и +1 карта (1 раз за бой)."},
+            {"block": 7, "heal": 6, "crit_turns": 2, "draw": 1, "short_desc": "+7 щит · +6 HP · 1/бой", "desc": "Поддержка: +7 Брони, +6 HP, +20% к Криту на 2 хода и +1 карта (1 раз за бой)."},
+            {"block": 10, "heal": 8, "crit_turns": 3, "draw": 1, "short_desc": "+10 щит · +8 HP · 1/бой", "desc": "Поддержка: +10 Брони, +8 HP, +20% к Криту на 3 хода и +1 карта (1 раз за бой)!"}
         ]
     }
 }

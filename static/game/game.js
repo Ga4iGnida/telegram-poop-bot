@@ -1386,7 +1386,7 @@
   function getCardSynergyCategory(cardId) {
     if (cardId === "balms_6" || cardId === "tarelochnitsa" || cardId === "poop_stamp") return "toxic";
     if (cardId === "chair_pgvgv" || cardId === "fact" || cardId === "threat_contract" || cardId === "biysk_bar") return "attack";
-    if (cardId === "idi_v_pen" || cardId === "steal_plates" || cardId === "true_crime" || cardId === "upsell_inflave" || cardId === "pohui") return "guard";
+    if (cardId === "idi_v_pen" || cardId === "steal_plates" || cardId === "true_crime" || cardId === "upsell_inflave" || cardId === "pohui" || cardId === "support_tea" || cardId === "support_makeup" || cardId === "support_pep_talk") return "guard";
     return null;
   }
 
@@ -1653,7 +1653,7 @@
     state.hand.splice(idx, 1);
     if (state.lockedCardIdx > idx) state.lockedCardIdx--;
     else if (state.lockedCardIdx === idx) state.lockedCardIdx = -1;
-    state.discardPile.push(cardId);
+    if (!card.exhaust) state.discardPile.push(cardId);
     selectedHandIdx = null;
     previewingUlt = false;
 
@@ -1810,6 +1810,37 @@
         drawCards(dr);
         dealAnimationNeeded = true;
         msg = `${card.displayName}: +${blk} Брони, все дебаффы сняты, +${dr} к.!`;
+        break;
+      }
+      case "support_tea": {
+        const healed = healHero(st.heal ?? 7);
+        const blk = st.block ?? 4;
+        addHeroBlock(blk);
+        msg = `${card.displayName}: +${healed} HP и +${blk} Брони!`;
+        break;
+      }
+      case "support_makeup": {
+        const blk = st.block ?? 6;
+        const critT = st.crit_turns ?? 2;
+        const rg = st.rage ?? 10;
+        addHeroBlock(blk);
+        h.critBuffTurns = Math.max(h.critBuffTurns || 0, critT);
+        h.rage = Math.min(100, h.rage + rg);
+        playAnimeFX("energy", "hero-float-layer", { label: "+20% КРИТ!", color: "#ffcf5c" });
+        msg = `${card.displayName}: +${blk} Брони, +20% Крита (${critT} х.) и +${rg}% Ярости!`;
+        break;
+      }
+      case "support_pep_talk": {
+        const blk = st.block ?? 5;
+        const healed = healHero(st.heal ?? 4);
+        const critT = st.crit_turns ?? 2;
+        const dr = st.draw ?? 1;
+        addHeroBlock(blk);
+        h.critBuffTurns = Math.max(h.critBuffTurns || 0, critT);
+        drawCards(dr);
+        dealAnimationNeeded = true;
+        playAnimeFX("energy", "hero-float-layer", { label: "+20% КРИТ!", color: "#ffcf5c" });
+        msg = `${card.displayName}: +${blk} Брони, +${healed} HP, +20% Крита и +${dr} к.!`;
         break;
       }
     }
@@ -2696,10 +2727,12 @@
       const cost = getCardCost(card);
       const isLocked = idx === state.lockedCardIdx;
       const canAfford = h.energy >= cost;
-      const typeIco = card.type === "attack" ? "sword" : card.type === "defense" ? "shield" : card.type === "heal" ? "hp" : "poison";
+      const typeIco = card.type === "attack" ? "sword" : card.type === "defense" ? "shield" : (card.type === "heal" || card.type === "support") ? "hp" : "poison";
       const div = document.createElement("div");
       const lvlCls = card.lvl >= 3 ? "lvl-3" : card.lvl === 2 ? "lvl-2" : "";
-      div.className = `play-card ${lvlCls} ${shouldDeal ? "deal-in" : ""} ${selectedHandIdx === idx ? "selected" : ""} ${isLocked ? "locked" : ""} ${!canAfford ? "unaffordable" : ""}`;
+      const costCls = `cost-${Math.min(2, card.cost)}`;
+      const typeCls = `type-${card.type || "attack"}`;
+      div.className = `play-card ${lvlCls} ${costCls} ${typeCls} ${shouldDeal ? "deal-in" : ""} ${selectedHandIdx === idx ? "selected" : ""} ${isLocked ? "locked" : ""} ${!canAfford ? "unaffordable" : ""}`;
       if (shouldDeal) div.style.animationDelay = `${idx * 55}ms`;
       const lvlBadge = card.lvl > 1 ? `<span class="card-lvl-pill">+${card.lvl - 1}</span>` : "";
       div.innerHTML = `

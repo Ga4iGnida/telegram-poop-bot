@@ -2798,3 +2798,31 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   background: #2f2038;
   border-color: #c278ff;
 }
+
+/* COST-BASED CARD SIZES & SUPPORT TYPE */
+.play-card.cost-0 {
+  min-width: 78px;
+  padding: 4px;
+  transform: scale(0.95);
+}
+.play-card.cost-0 .card-art {
+  height: 44px;
+}
+
+.play-card.cost-1 {
+  min-width: 88px;
+}
+
+.play-card.cost-2 {
+  min-width: 98px;
+  padding: 6px;
+  border-width: 3px;
+}
+.play-card.cost-2 .card-art {
+  height: 62px;
+}
+
+.play-card.type-support {
+  border-color: #5fd490;
+  background: linear-gradient(180deg, #e7f6ec 0%, #c9e6d3 100%);
+}
