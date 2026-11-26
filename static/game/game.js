@@ -538,6 +538,7 @@
     renderDossier();
     renderLeaderboard();
     updateContinueButton();
+    updateDeckButtonLabel();
 
     if (uiPrefs.introEnabled) {
       openIntroVideo(false);
@@ -1123,20 +1124,128 @@
     }
   }
 
+  function getDefaultStarterDeck() {
+    const out = [];
+    if (!CONFIG || !CONFIG.cards) return out;
+    Object.values(CONFIG.cards).forEach((card) => {
+      if (card.starter) {
+        for (let i = 0; i < (card.copies || 1); i++) out.push(card.id);
+      }
+    });
+    return out;
+  }
+
+  function getDeckSaveKey() {
+    const uid = (PLAYER && PLAYER.user_id) ? PLAYER.user_id : "guest";
+    return `tanya_custom_deck_${uid}`;
+  }
+
+  function loadCustomDeck() {
+    const fallback = getDefaultStarterDeck();
+    if (!CONFIG || !CONFIG.cards) return fallback;
+    try {
+      const raw = localStorage.getItem(getDeckSaveKey());
+      if (!raw) return fallback;
+      const arr = JSON.parse(raw);
+      if (!Array.isArray(arr) || arr.length !== 10) return fallback;
+      let legCount = 0;
+      for (const cid of arr) {
+        const c = CONFIG.cards[cid];
+        if (!c) return fallback;
+        if (c.rarity === "legendary") legCount++;
+      }
+      if (legCount > 1) return fallback;
+      return arr;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function saveCustomDeck(arr) {
+    try {
+      localStorage.setItem(getDeckSaveKey(), JSON.stringify(arr));
+    } catch (_) {}
+    updateDeckButtonLabel();
+  }
+
+  function updateDeckButtonLabel() {
+    const lbl = $("btn-deck-label");
+    if (!lbl || !CONFIG) return;
+    const deck = loadCustomDeck();
+    const hasLeg = deck.some((cid) => CONFIG.cards[cid] && CONFIG.cards[cid].rarity === "legendary");
+    lbl.textContent = hasLeg ? `КОЛОДА (10/10 · ЛЕГ)` : `КОЛОДА (${deck.length}/10)`;
+  }
+
+  let workingDeck = null;
+
+  function renderDeckBuilder() {
+    if (!CONFIG || !CONFIG.cards) return;
+    if (!workingDeck) workingDeck = loadCustomDeck().slice();
+    const list = $("deckbuilder-list");
+    if (!list) return;
+    list.innerHTML = "";
+
+    const legCount = workingDeck.filter((cid) => CONFIG.cards[cid] && CONFIG.cards[cid].rarity === "legendary").length;
+    if ($("db-count-badge")) $("db-count-badge").textContent = `Выбрано: ${workingDeck.length} / 10`;
+    if ($("db-leg-badge")) $("db-leg-badge").textContent = `Легенда: ${legCount} / 1`;
+
+    const allCards = Object.values(CONFIG.cards).slice().sort((a, b) => {
+      const al = a.rarity === "legendary" ? 0 : 1;
+      const bl = b.rarity === "legendary" ? 0 : 1;
+      if (al !== bl) return al - bl;
+      return (a.cost || 0) - (b.cost || 0);
+    });
+
+    allCards.forEach((c) => {
+      const pickedCount = workingDeck.filter((id) => id === c.id).length;
+      const isLeg = c.rarity === "legendary";
+      const btn = document.createElement("button");
+      btn.className = `db-card ${pickedCount > 0 ? "is-picked" : ""} ${isLeg ? "is-legendary" : ""}`;
+      const badge = pickedCount > 0 ? ` [${pickedCount}]` : "";
+      const tag = isLeg ? "ЛЕГЕНДА · " : "";
+      btn.innerHTML = `
+        <div class="db-card-head">
+          <img src="${c.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="" />
+          <div>
+            <div class="db-card-title">${escHtml(c.name)}${badge} (${c.cost} ОД)</div>
+            <div class="muted">${tag}${escHtml(c.short_desc)}</div>
+          </div>
+        </div>
+        <div class="db-card-desc">${escHtml(c.desc)}</div>
+      `;
+      btn.onclick = () => {
+        const idx = workingDeck.indexOf(c.id);
+        if (idx !== -1) {
+          workingDeck.splice(idx, 1);
+          sfx("cardCancel");
+        } else {
+          if (workingDeck.length >= 10) {
+            sfx("cardCancel");
+            return;
+          }
+          if (isLeg && legCount >= 1) {
+            sfx("cardCancel");
+            return;
+          }
+          workingDeck.push(c.id);
+          sfx("cardSelect");
+        }
+        if (workingDeck.length === 10) saveCustomDeck(workingDeck.slice());
+        renderDeckBuilder();
+      };
+      list.appendChild(btn);
+    });
+  }
+
   function startNewRun(forceTut = false, mode = "story") {
     if (!CONFIG) return;
     if (CONFIG.admin_settings && CONFIG.admin_settings.maintenance && !PLAYER.is_admin) return;
     clearSavedRun();
     window.GameSFX.click();
-    const starterDeck = [];
+    const starterDeck = forceTut ? getDefaultStarterDeck() : loadCustomDeck();
     const cardLevels = {};
-    Object.values(CONFIG.cards).forEach((card) => {
-      if (card.starter) {
-        cardLevels[card.id] = 1;
-        for (let i = 0; i < (card.copies || 1); i++) {
-          starterDeck.push(card.id);
-        }
-      }
+    starterDeck.forEach((cid) => {
+      cardLevels[cid] = 1;
     });
 
     state = {
@@ -1150,6 +1259,7 @@
       forceTutorial: forceTut === true,
       deck: starterDeck,
       cardLevels,
+      cardCooldowns: {},
       pendingReward: null,
       hero: {
         hp: CONFIG.hero.max_hp,
@@ -1237,6 +1347,7 @@
     state.stageIndex = stageIdx;
     state.waveIndex = waveIndex;
     state.pendingReward = null;
+    state.cardCooldowns = {};
     state.battleTurn = 1;
     state.totalTurns += 1;
     state.busy = false;
@@ -1411,9 +1522,9 @@
   }
 
   function getCardSynergyCategory(cardId) {
-    if (cardId === "balms_6" || cardId === "tarelochnitsa" || cardId === "poop_stamp") return "toxic";
-    if (cardId === "chair_pgvgv" || cardId === "fact" || cardId === "threat_contract" || cardId === "biysk_bar") return "attack";
-    if (cardId === "idi_v_pen" || cardId === "steal_plates" || cardId === "true_crime" || cardId === "upsell_inflave" || cardId === "pohui" || cardId === "support_tea" || cardId === "support_makeup" || cardId === "support_pep_talk") return "guard";
+    if (cardId === "balms_6" || cardId === "tarelochnitsa" || cardId === "poop_stamp" || cardId === "pepper_spray" || cardId === "blacklist_ban" || cardId === "toxic_gossip" || cardId === "leg_venereal_storm") return "toxic";
+    if (cardId === "chair_pgvgv" || cardId === "fact" || cardId === "threat_contract" || cardId === "biysk_bar" || cardId === "nokia_3310" || cardId === "kitchen_knife" || cardId === "biysk_fist" || cardId === "leg_biysk_queen" || cardId === "leg_grandma_bat") return "attack";
+    if (cardId === "idi_v_pen" || cardId === "steal_plates" || cardId === "true_crime" || cardId === "upsell_inflave" || cardId === "pohui" || cardId === "support_tea" || cardId === "support_makeup" || cardId === "support_pep_talk" || cardId === "pelmeni_night" || cardId === "iron_nerves" || cardId === "energy_coffee" || cardId === "cassette_rewind" || cardId === "leg_iron_sisterhood" || cardId === "leg_vhs_glitch") return "guard";
     return null;
   }
 
@@ -1669,6 +1780,10 @@
     const card = getCardView(cardId);
     const st = card.stats;
     const cost = getCardCost(card);
+    if (state.cardCooldowns && state.cardCooldowns[cardId] > 0) {
+      logMsg(`Карта «${card.name}» на перезарядке ещё ${state.cardCooldowns[cardId]} х.!`);
+      return;
+    }
 
     if (state.hero.energy < cost) {
       logMsg("Не хватает энергии!");
@@ -1677,6 +1792,10 @@
 
     state.hero.energy -= cost;
     state.hero.cardTax = 0;
+    if (card.cooldown > 0) {
+      if (!state.cardCooldowns) state.cardCooldowns = {};
+      state.cardCooldowns[cardId] = card.cooldown;
+    }
     state.hand.splice(idx, 1);
     if (state.lockedCardIdx > idx) state.lockedCardIdx--;
     else if (state.lockedCardIdx === idx) state.lockedCardIdx = -1;
@@ -1868,6 +1987,167 @@
         dealAnimationNeeded = true;
         playAnimeFX("energy", "hero-float-layer", { label: "+20% КРИТ!", color: "#ffcf5c" });
         msg = `${card.displayName}: +${blk} Брони, +${healed} HP, +20% Крита и +${dr} к.!`;
+        break;
+      }
+      case "pepper_spray": {
+        const dealt = dealDamageToBoss(st.dmg ?? 5, { pierce: true });
+        const p = st.poison ?? 4;
+        const w = st.weak ?? 1;
+        b.poison += p;
+        b.weakTurns = Math.max(b.weakTurns, w);
+        sfx("poison");
+        playAnimeFX("poison", "boss-float-layer", { label: `+${p} ЯД!`, color: "#a4ff54" });
+        msg = `${card.displayName}: -${dealt} HP, +${p} Яда и -35% АТК!`;
+        break;
+      }
+      case "nokia_3310": {
+        const dealt = dealDamageToBoss(st.dmg ?? 16);
+        h.rage = Math.min(100, h.rage + (st.rage ?? 14));
+        sfx("heavyHit");
+        playAnimeFX("heavy", "boss-float-layer", { label: "КИРПИЧ!" });
+        if (Math.random() < (st.stun ?? 0.3) && b.hp > 0) {
+          b.stunned = true;
+          sfx("stun");
+          playAnimeFX("stun", "boss-float-layer", { label: "СТАН!" });
+          msg = `${card.displayName}: -${dealt} HP и СТАН!`;
+        } else {
+          msg = `${card.displayName}: -${dealt} HP!`;
+        }
+        break;
+      }
+      case "kitchen_knife": {
+        const dealt = dealDamageToBoss(st.dmg ?? 9, { pierce: true, extraCrit: st.crit ?? 0.15 });
+        sfx("hit");
+        msg = `${card.displayName}: -${dealt} чистого урона!`;
+        break;
+      }
+      case "pelmeni_night": {
+        const healed = healHero(st.heal ?? 8);
+        const eGain = st.energy ?? 1;
+        h.energy += eGain;
+        sfx("energy");
+        playAnimeFX("energy", "hero-float-layer", { label: `+${eGain} ОД!` });
+        msg = `${card.displayName}: +${healed} HP и +${eGain} ОД!`;
+        break;
+      }
+      case "iron_nerves": {
+        const blk = st.block ?? 11;
+        addHeroBlock(blk);
+        h.reflectTurns = Math.max(h.reflectTurns, st.reflect ?? 1);
+        msg = `${card.displayName}: +${blk} Брони и Отражение 50%!`;
+        break;
+      }
+      case "blacklist_ban": {
+        const stripped = Math.round(b.block * (st.strip_pct ?? 0.6));
+        b.block = Math.max(0, b.block - stripped);
+        const blk = st.block ?? 3;
+        addHeroBlock(blk);
+        playAnimeFX("debuff", "boss-float-layer", { label: "В ЧС!", color: "#ff2a6d" });
+        msg = `${card.displayName}: снято ${stripped} щита врага и +${blk} Брони!`;
+        break;
+      }
+      case "energy_coffee": {
+        const eGain = st.energy ?? 1;
+        const dr = st.draw ?? 2;
+        const rg = st.rage ?? 10;
+        h.energy += eGain;
+        h.rage = Math.min(100, h.rage + rg);
+        drawCards(dr);
+        dealAnimationNeeded = true;
+        sfx("energy");
+        playAnimeFX("energy", "hero-float-layer", { label: `+${eGain} ОД!` });
+        msg = `${card.displayName}: +${eGain} ОД, +${dr} карты и +${rg}% Ярости!`;
+        break;
+      }
+      case "cassette_rewind": {
+        const blk = st.block ?? 7;
+        const dr = st.draw ?? 1;
+        const critT = st.crit_turns ?? 2;
+        addHeroBlock(blk);
+        h.critBuffTurns = Math.max(h.critBuffTurns || 0, critT);
+        drawCards(dr);
+        dealAnimationNeeded = true;
+        msg = `${card.displayName}: +${blk} Брони, +${dr} карта и +20% Крита!`;
+        break;
+      }
+      case "biysk_fist": {
+        const dealt = dealDamageToBoss(st.dmg ?? 18, { extraCrit: st.crit ?? 0.2 });
+        if (b.atkBonus > 0) b.atkBonus = Math.max(0, b.atkBonus - (st.atk_strip ?? 3));
+        sfx("heavyHit");
+        playAnimeFX("heavy", "boss-float-layer", { label: "ХУК!" });
+        msg = `${card.displayName}: -${dealt} HP и сбит бонус АТК!`;
+        break;
+      }
+      case "toxic_gossip": {
+        const dealt = dealDamageToBoss(st.dmg ?? 4, { pierce: true });
+        const vl = st.vuln ?? 2;
+        const p = st.poison ?? 4;
+        b.vulnTurns = Math.max(b.vulnTurns, vl);
+        b.poison += p;
+        sfx("poison");
+        playAnimeFX("poison", "boss-float-layer", { label: "СЛИВ!", color: "#a4ff54" });
+        msg = `${card.displayName}: -${dealt} HP, Уязвимость и +${p} Яда!`;
+        break;
+      }
+      case "leg_biysk_queen": {
+        h.critNextBonus = Math.max(h.critNextBonus || 0, 1.0);
+        const dealt = dealDamageToBoss(st.dmg ?? 30, { pierce: true });
+        addHeroBlock(st.block ?? 14);
+        h.rage = Math.min(100, h.rage + (st.rage ?? 25));
+        sfx("ult");
+        playAnimeFX("heavy", "boss-float-layer", { label: "ЛЕГЕНДА!", color: "#ffd24d" });
+        flashScreenOverlay("anime-speedlines", 520);
+        msg = `ЛЕГЕНДА «${card.name}»! -${dealt} чистого урона, +${st.block ?? 14} Брони и +${st.rage ?? 25}% Ярости!`;
+        break;
+      }
+      case "leg_venereal_storm": {
+        const dealt = dealDamageToBoss(st.dmg ?? 16, { pierce: true });
+        b.poison += (st.poison ?? 10);
+        b.weakTurns = Math.max(b.weakTurns, st.weak ?? 2);
+        b.vulnTurns = Math.max(b.vulnTurns, st.vuln ?? 2);
+        sfx("poison");
+        playAnimeFX("poison", "boss-float-layer", { label: "БУКЕТ x10!", color: "#a4ff54" });
+        flashScreenOverlay("anime-speedlines", 520);
+        msg = `ЛЕГЕНДА «${card.name}»! -${dealt} HP, +10 Яда, -35% АТК и Уязвимость!`;
+        break;
+      }
+      case "leg_grandma_bat": {
+        const dealt = dealDamageToBoss(st.dmg ?? 26, { pierce: true });
+        b.stunned = true;
+        b.atkBonus = 0;
+        sfx("ult");
+        sfx("stun");
+        playAnimeFX("stun", "boss-float-layer", { label: "СТАН 100%!" });
+        flashScreenOverlay("anime-speedlines", 520);
+        msg = `ЛЕГЕНДА «${card.name}»! -${dealt} HP, 100% СТАН и обнуление АТК врага!`;
+        break;
+      }
+      case "leg_iron_sisterhood": {
+        const healed = healHero(st.heal ?? 20);
+        const blk = st.block ?? 18;
+        addHeroBlock(blk);
+        h.poison = 0;
+        h.burn = 0;
+        h.vulnerableTurns = 0;
+        h.depressionTurns = 0;
+        h.healCut = false;
+        h.energy += (st.energy ?? 1);
+        sfx("allyUlt");
+        playAnimeFX("energy", "hero-float-layer", { label: "СЕСТРЫ!", color: "#ffd24d" });
+        msg = `ЛЕГЕНДА «${card.name}»! +${healed} HP, +${blk} Брони, чистка дебаффов и +1 ОД!`;
+        break;
+      }
+      case "leg_vhs_glitch": {
+        const eGain = st.energy ?? 2;
+        const dr = st.draw ?? 3;
+        h.energy += eGain;
+        h.critBuffTurns = Math.max(h.critBuffTurns || 0, st.crit_turns ?? 2);
+        h.rage = Math.min(100, h.rage + (st.rage ?? 20));
+        drawCards(dr);
+        dealAnimationNeeded = true;
+        sfx("ult");
+        playAnimeFX("energy", "hero-float-layer", { label: "VHS ГЛИТЧ!", color: "#ffd24d" });
+        msg = `ЛЕГЕНДА «${card.name}»! +${eGain} ОД, +${dr} карты, +20% Крита и +20% Ярости!`;
         break;
       }
     }
@@ -2392,6 +2672,12 @@
 
       if (state.allies.liza.cd > 0) state.allies.liza.cd--;
       if (state.allies.rita.cd > 0) state.allies.rita.cd--;
+      if (state.cardCooldowns) {
+        Object.keys(state.cardCooldowns).forEach((cid) => {
+          if (state.cardCooldowns[cid] > 0) state.cardCooldowns[cid]--;
+          if (state.cardCooldowns[cid] <= 0) delete state.cardCooldowns[cid];
+        });
+      }
 
       drawCards(drawCount);
       dealAnimationNeeded = true;
@@ -2478,8 +2764,28 @@
       : `${defeatedEnemy.name} (${defeatedEnemy.rating}/10) повержен!`;
     $("reward-summary").textContent = `+${earned} очков · Текущий счёт: ${state.score}`;
 
-    const pool = shuffle(Object.values(CONFIG.cards).filter((c) => getCardLevel(c.id) < 3));
-    const options = pool.slice(0, 2);
+    const upgradePool = shuffle(
+      state.deck
+        .filter((cid, i, arr) => arr.indexOf(cid) === i)
+        .map((cid) => CONFIG.cards[cid])
+        .filter((c) => c && c.rarity !== "legendary" && getCardLevel(c.id) < 3)
+    );
+    const newPool = shuffle(
+      Object.values(CONFIG.cards).filter((c) => c.rarity !== "legendary" && !state.deck.includes(c.id))
+    );
+    const options = [];
+    const usedIds = new Set();
+    for (let slot = 0; slot < 2; slot++) {
+      const wantUpgrade = Math.random() < 0.60;
+      const primary = wantUpgrade ? upgradePool : newPool;
+      const fallback = wantUpgrade ? newPool : upgradePool;
+      let pick = primary.find((c) => !usedIds.has(c.id));
+      if (!pick) pick = fallback.find((c) => !usedIds.has(c.id));
+      if (pick) {
+        usedIds.add(pick.id);
+        options.push(pick);
+      }
+    }
 
     const container = $("reward-options");
     container.innerHTML = "";
@@ -2760,19 +3066,22 @@
       const card = getCardView(cid);
       const cost = getCardCost(card);
       const isLocked = idx === state.lockedCardIdx;
-      const canAfford = h.energy >= cost;
+      const cardCd = (state.cardCooldowns && state.cardCooldowns[cid]) || 0;
+      const canAfford = h.energy >= cost && cardCd === 0;
       const typeIco = card.type === "attack" ? "sword" : card.type === "defense" ? "shield" : (card.type === "heal" || card.type === "support") ? "hp" : "poison";
       const div = document.createElement("div");
       const lvlCls = card.lvl >= 3 ? "lvl-3" : card.lvl === 2 ? "lvl-2" : "";
       const costCls = `cost-${Math.min(2, card.cost)}`;
       const typeCls = `type-${card.type || "attack"}`;
-      div.className = `play-card ${lvlCls} ${costCls} ${typeCls} ${shouldDeal ? "deal-in" : ""} ${selectedHandIdx === idx ? "selected" : ""} ${isLocked ? "locked" : ""} ${!canAfford ? "unaffordable" : ""}`;
+      const legCls = card.rarity === "legendary" ? "is-legendary" : "";
+      const cdCls = cardCd > 0 ? "on-cd" : "";
+      div.className = `play-card ${lvlCls} ${costCls} ${typeCls} ${legCls} ${cdCls} ${shouldDeal ? "deal-in" : ""} ${selectedHandIdx === idx ? "selected" : ""} ${isLocked ? "locked" : ""} ${!canAfford ? "unaffordable" : ""}`;
       if (shouldDeal) div.style.animationDelay = `${idx * 55}ms`;
       const lvlBadge = card.lvl > 1 ? `<span class="card-lvl-pill">+${card.lvl - 1}</span>` : "";
       div.innerHTML = `
         <div class="card-top">
           <span>${ico(typeIco, "px-ico")}${lvlBadge ? " " + lvlBadge : ""}</span>
-          <span class="card-cost">${isLocked ? ico("lock", "px-ico-sm") : cost}</span>
+          <span class="card-cost">${isLocked ? ico("lock", "px-ico-sm") : (cardCd > 0 ? `КД:${cardCd}` : cost)}</span>
         </div>
         <img class="card-art" src="${card.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="${card.name}" />
         <div class="card-name">${card.displayName}</div>
@@ -2786,7 +3095,7 @@
         } else {
           sfx("cardSelect");
           selectedHandIdx = idx;
-          renderCardPreview(card, cost, isLocked);
+          renderCardPreview(card, cost, isLocked, cardCd);
           renderBattle();
           advanceTutorial("pick_card");
         }
@@ -2800,7 +3109,8 @@
       $("card-preview").classList.add("hidden");
     } else {
       const card = getCardView(state.hand[selectedHandIdx]);
-      renderCardPreview(card, getCardCost(card), selectedHandIdx === state.lockedCardIdx);
+      const cardCd = (state.cardCooldowns && state.cardCooldowns[card.id]) || 0;
+      renderCardPreview(card, getCardCost(card), selectedHandIdx === state.lockedCardIdx, cardCd);
     }
 
     $("deck-counts").textContent = `Колода: ${state.drawPile.length} | Сброс: ${state.discardPile.length}`;
@@ -2808,14 +3118,16 @@
     if (tutActive) positionTutorialUI();
   }
 
-  function renderCardPreview(card, cost, isLocked) {
+  function renderCardPreview(card, cost, isLocked, cardCd = 0) {
     $("card-preview").classList.remove("hidden");
     $("preview-title").innerHTML = `${escHtml(card.displayName || card.name)} (${cost} ${ico("energy", "px-ico-sm")})`;
     $("preview-desc").textContent = card.desc;
     $("preview-flavor").textContent = card.flavor;
     const playBtn = $("btn-play-selected");
-    playBtn.disabled = isLocked || state.hero.energy < cost;
-    playBtn.innerHTML = isLocked ? `${ico("lock", "px-ico-sm")} ЗАБЛОК.` : `СЫГРАТЬ (${cost} ${ico("energy", "px-ico-sm")})`;
+    playBtn.disabled = isLocked || cardCd > 0 || state.hero.energy < cost;
+    playBtn.innerHTML = isLocked
+      ? `${ico("lock", "px-ico-sm")} ЗАБЛОК.`
+      : (cardCd > 0 ? `КД: ${cardCd} Х.` : `СЫГРАТЬ (${cost} ${ico("energy", "px-ico-sm")})`);
   }
 
   $("btn-help").onclick = () => {
@@ -2901,6 +3213,18 @@
   };
   $("btn-start-run").onclick = () => startNewRun(false, "story");
   if ($("btn-endless")) $("btn-endless").onclick = () => startNewRun(false, "endless");
+  if ($("btn-deckbuilder")) $("btn-deckbuilder").onclick = () => {
+    window.GameSFX.click();
+    workingDeck = loadCustomDeck().slice();
+    renderDeckBuilder();
+    showScreen("deckbuilder");
+  };
+  if ($("btn-db-reset")) $("btn-db-reset").onclick = () => {
+    window.GameSFX.click();
+    workingDeck = getDefaultStarterDeck();
+    saveCustomDeck(workingDeck.slice());
+    renderDeckBuilder();
+  };
   updateContinueButton();
   window.addEventListener("beforeunload", saveRunProgress);
   document.addEventListener("visibilitychange", () => {

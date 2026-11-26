@@ -396,6 +396,265 @@ CARDS = {
             {"block": 7, "heal": 6, "crit_turns": 2, "draw": 1, "short_desc": "+7 щит · +6 HP · 1/бой", "desc": "Поддержка: +7 Брони, +6 HP, +20% к Криту на 2 хода и +1 карта (1 раз за бой)."},
             {"block": 10, "heal": 8, "crit_turns": 3, "draw": 1, "short_desc": "+10 щит · +8 HP · 1/бой", "desc": "Поддержка: +10 Брони, +8 HP, +20% к Криту на 3 хода и +1 карта (1 раз за бой)!"}
         ]
+    },
+    # 10 новых обычных карт (итого 25 обычных + 5 легендарных = 30 карт)
+    "pepper_spray": {
+        "id": "pepper_spray",
+        "name": "Перцовый баллон",
+        "cost": 1,
+        "type": "debuff",
+        "art": "/game/assets/cards/card_plates.jpg",
+        "short_desc": "5 ур. · 4 Яд · -35% АТК",
+        "desc": "5 урона, +4 Яда и -35% АТК врага на 1 ход.",
+        "flavor": "Бийская классика для незваных гостей.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"dmg": 5, "poison": 4, "weak": 1, "short_desc": "5 ур. · 4 Яд · -35% АТК", "desc": "5 урона, +4 Яда и -35% АТК врага на 1 ход."},
+            {"dmg": 7, "poison": 6, "weak": 2, "short_desc": "7 ур. · 6 Яд · -35% АТК", "desc": "7 урона, +6 Яда и -35% АТК врага на 2 хода."},
+            {"dmg": 10, "poison": 8, "weak": 2, "short_desc": "10 ур. · 8 Яд · -35% АТК", "desc": "10 урона, +8 Яда и -35% АТК врага на 2 хода!"}
+        ]
+    },
+    "nokia_3310": {
+        "id": "nokia_3310",
+        "name": "Кирпич 90-х",
+        "cost": 2,
+        "type": "attack",
+        "art": "/game/assets/cards/card_chair.jpg",
+        "short_desc": "16 ур. · 30% стан",
+        "desc": "16 урона. Шанс 30% оглушить врага на 1 ход.",
+        "flavor": "Неубиваемый аргумент весом в полкило.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"dmg": 16, "stun": 0.30, "rage": 14, "short_desc": "16 ур. · 30% стан", "desc": "16 урона. Шанс 30% оглушить врага на 1 ход."},
+            {"dmg": 20, "stun": 0.40, "rage": 16, "short_desc": "20 ур. · 40% стан", "desc": "20 урона. Шанс 40% оглушить врага на 1 ход."},
+            {"dmg": 25, "stun": 0.50, "rage": 20, "short_desc": "25 ур. · 50% стан", "desc": "25 урона. Шанс 50% оглушить врага на 1 ход!"}
+        ]
+    },
+    "kitchen_knife": {
+        "id": "kitchen_knife",
+        "name": "Кухонный аргумент",
+        "cost": 1,
+        "type": "attack",
+        "art": "/game/assets/cards/card_knife.jpg",
+        "short_desc": "9 пробив · +15% крит",
+        "desc": "9 урона сквозь броню (+15% к шансу Крита).",
+        "flavor": "Просто резала колбасу, но взгляд выразительный.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"dmg": 9, "crit": 0.15, "short_desc": "9 пробив · +15% крит", "desc": "9 урона сквозь броню (+15% к шансу Крита)."},
+            {"dmg": 12, "crit": 0.20, "short_desc": "12 пробив · +20% крит", "desc": "12 урона сквозь броню (+20% к шансу Крита)."},
+            {"dmg": 16, "crit": 0.25, "short_desc": "16 пробив · +25% крит", "desc": "16 урона сквозь броню (+25% к шансу Крита)!"}
+        ]
+    },
+    "pelmeni_night": {
+        "id": "pelmeni_night",
+        "name": "Ночные пельмени",
+        "cost": 1,
+        "type": "support",
+        "exhaust": True,
+        "art": "/game/assets/cards/card_carbonara.jpg",
+        "short_desc": "+8 HP · +1 ОД · 1/бой",
+        "desc": "Поддержка: +8 HP и +1 Энергии (1 раз за бой).",
+        "flavor": "Со сметаной в два часа ночи — чистое топливо.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"heal": 8, "energy": 1, "short_desc": "+8 HP · +1 ОД · 1/бой", "desc": "Поддержка: +8 HP и +1 Энергии (1 раз за бой)."},
+            {"heal": 11, "energy": 1, "short_desc": "+11 HP · +1 ОД · 1/бой", "desc": "Поддержка: +11 HP и +1 Энергии (1 раз за бой)."},
+            {"heal": 14, "energy": 2, "short_desc": "+14 HP · +2 ОД · 1/бой", "desc": "Поддержка: +14 HP и +2 Энергии (1 раз за бой)!"}
+        ]
+    },
+    "iron_nerves": {
+        "id": "iron_nerves",
+        "name": "Стальные нервы",
+        "cost": 1,
+        "type": "defense",
+        "art": "/game/assets/cards/card_liza_shield.jpg",
+        "short_desc": "+11 щит · отраж.",
+        "desc": "+11 Брони и Отражение 50% урона на 1 ход.",
+        "flavor": "«Говори-говори, я тебя вообще не слышу».",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"block": 11, "reflect": 1, "short_desc": "+11 щит · отраж.", "desc": "+11 Брони и Отражение 50% урона на 1 ход."},
+            {"block": 15, "reflect": 1, "short_desc": "+15 щит · отраж.", "desc": "+15 Брони и Отражение 50% урона на 1 ход."},
+            {"block": 19, "reflect": 2, "short_desc": "+19 щит · 2х отраж.", "desc": "+19 Брони и Отражение 50% урона на 2 хода!"}
+        ]
+    },
+    "blacklist_ban": {
+        "id": "blacklist_ban",
+        "name": "Чёрный список",
+        "cost": 0,
+        "type": "debuff",
+        "art": "/game/assets/cards/card_liza_table.jpg",
+        "short_desc": "Снос щита · +3 щит",
+        "desc": "Снимает 60% щита врага и даёт +3 Брони Тане.",
+        "flavor": "Кнопка «Заблокировать» решает половину проблем.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"strip_pct": 0.60, "block": 3, "short_desc": "Снос 60% щита · +3 щит", "desc": "Снимает 60% щита врага и даёт +3 Брони Тане."},
+            {"strip_pct": 0.80, "block": 5, "short_desc": "Снос 80% щита · +5 щит", "desc": "Снимает 80% щита врага и даёт +5 Брони Тане."},
+            {"strip_pct": 1.00, "block": 8, "short_desc": "Снос 100% щита · +8 щит", "desc": "Сносит весь щит врага и даёт +8 Брони Тане!"}
+        ]
+    },
+    "energy_coffee": {
+        "id": "energy_coffee",
+        "name": "Кофе 3-в-1",
+        "cost": 0,
+        "type": "support",
+        "exhaust": True,
+        "art": "/game/assets/cards/card_tea.jpg",
+        "short_desc": "+1 ОД · +2к · 1/бой",
+        "desc": "Поддержка: +1 ОД, добор 2 карт и +10% Ярости (1 раз за бой).",
+        "flavor": "Порошковый бодряк из ларька на остановке.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"energy": 1, "draw": 2, "rage": 10, "short_desc": "+1 ОД · +2к · 1/бой", "desc": "Поддержка: +1 ОД, добор 2 карт и +10% Ярости (1 раз за бой)."},
+            {"energy": 1, "draw": 2, "rage": 16, "short_desc": "+1 ОД · +2к · +16% ЯР", "desc": "Поддержка: +1 ОД, добор 2 карт и +16% Ярости (1 раз за бой)."},
+            {"energy": 2, "draw": 2, "rage": 20, "short_desc": "+2 ОД · +2к · 1/бой", "desc": "Поддержка: +2 ОД, добор 2 карт и +20% Ярости (1 раз за бой)!"}
+        ]
+    },
+    "cassette_rewind": {
+        "id": "cassette_rewind",
+        "name": "Перемотка VHS",
+        "cost": 1,
+        "type": "support",
+        "art": "/game/assets/cards/card_vape.jpg",
+        "short_desc": "+7 щит · +1к · +15% крит",
+        "desc": "Поддержка: +7 Брони, +1 карта и +20% к Криту на 2 хода.",
+        "flavor": "Карандашом перемотала кассету — можно драться дальше.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"block": 7, "draw": 1, "crit_turns": 2, "short_desc": "+7 щит · +1к · +20% крит", "desc": "Поддержка: +7 Брони, +1 карта и +20% к Криту на 2 хода."},
+            {"block": 10, "draw": 2, "crit_turns": 2, "short_desc": "+10 щит · +2к · крит", "desc": "Поддержка: +10 Брони, +2 карты и +20% к Криту на 2 хода."},
+            {"block": 13, "draw": 2, "crit_turns": 3, "short_desc": "+13 щит · +2к · крит", "desc": "Поддержка: +13 Брони, +2 карты и +20% к Криту на 3 хода!"}
+        ]
+    },
+    "biysk_fist": {
+        "id": "biysk_fist",
+        "name": "Бийский хук",
+        "cost": 2,
+        "type": "attack",
+        "art": "/game/assets/cards/card_bat.jpg",
+        "short_desc": "18 ур. · +20% крит",
+        "desc": "18 урона (+20% к Криту) и сбивает до 3 АТК врага.",
+        "flavor": "Поставленный удар с района.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"dmg": 18, "crit": 0.20, "atk_strip": 3, "short_desc": "18 ур. · +20% крит", "desc": "18 урона (+20% к Криту) и сбивает до 3 АТК врага."},
+            {"dmg": 23, "crit": 0.25, "atk_strip": 4, "short_desc": "23 ур. · +25% крит", "desc": "23 урона (+25% к Криту) и сбивает до 4 АТК врага."},
+            {"dmg": 29, "crit": 0.30, "atk_strip": 5, "short_desc": "29 ур. · +30% крит", "desc": "29 урона (+30% к Криту) и сбивает до 5 АТК врага!"}
+        ]
+    },
+    "toxic_gossip": {
+        "id": "toxic_gossip",
+        "name": "Слив в чатик",
+        "cost": 1,
+        "type": "debuff",
+        "art": "/game/assets/cards/card_poop.jpg",
+        "short_desc": "4 ур. · Уязв. · +4 Яд",
+        "desc": "4 урона, Уязвимость (+35% урона) на 2 хода и +4 Яда.",
+        "flavor": "Один скриншот в общий чат — и репутации конец.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"dmg": 4, "vuln": 2, "poison": 4, "short_desc": "4 ур. · Уязв. · +4 Яд", "desc": "4 урона, Уязвимость (+35% урона) на 2 хода и +4 Яда."},
+            {"dmg": 6, "vuln": 2, "poison": 6, "short_desc": "6 ур. · Уязв. · +6 Яд", "desc": "6 урона, Уязвимость (+35% урона) на 2 хода и +6 Яда."},
+            {"dmg": 8, "vuln": 3, "poison": 8, "short_desc": "8 ур. · 3х Уязв. · +8 Яд", "desc": "8 урона, Уязвимость (+35% урона) на 3 хода и +8 Яда!"}
+        ]
+    },
+    # 5 Легендарных карт (макс 1 в колоде, КД 5 ходов)
+    "leg_biysk_queen": {
+        "id": "leg_biysk_queen",
+        "name": "Королева Немировича",
+        "cost": 2,
+        "type": "attack",
+        "rarity": "legendary",
+        "cooldown": 5,
+        "art": "/game/assets/cards/card_ult_rita.jpg",
+        "short_desc": "ЛЕГЕНДА · 30 пробив · КД 5",
+        "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 30 урона сквозь броню (100% КРИТ!), +14 Брони и +25% Ярости.",
+        "flavor": "Весь двор знает, кто тут главная.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"dmg": 30, "block": 14, "rage": 25, "short_desc": "ЛЕГЕНДА · 30 пробив · КД 5", "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 30 урона сквозь броню (100% КРИТ!), +14 Брони и +25% Ярости."}
+        ]
+    },
+    "leg_venereal_storm": {
+        "id": "leg_venereal_storm",
+        "name": "Тотальный Букет",
+        "cost": 2,
+        "type": "debuff",
+        "rarity": "legendary",
+        "cooldown": 5,
+        "art": "/game/assets/cards/card_ult_liza.jpg",
+        "short_desc": "ЛЕГЕНДА · +10 Яд · КД 5",
+        "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 16 чистого ур., +10 Яда, -35% АТК и Уязвимость на 2 хода.",
+        "flavor": "Эпидемия кринжа накрывает подъезд.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"dmg": 16, "poison": 10, "weak": 2, "vuln": 2, "short_desc": "ЛЕГЕНДА · +10 Яд · КД 5", "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 16 чистого ур., +10 Яда, -35% АТК и Уязвимость на 2 хода."}
+        ]
+    },
+    "leg_grandma_bat": {
+        "id": "leg_grandma_bat",
+        "name": "Фамильная Бита 90-х",
+        "cost": 2,
+        "type": "attack",
+        "rarity": "legendary",
+        "cooldown": 5,
+        "art": "/game/assets/cards/card_bat.jpg",
+        "short_desc": "ЛЕГЕНДА · 26 ур.+СТАН · КД 5",
+        "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 26 урона сквозь броню, 100% СТАН на 1 ход и обнуляет бонус АТК врага.",
+        "flavor": "Реликвия, пережившая все девяностые.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"dmg": 26, "short_desc": "ЛЕГЕНДА · 26 ур.+СТАН · КД 5", "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 26 урона сквозь броню, 100% СТАН на 1 ход и обнуляет бонус АТК врага."}
+        ]
+    },
+    "leg_iron_sisterhood": {
+        "id": "leg_iron_sisterhood",
+        "name": "Сестринский Пакт",
+        "cost": 1,
+        "type": "support",
+        "rarity": "legendary",
+        "cooldown": 5,
+        "art": "/game/assets/cards/card_pep_talk.jpg",
+        "short_desc": "ЛЕГЕНДА · +20 HP · +18 щит",
+        "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): +20 HP, +18 Брони, снимает ВСЕ дебаффы и +1 ОД.",
+        "flavor": "Таня, Лиза и Рита — непробиваемое трио.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"heal": 20, "block": 18, "energy": 1, "short_desc": "ЛЕГЕНДА · +20 HP · +18 щит", "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): +20 HP, +18 Брони, снимает ВСЕ дебаффы и +1 ОД."}
+        ]
+    },
+    "leg_vhs_glitch": {
+        "id": "leg_vhs_glitch",
+        "name": "Перезапись VHS",
+        "cost": 1,
+        "type": "support",
+        "rarity": "legendary",
+        "cooldown": 5,
+        "art": "/game/assets/cards/card_makeup.jpg",
+        "short_desc": "ЛЕГЕНДА · +2 ОД · +3к · КД 5",
+        "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): +2 ОД, добор 3 карт, +40% к Криту на 2 хода и +20% Ярости.",
+        "flavor": "Время сбилось — Таня ходит дважды за секунду.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"energy": 2, "draw": 3, "crit_turns": 2, "rage": 20, "short_desc": "ЛЕГЕНДА · +2 ОД · +3к · КД 5", "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): +2 ОД, добор 3 карт, +40% к Криту на 2 хода и +20% Ярости."}
+        ]
     }
 }
 

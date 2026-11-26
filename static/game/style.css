@@ -2826,3 +2826,87 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   border-color: #5fd490;
   background: linear-gradient(180deg, #e7f6ec 0%, #c9e6d3 100%);
 }
+
+.play-card.is-legendary {
+  border-color: #ffd24d;
+  background: linear-gradient(180deg, #fff3c7 0%, #e8c768 100%);
+  box-shadow: 0 0 10px rgba(255, 210, 77, 0.55), 3px 3px 0 #000;
+}
+
+.play-card.on-cd {
+  opacity: 0.55;
+  filter: grayscale(0.4);
+}
+
+/* DECK BUILDER */
+.db-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background: #171b19;
+  border: 2px solid var(--panel-border);
+  font-family: var(--font-compact);
+  font-size: calc(13px * var(--fs));
+  margin-bottom: 6px;
+}
+
+.db-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.db-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #1d2220;
+  border: 2px solid #484f49;
+  padding: 6px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--paper);
+}
+
+.db-card.is-picked {
+  border-color: #7ee382;
+  background: #1e2f24;
+}
+
+.db-card.is-legendary {
+  border-color: #c9973b;
+}
+
+.db-card.is-legendary.is-picked {
+  border-color: #ffd24d;
+  background: #332914;
+}
+
+.db-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.db-card-head img {
+  width: 34px;
+  height: 34px;
+  object-fit: cover;
+  border: 1px solid #000;
+  flex-shrink: 0;
+}
+
+.db-card-title {
+  font-family: var(--font-compact);
+  font-size: calc(13px * var(--fs));
+  line-height: 1.1;
+}
+
+.db-card-desc {
+  font-family: var(--font-compact);
+  font-size: calc(11.5px * var(--fs));
+  color: var(--text-muted);
+  line-height: 1.2;
+}
