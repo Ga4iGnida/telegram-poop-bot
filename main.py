@@ -83,6 +83,8 @@ from database import (
     admin_update_player_score,
     get_game_aggregate_stats,
     save_game_run,
+    save_game_deck,
+    get_game_deck,
     get_game_run,
     clear_game_run,
     PRESET_LIZA,
@@ -3214,6 +3216,7 @@ async def game_config_api(request):
 
     lb_meta = get_game_leaderboard_meta(uid)
     saved_run = None
+    custom_deck = None
     if uid:
         raw_save = get_game_run(uid)
         if raw_save:
@@ -3221,6 +3224,12 @@ async def game_config_api(request):
                 saved_run = json.loads(raw_save)
             except Exception:
                 saved_run = None
+        raw_deck = get_game_deck(uid)
+        if raw_deck:
+            try:
+                custom_deck = json.loads(raw_deck)
+            except Exception:
+                custom_deck = None
 
     return web.json_response({
         "ok": True,
@@ -3233,6 +3242,7 @@ async def game_config_api(request):
             "stats": player_stats,
         },
         "saved_run": saved_run,
+        "custom_deck": custom_deck,
         "game": get_client_game_config(),
         "leaderboard": get_game_leaderboard(limit=50),
         "total_players": lb_meta["total_players"],
@@ -3370,7 +3380,25 @@ async def main():
     app.router.add_get("/api/game/config", game_config_api)
     app.router.add_get("/api/game/leaderboard", game_leaderboard_api)
     app.router.add_post("/api/game/score", game_score_api)
+async def game_deck_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    token = data.get("token", "")
+    user_payload = verify_game_token(token)
+    if not user_payload or not user_payload.get("uid"):
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=403)
+    uid = int(user_payload["uid"])
+    deck_obj = data.get("deck")
+    if not isinstance(deck_obj, dict) or not isinstance(deck_obj.get("cards"), list):
+        return web.json_response({"ok": False, "error": "bad_deck"}, status=400)
+    save_game_deck(uid, json.dumps(deck_obj, ensure_ascii=False))
+    return web.json_response({"ok": True})
+
+
     app.router.add_post("/api/game/save", game_save_api)
+    app.router.add_post("/api/game/deck", game_deck_api)
     app.router.add_static("/game/", path=str(STATIC_GAME_DIR), show_index=False)
     runner = web.AppRunner(app)
     await runner.setup()

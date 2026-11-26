@@ -1247,6 +1247,18 @@ def get_game_aggregate_stats() -> dict:
     }
 
 
+def save_game_deck(user_id: int, deck_json: str):
+    if not user_id:
+        return
+    save_game_run(-abs(int(user_id)), deck_json)
+
+
+def get_game_deck(user_id: int) -> str | None:
+    if not user_id:
+        return None
+    return get_game_run(-abs(int(user_id)))
+
+
 def save_game_run(user_id: int, save_json: str):
     if not user_id:
         return

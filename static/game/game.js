@@ -618,6 +618,11 @@
         CONFIG = data.game;
         PLAYER = data.player;
         SERVER_SAVED_RUN = data.saved_run || null;
+        if (data.custom_deck) {
+          try {
+            localStorage.setItem(getDeckSaveKey(), JSON.stringify(data.custom_deck));
+          } catch (_) {}
+        }
         LEADERBOARD = data.leaderboard || [];
         TOTAL_PLAYERS = data.total_players || 0;
         PLAYER_RANK = data.player_rank || null;
@@ -1304,13 +1309,22 @@
   }
 
   function saveCustomDeck(deckObj) {
+    const payload = {
+      cards: Array.isArray(deckObj.cards) ? deckObj.cards.slice() : [],
+      legendary: deckObj.legendary || null
+    };
     try {
-      const payload = {
-        cards: Array.isArray(deckObj.cards) ? deckObj.cards.slice() : [],
-        legendary: deckObj.legendary || null
-      };
       localStorage.setItem(getDeckSaveKey(), JSON.stringify(payload));
     } catch (_) {}
+    if (TOKEN) {
+      try {
+        fetch("/api/game/deck", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: TOKEN, deck: payload })
+        }).catch(() => {});
+      } catch (_) {}
+    }
     updateDeckButtonLabel();
   }
 
