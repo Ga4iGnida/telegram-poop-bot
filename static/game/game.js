@@ -1785,10 +1785,12 @@
         isKent: true,
         isRaidBoss: false,
         art: k.art,
+        avatar: k.art,
         subtitle: `${k.rating_label} · Кент Владососа`,
         mechanic_desc: k.mech,
         bio: k.desc,
         hp: k.max_hp,
+        max_hp: k.max_hp,
         maxHp: k.max_hp,
         block: 0,
         poison: 0,
@@ -1820,10 +1822,12 @@
         isRaidBoss: true,
         phaseNum: ph.phase,
         art: ph.art || b.art,
+        avatar: ph.art || b.art,
         subtitle: ph.name,
         mechanic_desc: ph.mech,
         bio: b.bio,
         hp: curHp,
+        max_hp: maxHp,
         maxHp: maxHp,
         block: 0,
         poison: 0,
@@ -2234,6 +2238,7 @@
     if (!p2 || b.hp > b.max_hp * (p2.threshold || 0.5)) return;
 
     b.phase2 = true;
+    if (p2.art) b.avatar = p2.art;
     if (p2.shield > 0) grantBossShield(b, p2.shield);
     if (p2.atk_up > 0) b.atkBonus += p2.atk_up;
     if (p2.reflect > 0) b.reflectTurns = 99;
@@ -2298,7 +2303,10 @@
       if (curPh && curPh.phase !== b.phaseNum) {
         b.phaseNum = curPh.phase;
         b.stage = curPh.phase;
-        if (curPh.art) b.art = curPh.art;
+        if (curPh.art) {
+          b.art = curPh.art;
+          b.avatar = curPh.art;
+        }
         b.subtitle = curPh.name;
         b.mechanic_desc = curPh.mech;
         b.moves = curPh.moves;

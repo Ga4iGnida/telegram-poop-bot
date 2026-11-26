@@ -1088,6 +1088,7 @@ BOSSES = [
         "phase2": {
             "threshold": 0.40,
             "title": "КОРОЛЬ КРИНЖА 10/10",
+            "art": "/game/assets/chars/nikita_p2.jpg?v=2",
             "shield": 49,
             "atk_up": 7,
             "rage_gift": 35,
@@ -1979,7 +1980,7 @@ RAID_EVENT = {
                 "min_pct": 40,
                 "max_pct": 60,
                 "name": "Фаза 3: Запрет на общение",
-                "art": "/game/assets/chars/vlad_event_p2.jpg?v=2",
+                "art": "/game/assets/chars/vlad_event_p3.jpg?v=2",
                 "mech": "Изоляция: блокирует карту в руке и замедляет КД подруг (+1 ход).",
                 "moves": [
                     {"name": "Ни с кем не общайся", "kind": "lock_ally_cd", "dmg": 15, "intent": "Атака 15 + Замок + КД подруг +1"},
@@ -1992,7 +1993,7 @@ RAID_EVENT = {
                 "min_pct": 20,
                 "max_pct": 40,
                 "name": "Фаза 4: Измены и газлайтинг",
-                "art": "/game/assets/chars/vlad_event_p2.jpg?v=2",
+                "art": "/game/assets/chars/vlad_event_p4.jpg?v=2",
                 "mech": "Травит психику: вешает Яд, Ожог и Депрессию одновременно.",
                 "moves": [
                     {"name": "Тебе показалось", "kind": "poison_burn", "dmg": 14, "poison": 3, "burn": 3, "intent": "14 + 3 Яд + 3 Ожог"},
@@ -2005,7 +2006,7 @@ RAID_EVENT = {
                 "min_pct": 0,
                 "max_pct": 20,
                 "name": "Фаза 5: Тиран в агонии",
-                "art": "/game/assets/chars/vlad_event_p2.jpg?v=2",
+                "art": "/game/assets/chars/vlad_event_p5.jpg?v=2",
                 "mech": "Бьёт наотмашь сквозь 50% Щита! Но получает +25% урона от ульт.",
                 "moves": [
                     {"name": "Кулак тирана", "kind": "pierce_attack", "dmg": 20, "intent": "Удар сквозь 50% Щита (20)"},
@@ -2106,7 +2107,7 @@ RAID_EVENT = {
     ],
     "secret_ult": {
         "name": "РИТА-СТРАПОННЕССА!",
-        "art": "/game/assets/chars/rita_straponessa.jpg?v=3",
+        "art": "/game/assets/chars/rita_straponessa.jpg?v=4",
         "required_rita_uses": 5,
         "dmg": 180,
         "block": 30,
