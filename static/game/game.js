@@ -1048,8 +1048,8 @@
     if (!enemy) return;
     const isCr = isCreepFlag !== null ? isCreepFlag : !!enemy.isCreep;
     const stageNum = overrideStage || enemy.stage || "?";
-    $("enemy-modal-tag").textContent = state.mode === "raid"
-      ? (enemy.isKent ? "КЕНТ ВЛАДОСОСА" : `РЕЙД · ФАЗА ${enemy.phaseNum || 1}/5`)
+    $("enemy-modal-tag").textContent = ((state && state.mode === "raid") || enemy.isRaidBoss || enemy.isRaidKent)
+      ? ((enemy.isKent || enemy.isRaidKent) ? "КЕНТ ВЛАДОСОСА" : `РЕЙД · ФАЗА ${enemy.phaseNum || 1}/5`)
       : (isCr
         ? `ШЕСТЁРКА ЭТАПА ${stageNum}`
         : `БОСС ${enemy.rating}/10 · ЭТАП ${stageNum}/8`);
@@ -1112,10 +1112,104 @@
     $("modal-enemy").classList.remove("hidden");
   }
 
+  let dossierTab = "main";
+
   function renderDossier() {
     if (!CONFIG) return;
     const list = $("dossier-list");
+    if (!list) return;
+    document.querySelectorAll("#dossier-tabs .db-filter-btn").forEach((tb) => {
+      tb.classList.toggle("active", tb.dataset.dossierTab === dossierTab);
+    });
     list.innerHTML = "";
+    if (dossierTab === "raid" && CONFIG.raid_event) {
+      const rev = CONFIG.raid_event;
+      const boss = rev.boss;
+      if (boss) {
+        const phases = boss.phases || [];
+        const p0 = phases[0] || {};
+        const bossDiv = document.createElement("div");
+        bossDiv.className = "dossier-item clickable";
+        bossDiv.innerHTML = `
+          <img src="${escHtml(boss.art)}" onerror="this.src='/game/assets/card_back.jpg'" alt="${escHtml(boss.name)}" />
+          <div class="dossier-meta">
+            <div><strong>${escHtml(boss.name)} (Хаванов)</strong><span class="rating-chip">${boss.rating || 20}/10</span></div>
+            <div style="color:#d8b870;margin:2px 0;">${escHtml(boss.rating_label || "Бывший муж Риты")} · 5 фаз (500 000 HP)</div>
+            <div class="muted">${escHtml(boss.bio || "")}</div>
+          </div>
+        `;
+        const mkPhaseEnemy = (ph) => ({
+          id: boss.id,
+          name: boss.name,
+          rating: boss.rating || 20,
+          isRaidBoss: true,
+          phaseNum: ph.phase || 1,
+          avatar: ph.art || boss.art,
+          subtitle: ph.name,
+          max_hp: 500000,
+          trait: boss.bio,
+          intro: (ph.barks && ph.barks.length) ? `Реплики: «${ph.barks.join("» · «")}»` : "",
+          moves: ph.moves || [],
+          antistun: !!boss.antistun,
+          mechanics: ph.mechanics || [],
+        });
+        bossDiv.onclick = () => {
+          window.GameSFX.click();
+          openEnemyModal(mkPhaseEnemy(p0), 1, false);
+        };
+        if (phases.length) {
+          const meta = bossDiv.children[1] || bossDiv;
+          const phRow = document.createElement("div");
+          phRow.className = "dossier-creeps-row";
+          phases.forEach((ph) => {
+            const btn = document.createElement("button");
+            btn.className = "dossier-creep-btn";
+            btn.innerHTML = `<img src="${escHtml(ph.art || boss.art)}" alt="Фаза ${ph.phase}" /><span>Фаза ${ph.phase} (${ph.max_pct}%-${ph.min_pct}%)</span>`;
+            btn.onclick = (e) => {
+              if (e && e.stopPropagation) e.stopPropagation();
+              window.GameSFX.click();
+              openEnemyModal(mkPhaseEnemy(ph), ph.phase, false);
+            };
+            phRow.appendChild(btn);
+          });
+          meta.appendChild(phRow);
+        }
+        list.appendChild(bossDiv);
+      }
+
+      (rev.kents || []).forEach((k, idx) => {
+        const kEnemy = {
+          id: k.id,
+          name: k.name,
+          rating: k.rating,
+          isKent: true,
+          isRaidKent: true,
+          avatar: k.art,
+          subtitle: `${k.rating_label} · Кент Владососа`,
+          max_hp: k.max_hp,
+          trait: k.desc,
+          intro: (k.barks && k.barks.length) ? `Фразы: «${k.barks.join("» · «")}»` : "",
+          moves: k.moves || [],
+          mechanic: { label: "Механика кента", desc: k.mech || "" },
+        };
+        const kDiv = document.createElement("div");
+        kDiv.className = "dossier-item clickable";
+        kDiv.innerHTML = `
+          <img src="${escHtml(k.art)}" onerror="this.src='/game/assets/card_back.jpg'" alt="${escHtml(k.name)}" />
+          <div class="dossier-meta">
+            <div><strong>Кент #${idx + 1}. ${escHtml(k.name)}</strong><span class="rating-chip">${escHtml(k.rating_label || `${k.rating}/10`)}</span></div>
+            <div style="color:#d8b870;margin:2px 0;">${escHtml(k.mech || "")}</div>
+            <div class="muted">${escHtml(k.desc || "")} (HP: ${k.max_hp})</div>
+          </div>
+        `;
+        kDiv.onclick = () => {
+          window.GameSFX.click();
+          openEnemyModal(kEnemy, 1, true);
+        };
+        list.appendChild(kDiv);
+      });
+      return;
+    }
     CONFIG.bosses.forEach((b) => {
       const div = document.createElement("div");
       div.className = "dossier-item clickable";
@@ -5258,6 +5352,13 @@
       window.GameSFX.click();
       storyTab = btn.dataset.storyTab || "main";
       renderStoryChronicle();
+    };
+  });
+  document.querySelectorAll("#dossier-tabs .db-filter-btn").forEach((btn) => {
+    btn.onclick = () => {
+      window.GameSFX.click();
+      dossierTab = btn.dataset.dossierTab || "main";
+      renderDossier();
     };
   });
 
