@@ -2393,6 +2393,8 @@ def get_client_game_config(overrides: dict | None = None) -> dict:
         "maintenance_msg": str(settings_ov.get("maintenance_msg") or "Игра на техобслуживании — скоро вернёмся!"),
         "freeze_leaderboard": bool(settings_ov.get("freeze_leaderboard", False)),
         "announcement": str(settings_ov.get("announcement") or "").strip(),
+        "patch_note_id": str(settings_ov.get("patch_note_id") or "").strip(),
+        "patch_note_text": str(settings_ov.get("patch_note_text") or "").strip(),
     }
 
     return {

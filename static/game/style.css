@@ -3830,3 +3830,31 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.72);
   z-index: 25;
 }
+
+.patch-notes-box {
+  max-width: 370px;
+  border: 2px solid #ffd24d;
+  background: linear-gradient(180deg, #1b1912 0%, #141916 100%);
+  box-shadow: 0 0 28px rgba(255, 210, 77, 0.3);
+}
+
+.patch-notes-body {
+  background: rgba(0, 0, 0, 0.38);
+  border: 1px solid #3c3a2c;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-family: var(--font-compact);
+  font-size: calc(13px * var(--fs));
+  line-height: 1.45;
+  color: #f3ead3;
+  white-space: pre-wrap;
+  max-height: 46vh;
+  overflow-y: auto;
+  margin-bottom: 12px;
+}
+
+.patch-notes-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

@@ -666,6 +666,7 @@
 
     const loader = $("loading-screen");
     if (loader) loader.classList.add("hidden");
+    openPatchNotesIfNew();
 
     if (uiPrefs.introEnabled) {
       openIntroVideo(false);
@@ -704,6 +705,49 @@
     const tutBtn = $("btn-tutorial");
     if (startBtn) startBtn.disabled = maint;
     if (tutBtn) tutBtn.disabled = maint;
+  }
+
+  function getPatchSeenKey() {
+    const uid = (PLAYER && PLAYER.user_id) ? PLAYER.user_id : "guest";
+    return `tanya_patch_seen_${uid}`;
+  }
+
+  function openPatchNotesIfNew() {
+    const st = (CONFIG && CONFIG.admin_settings) || {};
+    const pid = String(st.patch_note_id || "").trim();
+    const ptxt = String(st.patch_note_text || "").trim();
+    if (!pid || !ptxt) return;
+    try {
+      if (localStorage.getItem(getPatchSeenKey()) === pid) return;
+    } catch (_) {}
+    const modal = $("modal-patch-notes");
+    const body = $("patch-notes-body");
+    const dmBtn = $("btn-patch-enable-dm");
+    if (!modal || !body) return;
+    body.textContent = ptxt;
+    if (dmBtn) {
+      if (PLAYER && PLAYER.dm_blocked && PLAYER.bot_username) {
+        dmBtn.classList.remove("hidden");
+        dmBtn.onclick = () => {
+          sfx("click");
+          const url = `https://t.me/${PLAYER.bot_username}?start=news`;
+          if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.openTelegramLink === "function") {
+            window.Telegram.WebApp.openTelegramLink(url);
+          } else if (typeof window.open === "function") {
+            window.open(url, "_blank");
+          }
+        };
+      } else {
+        dmBtn.classList.add("hidden");
+      }
+    }
+    const closeFn = () => {
+      sfx("click");
+      try { localStorage.setItem(getPatchSeenKey(), pid); } catch (_) {}
+      modal.classList.add("hidden");
+    };
+    if ($("btn-patch-close")) $("btn-patch-close").onclick = closeFn;
+    modal.classList.remove("hidden");
   }
 
   function renderStoryLinesHtml(lines) {

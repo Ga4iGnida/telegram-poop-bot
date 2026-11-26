@@ -62,6 +62,10 @@ from database import (
     get_chat_member_candidates,
     get_known_game_player_ids,
     get_all_game_player_ids,
+    get_all_group_chat_ids,
+    get_dm_blocked_uids,
+    set_dm_blocked_uids,
+    mark_dm_reachable,
     get_all_target_profiles,
     get_target_profile,
     create_target_profile,
@@ -564,6 +568,8 @@ def _get_reactions_menu_text() -> str:
 @dp.message(CommandStart(), any_state)
 async def cmd_start(message: types.Message, state: FSMContext):
     await state.clear()
+    if message.chat.type == "private" and message.from_user:
+        mark_dm_reachable(message.from_user.id)
     admin = get_admin_data()
     # Если владельца ещё нет — первый написавший /start становится админом!
     if not admin["id"] and not admin["username"]:
@@ -578,8 +584,15 @@ async def cmd_start(message: types.Message, state: FSMContext):
         if message.chat.type == "private":
             await message.answer("👇 Выберите режим управления:", reply_markup=get_root_reply_keyboard())
     else:
-        sent = await message.reply("👋 Привет! Я бот-реактор 💩. Для запуска игры используй <code>/game</code> или <code>/top</code>, управление ботом доступно только владельцу.")
-        schedule_delete(sent, delay=5)
+        if message.chat.type == "private":
+            await message.reply(
+                "🔔 <b>Уведомления об обновах включены!</b>\n"
+                "Теперь бот сможет писать тебе в ЛС, когда выходят новые ивенты и апдейты. Жми кнопку ниже, чтобы ворваться в игру:",
+                reply_markup=build_game_reply_markup(),
+            )
+        else:
+            sent = await message.reply("👋 Привет! Я бот-реактор 💩. Для запуска игры используй <code>/game</code> или <code>/top</code>, управление ботом доступно только владельцу.")
+            schedule_delete(sent, delay=5)
 
 
 # --- Команда /everyone ---
@@ -2865,7 +2878,7 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
     parts = callback.data.split(":")
     action = parts[1] if len(parts) > 1 else "home"
 
-    if action not in ("ed", "broadcast"):
+    if action not in ("ed", "broadcast", "bcast"):
         await state.clear()
 
     if action == "home":
@@ -3118,11 +3131,34 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
         return
 
     if action == "broadcast":
+        dm_cnt = len(get_all_game_player_ids())
+        grp_cnt = len(get_all_group_chat_ids())
+        blocked_cnt = len(get_dm_blocked_uids())
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=f"📣 В ЛС ({dm_cnt}) + Попап в игре", callback_data="gadmin:bcast:dm")],
+            [InlineKeyboardButton(text=f"💬 В ЛС + Группы ({grp_cnt}) + Попап", callback_data="gadmin:bcast:all")],
+            [InlineKeyboardButton(text=f"📢 Только в группы ({grp_cnt}) + Попап", callback_data="gadmin:bcast:grp")],
+            [InlineKeyboardButton(text="⬅️ Назад", callback_data="gadmin:home")],
+        ])
+        await _edit_callback_screen(
+            callback,
+            "📣 <b>Рассылка об обновлении</b>\n\n"
+            f"Игроков в БД: <b>{dm_cnt}</b> (без ЛС с ботом: <b>{blocked_cnt}</b>)\n"
+            f"Групповых чатов: <b>{grp_cnt}</b>\n\n"
+            "💡 Текст рассылки <b>автоматически</b> покажется в окне «Что нового» внутри самой игры — его увидят даже те, у кого закрыта личка!",
+            kb,
+        )
+        await callback.answer()
+        return
+
+    if action == "bcast":
+        bmode = parts[2] if len(parts) > 2 else "all"
         await state.set_state(GameAdminFlow.waiting_for_value)
-        await state.update_data(spec="broadcast", back="gadmin:home")
+        await state.update_data(spec=f"broadcast:{bmode}", back="gadmin:home")
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="gadmin:home")]])
+        mode_lbl = {"dm": "в ЛС + попап в игре", "grp": "в группы + попап в игре", "all": "в ЛС, группы + попап в игре"}.get(bmode, bmode)
         await callback.message.answer(
-            "📣 <b>Рассылка всем игрокам</b>\n\n"
+            f"📣 <b>Рассылка ({mode_lbl})</b>\n\n"
             "Отправьте текст сообщения об обновлении (можно с HTML-тегами, или <code>отмена</code>):",
             reply_markup=kb,
         )
@@ -3208,49 +3244,82 @@ async def process_game_admin_value(message: types.Message, state: FSMContext):
         await message.reply(f"Отменено.\n\n{text}", reply_markup=kb)
         return
 
-    if spec == "broadcast":
+    if spec == "broadcast" or spec.startswith("broadcast:"):
         await state.clear()
         if not raw:
             text, kb = _render_gadmin_by_cb(back)
             await message.reply(f"Пустой текст.\n\n{text}", reply_markup=kb)
             return
-        uids = get_all_game_player_ids()
-        sent, failed = 0, 0
+        bmode = spec.split(":", 1)[1] if ":" in spec else "dm"
+
+        # Сохраняем текст как патч-ноут в игру, чтобы 100% игроков увидели попап при входе
+        ov = get_game_overrides()
+        clean_note = re.sub(r"<[^>]+>", "", raw).strip()
+        ov.setdefault("settings", {})["patch_note_id"] = str(int(time.time()))
+        ov["settings"]["patch_note_text"] = clean_note
+        save_game_overrides(ov)
+
+        dm_sent, dm_failed, grp_sent, grp_failed = 0, 0, 0, 0
         plain_fallback = False
 
-        async def _send_one(uid: int) -> bool:
+        async def _send_one(chat_target: int, with_markup: bool = False) -> tuple[bool, bool]:
+            """Возвращает (ok, is_dm_unreachable)."""
             nonlocal plain_fallback
-            kwargs = {"parse_mode": None} if plain_fallback else {}
             for attempt in range(2):
+                kwargs = {"parse_mode": None} if plain_fallback else {}
+                if with_markup:
+                    kwargs["reply_markup"] = build_game_reply_markup()
                 try:
-                    await bot.send_message(uid, raw, **kwargs)
-                    return True
+                    await bot.send_message(chat_target, raw, **kwargs)
+                    return True, False
                 except TelegramRetryAfter as e:
                     if attempt == 0:
                         await asyncio.sleep(float(getattr(e, "retry_after", 1)) + 0.5)
                         continue
-                    return False
+                    return False, False
                 except TelegramBadRequest as e:
-                    if not plain_fallback and "parse entities" in str(e).lower():
+                    err_l = str(e).lower()
+                    if not plain_fallback and "parse entities" in err_l:
                         plain_fallback = True
-                        kwargs = {"parse_mode": None}
                         continue
-                    return False
-                except Exception:
-                    return False
-            return False
+                    return False, ("chat not found" in err_l)
+                except Exception as e:
+                    err_l = str(e).lower()
+                    unreach = any(k in err_l for k in ("can't initiate", "forbidden", "blocked", "deactivated"))
+                    return False, unreach
+            return False, False
 
-        for uid in uids:
-            if await _send_one(uid):
-                sent += 1
+        uids = get_all_game_player_ids() if bmode in ("dm", "all") else []
+        if uids:
+            blocked_set = get_dm_blocked_uids()
+            for uid in uids:
+                ok_s, unreach = await _send_one(uid, with_markup=False)
+                if ok_s:
+                    dm_sent += 1
+                    blocked_set.discard(uid)
+                else:
+                    dm_failed += 1
+                    if unreach:
+                        blocked_set.add(uid)
+                await asyncio.sleep(0.05)
+            set_dm_blocked_uids(blocked_set)
+
+        gids = get_all_group_chat_ids() if bmode in ("grp", "all") else []
+        for gid in gids:
+            ok_g, _ = await _send_one(gid, with_markup=True)
+            if ok_g:
+                grp_sent += 1
             else:
-                failed += 1
+                grp_failed += 1
             await asyncio.sleep(0.05)
 
-        note = " (отправлено без HTML-разметки)" if plain_fallback else ""
+        note = " (без HTML-разметки)" if plain_fallback else ""
         text, kb = _render_gadmin_by_cb(back)
         await message.reply(
-            f"📣 <b>Рассылка завершена!</b>{note}\nИгроков в БД: <b>{len(uids)}</b> · Доставлено: <b>{sent}</b> · Ошибок/блок: <b>{failed}</b>\n\n{text}",
+            f"📣 <b>Рассылка завершена!</b>{note}\n"
+            f"• ЛС: доставлено <b>{dm_sent}</b> · не дошло (закрыта ЛС/блок) <b>{dm_failed}</b>\n"
+            f"• Группы: отправлено <b>{grp_sent}</b> · ошибок <b>{grp_failed}</b>\n"
+            f"• Попап «Что нового» внутри игры: <b>включён для всех!</b>\n\n{text}",
             reply_markup=kb,
         )
         return
@@ -3470,6 +3539,8 @@ async def game_config_api(request):
             "display_name": user_payload.get("fn", "Гость") if user_payload else "Гость",
             "authorized": bool(user_payload),
             "is_admin": _is_admin_identity(uid, un),
+            "dm_blocked": (uid in get_dm_blocked_uids()) if uid else False,
+            "bot_username": _BOT_USERNAME or "Ga4iGnida_bot",
             "stats": player_stats,
         },
         "saved_run": saved_run,
@@ -3780,9 +3851,14 @@ async def game_avatar_api(request):
     return web.Response(status=404)
 
 
+_BOT_USERNAME = ""
+
+
 async def main():
+    global _BOT_USERNAME
     init_db()
     bot_info = await bot.get_me()
+    _BOT_USERNAME = bot_info.username or ""
     admin = get_admin_data()
     profiles = get_all_target_profiles()
 

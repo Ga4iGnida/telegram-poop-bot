@@ -1046,6 +1046,44 @@ def get_all_game_player_ids() -> list[int]:
         return []
 
 
+def get_all_group_chat_ids() -> list[int]:
+    """Возвращает уникальные chat_id всех групповых чатов, где бот видел сообщения или участников."""
+    q = """
+        SELECT chat_id FROM messages WHERE chat_id < 0
+        UNION
+        SELECT chat_id FROM chat_members WHERE chat_id < 0;
+    """
+    try:
+        rows = _db_run(q, q, fetch=True) or []
+        return sorted({int(r[0]) for r in rows if r and r[0] and int(r[0]) < 0})
+    except Exception as e:
+        logging.error(f"Ошибка чтения списка групповых чатов: {e}")
+        return []
+
+
+def get_dm_blocked_uids() -> set[int]:
+    raw = get_setting("game_dm_blocked_uids", "[]")
+    try:
+        arr = json.loads(raw) if raw else []
+        return {int(x) for x in arr if x}
+    except Exception:
+        return set()
+
+
+def set_dm_blocked_uids(uids: set[int]):
+    set_setting("game_dm_blocked_uids", json.dumps(sorted({int(x) for x in uids if x})))
+
+
+def mark_dm_reachable(user_id: int):
+    if not user_id:
+        return
+    blocked = get_dm_blocked_uids()
+    uid_i = int(user_id)
+    if uid_i in blocked:
+        blocked.discard(uid_i)
+        set_dm_blocked_uids(blocked)
+
+
 # --- Рейтинг и статистика HTML5-игры ---
 
 def submit_game_run(
