@@ -992,9 +992,11 @@
     if (!enemy) return;
     const isCr = isCreepFlag !== null ? isCreepFlag : !!enemy.isCreep;
     const stageNum = overrideStage || enemy.stage || "?";
-    $("enemy-modal-tag").textContent = isCr
-      ? `ШЕСТЁРКА ЭТАПА ${stageNum}`
-      : `БОСС ${enemy.rating}/10 · ЭТАП ${stageNum}/8`;
+    $("enemy-modal-tag").textContent = state.mode === "raid"
+      ? (enemy.isKent ? "КЕНТ ВЛАДОСОСА" : `РЕЙД · ФАЗА ${enemy.phaseNum || 1}/5`)
+      : (isCr
+        ? `ШЕСТЁРКА ЭТАПА ${stageNum}`
+        : `БОСС ${enemy.rating}/10 · ЭТАП ${stageNum}/8`);
     $("enemy-modal-avatar").src = enemy.avatar || "/game/assets/card_back.jpg";
     $("enemy-modal-name").textContent = enemy.name || "Враг";
     $("enemy-modal-sub").textContent = enemy.subtitle || "";
@@ -2091,10 +2093,14 @@
     const node = document.createElement("div");
     node.className = `live-raider-hit ${hit.is_crit || hit.is_ult ? "is-crit" : ""}`;
     const uid = hit.user_id || 0;
+    const noAvaMap = (typeof window !== "undefined" && window.__raidNoAva) || null;
+    const isKnownNoAva = !uid || !!(noAvaMap && noAvaMap[uid]);
     const fallbackLabel = `ID ${uid}`;
-    const shownName = hit.display_name || fallbackLabel;
+    const shownName = isKnownNoAva ? fallbackLabel : (hit.display_name || fallbackLabel);
+    const imgSrc = isKnownNoAva ? "/game/assets/icons/icon_sword.png" : `/api/game/avatar/${uid}`;
+    const imgCls = `live-raider-avatar${isKnownNoAva ? " is-fallback" : ""}`;
     node.innerHTML = `
-      <img class="live-raider-avatar" src="/api/game/avatar/${uid}" alt="" onerror="this.onerror=null;this.src='/game/assets/icons/icon_sword.png';this.classList.add('is-fallback');const n=this.parentElement&&this.parentElement.querySelector('.live-raider-name');if(n)n.textContent='ID ${uid}';" />
+      <img class="${imgCls}" src="${imgSrc}" alt="" onerror="this.onerror=null;window.__raidNoAva=window.__raidNoAva||{};window.__raidNoAva['${uid}']=1;this.src='/game/assets/icons/icon_sword.png';this.classList.add('is-fallback');const n=this.parentElement&&this.parentElement.querySelector('.live-raider-name');if(n)n.textContent='ID ${uid}';" />
       <div class="live-raider-slash"></div>
       <div class="live-raider-meta">
         <span class="live-raider-name">${escHtml(shownName)}</span>
@@ -2176,10 +2182,27 @@
 
   function applyRaidBossDamage(actualDmg, hitOpts = {}) {
     if (!state || state.mode !== "raid" || !state.raid || !state.boss || state.boss.isKent || actualDmg <= 0) return;
-    state.raid.runDamage = (state.raid.runDamage || 0) + actualDmg;
-    RAID_STATE.current_hp = Math.max(0, (RAID_STATE.current_hp ?? state.boss.maxHp) - actualDmg);
-    syncBossRaidPhaseUI(state.boss);
+    const prevRun = state.raid.runDamage || 0;
+    const nextRun = prevRun + actualDmg;
+    state.raid.runDamage = nextRun;
+    const cap = (RAID_PARTICIPANT && RAID_PARTICIPANT.today_best_damage) || 0;
+    const worldDmg = Math.max(0, nextRun - Math.max(prevRun, cap));
+    if (worldDmg > 0) {
+      state.boss.hp = Math.max(0, state.boss.hp - worldDmg);
+      RAID_STATE.current_hp = Math.max(0, (RAID_STATE.current_hp ?? state.boss.maxHp) - worldDmg);
+      syncBossRaidPhaseUI(state.boss);
+    }
     postRaidHitToFeed(actualDmg, hitOpts);
+  }
+
+  function applyBossDamageAndSync(b, dmg, hitOpts = {}) {
+    if (!b || dmg <= 0) return;
+    state.totalDamage += dmg;
+    if (state.mode === "raid" && state.raid && !b.isKent) {
+      applyRaidBossDamage(dmg, hitOpts);
+    } else {
+      b.hp = Math.max(0, b.hp - dmg);
+    }
   }
 
   let raidSyncInFlight = null;
@@ -2998,9 +3021,7 @@
       b.block -= absorbed;
       actualDmg -= absorbed;
     }
-    b.hp = Math.max(0, b.hp - actualDmg);
-    state.totalDamage += actualDmg;
-    applyRaidBossDamage(actualDmg, { isCrit, isUlt: activeAttackLabel === "УЛЬТА", cardName: activeAttackLabel });
+    applyBossDamageAndSync(b, actualDmg, { isCrit, isUlt: activeAttackLabel === "УЛЬТА", cardName: activeAttackLabel });
     if (direct && state.mode === "raid" && state.raid && state.raid.bonuses) {
       if (state.raid.bonuses.lifesteal > 0) {
         h.hp = Math.min(h.maxHp, h.hp + state.raid.bonuses.lifesteal);
@@ -3023,9 +3044,7 @@
 
     if (wasBlock > 0 && b.block === 0 && b.hp > 0) {
       const shatterBonus = (b.phase2 && b.id === "nikita") ? 14 : 4;
-      b.hp = Math.max(0, b.hp - shatterBonus);
-      state.totalDamage += shatterBonus;
-      applyRaidBossDamage(shatterBonus, { cardName: "Пробитие щита" });
+      applyBossDamageAndSync(b, shatterBonus, { cardName: "Пробитие щита" });
       h.rage = Math.min(100, h.rage + 10);
       spawnFloat("boss-float-layer", `ПРОБИТ ЩИТ -${shatterBonus}!`, "crit");
       playAnimeFX("heavy", "boss-float-layer", { label: "ЩИТ СЛОМАН!", color: "#ffcf5c" });
@@ -3925,9 +3944,7 @@
 
       if (b.poison > 0) {
         const pdmg = b.poison;
-        b.hp = Math.max(0, b.hp - pdmg);
-        state.totalDamage += pdmg;
-        applyRaidBossDamage(pdmg, { cardName: "Яд" });
+        applyBossDamageAndSync(b, pdmg, { cardName: "Яд" });
         spawnFloat("boss-float-layer", `-${pdmg} ЯД`, "dmg");
         playAnimeFX("poison", "boss-float-layer");
         sfx("poison");
