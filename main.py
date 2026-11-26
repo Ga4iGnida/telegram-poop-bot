@@ -3454,29 +3454,6 @@ async def game_score_api(request):
     })
 
 
-async def main():
-    init_db()
-    bot_info = await bot.get_me()
-    admin = get_admin_data()
-    profiles = get_all_target_profiles()
-
-    logging.info(f"Бот запущен: @{bot_info.username} ({bot_info.first_name})")
-    logging.info(f"Владелец: {admin['username'] or admin['id']}")
-    logging.info(f"Загружено целей: {len(profiles)} ({', '.join(profiles.keys())})")
-
-    port = int(os.getenv("PORT", 8080))
-    app = web.Application()
-    app.router.add_get("/", health_check)
-    app.router.add_get("/health", health_check)
-    app.router.add_get("/logs", logs_endpoint)
-    app.router.add_get("/debug", debug_endpoint)
-
-    STATIC_GAME_DIR.mkdir(parents=True, exist_ok=True)
-    app.router.add_get("/game", game_redirect_slash)
-    app.router.add_get("/game/", game_index_handler)
-    app.router.add_get("/api/game/config", game_config_api)
-    app.router.add_get("/api/game/leaderboard", game_leaderboard_api)
-    app.router.add_post("/api/game/score", game_score_api)
 async def game_deck_api(request):
     try:
         data = await request.json()
@@ -3494,7 +3471,6 @@ async def game_deck_api(request):
     return web.json_response({"ok": True})
 
 
-    app.router.add_post("/api/game/save", game_save_api)
 async def game_raid_state_api(request):
     token = request.query.get("token", "")
     user_payload = verify_game_token(token)
@@ -3538,6 +3514,30 @@ async def game_raid_sync_api(request):
     })
 
 
+async def main():
+    init_db()
+    bot_info = await bot.get_me()
+    admin = get_admin_data()
+    profiles = get_all_target_profiles()
+
+    logging.info(f"Бот запущен: @{bot_info.username} ({bot_info.first_name})")
+    logging.info(f"Владелец: {admin['username'] or admin['id']}")
+    logging.info(f"Загружено целей: {len(profiles)} ({', '.join(profiles.keys())})")
+
+    port = int(os.getenv("PORT", 8080))
+    app = web.Application()
+    app.router.add_get("/", health_check)
+    app.router.add_get("/health", health_check)
+    app.router.add_get("/logs", logs_endpoint)
+    app.router.add_get("/debug", debug_endpoint)
+
+    STATIC_GAME_DIR.mkdir(parents=True, exist_ok=True)
+    app.router.add_get("/game", game_redirect_slash)
+    app.router.add_get("/game/", game_index_handler)
+    app.router.add_get("/api/game/config", game_config_api)
+    app.router.add_get("/api/game/leaderboard", game_leaderboard_api)
+    app.router.add_post("/api/game/score", game_score_api)
+    app.router.add_post("/api/game/save", game_save_api)
     app.router.add_post("/api/game/deck", game_deck_api)
     app.router.add_get("/api/game/raid/state", game_raid_state_api)
     app.router.add_post("/api/game/raid/sync", game_raid_sync_api)
