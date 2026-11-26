@@ -1112,6 +1112,40 @@
       };
     });
 
+    if (lbTab === "endless") {
+      const head = document.createElement("div");
+      head.className = "dossier-item";
+      head.innerHTML = `<div class="dossier-meta">Бесконечный режим · Общий топ по очкам (Игроков: ${TOTAL_PLAYERS || LEADERBOARD.length})</div>`;
+      list.appendChild(head);
+      const rows = LEADERBOARD.slice().sort((a, b) => (b.best_score || 0) - (a.best_score || 0));
+      if (!rows.length) {
+        const empty = document.createElement("div");
+        empty.className = "dossier-item";
+        empty.innerHTML = `<div class="dossier-meta">Пока пусто. Зайди в Бесконечный режим и поставь рекорд!</div>`;
+        list.appendChild(empty);
+        return;
+      }
+      rows.forEach((r, idx) => {
+        const isMe = PLAYER.user_id && r.user_id === PLAYER.user_id;
+        const div = document.createElement("div");
+        div.className = `lb-item ${isMe ? "lb-me" : ""}`;
+        const uname = r.username ? ` (@${escHtml(r.username)})` : "";
+        const crown = r.raid_crown ? ` <img src="/game/assets/icons/icon_crown.png" class="px-ico-sm crown-ico" title="Топ-${r.raid_crown} рейда" alt="Корона" />` : "";
+        div.innerHTML = `
+          <div>
+            <strong>#${idx + 1} ${escHtml(r.display_name)}${uname}${crown}</strong>
+            <div class="muted">Рекорд: ${r.best_score} · Побед в сюжете: ${r.wins_count}</div>
+          </div>
+          <div style="text-align:right;">
+            <strong style="color:#c49bff;font-size:15px;font-family:var(--font-pixel);">${r.best_score}</strong>
+            <div class="muted">очков</div>
+          </div>
+        `;
+        list.appendChild(div);
+      });
+      return;
+    }
+
     if (lbTab === "raid") {
       const ev = RAID_STATE || {};
       const head = document.createElement("div");
@@ -4444,15 +4478,36 @@
     renderBattle();
   };
 
-  $("btn-play-again").onclick = () => startNewRun(false);
-  $("btn-end-to-top").onclick = () => { renderLeaderboard(); showScreen("leaderboard"); };
+  $("btn-play-again").onclick = () => {
+    if (state && state.mode === "raid") startRaidRun();
+    else if (state && state.mode === "endless") startEndlessRun();
+    else startNewRun(false);
+  };
+  $("btn-end-to-top").onclick = () => {
+    lbTab = (state && state.mode === "raid") ? "raid" : (state && state.mode === "endless") ? "endless" : "global";
+    renderLeaderboard();
+    showScreen("leaderboard");
+  };
   $("btn-share-score").onclick = () => {
-    if (window.TelegramGameProxy && typeof window.TelegramGameProxy.shareScore === "function") {
+    const modeName = (state && state.mode === "raid")
+      ? "Рейд: Владосос"
+      : (state && state.mode === "endless")
+        ? `Бесконечный режим (волна ${state.endlessWave || 1})`
+        : "Сюжет";
+    const valTxt = (state && state.mode === "raid" && state.raid)
+      ? `${(state.raid.runDamage || 0).toLocaleString("ru-RU")} урона`
+      : `${state ? state.score : 0} очков`;
+    const shareText = `Таня vs Бывшие · ${modeName}: ${valTxt}! Попробуй побить мой рекорд:`;
+    const shareUrl = `https://t.me/share/url?url=${encodeURIComponent("https://t.me/Ga4iGnida_bot")}&text=${encodeURIComponent(shareText)}`;
+    if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.openTelegramLink === "function") {
+      window.Telegram.WebApp.openTelegramLink(shareUrl);
+    } else if (window.TelegramGameProxy && typeof window.TelegramGameProxy.shareScore === "function") {
       window.TelegramGameProxy.shareScore();
-    } else if (window.Telegram && window.Telegram.WebApp) {
-      window.Telegram.WebApp.close();
+    } else if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard.writeText(`${shareText} https://t.me/Ga4iGnida_bot`).catch(() => {});
+      alert(`Результат скопирован: ${valTxt}`);
     } else {
-      alert(`Твой результат: ${state ? state.score : 0} очков сохранён в рейтинге!`);
+      alert(`Твой результат (${modeName}): ${valTxt}`);
     }
   };
 

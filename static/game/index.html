@@ -6,8 +6,8 @@
   <title>Таня vs Бывшие · 90s Edition</title>
   <script src="https://telegram.org/js/games.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261126_5" />
-  <link rel="stylesheet" href="/game/style.css?v=20261126_5" />
+  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261126_6" />
+  <link rel="stylesheet" href="/game/style.css?v=20261126_6" />
 </head>
 <body>
   <div id="crt-overlay" aria-hidden="true"></div>
@@ -240,6 +240,7 @@
       </div>
       <div id="lb-tabs" class="lb-tabs">
         <button class="db-filter-btn active" data-lbtab="global">Общий топ</button>
+        <button class="db-filter-btn" data-lbtab="endless">Бесконечный</button>
         <button class="db-filter-btn" data-lbtab="raid">Рейд: Владосос</button>
       </div>
       <div id="leaderboard-list" class="scroll-list"></div>
@@ -377,12 +378,12 @@
             <div class="muted">Каждые 5% снятого HP босса вылетает кент. Победа над кентом запускает рулетку с постоянными баффами на весь забег.</div>
           </div>
           <div class="dossier-item">
-            <strong>3. Ап карт и Бонус без подруг</strong>
-            <div class="muted">Каждые 5 ходов и за каждого кента качается случайная карта. За каждый ход, когда Лиза или Рита не вызывались, твой урон растёт на <b>+1% за подругу</b>!</div>
+            <strong>3. Ап карт</strong>
+            <div class="muted">Каждые 5 ходов и за каждого побеждённого кента автоматически прокачивается случайная карта в твоей колоде.</div>
           </div>
           <div class="dossier-item">
-            <strong>4. Секретная ульта: Рита-Страпоннеса</strong>
-            <div class="muted">Используй помощь Риты 5 раз за рейд — её приём заменит ульту Тани на сокрушительный удар!</div>
+            <strong>4. Бонус без подруг (+1% за подругу)</strong>
+            <div class="muted">За каждый ход, когда Лиза или Рита не вызывались, твой урон растёт на <b>+1% за каждую неиспользованную подругу</b> до конца рейда!</div>
           </div>
         </div>
         <button id="btn-raid-tut-go" class="btn-primary" style="width:100%;margin-top:10px;">ПОНЯТНО, В БОЙ!</button>
@@ -584,7 +585,7 @@
     </section>
   </div>
 
-  <script src="/game/sfx.js?v=20261126_5"></script>
-  <script src="/game/game.js?v=20261126_5"></script>
+  <script src="/game/sfx.js?v=20261126_6"></script>
+  <script src="/game/game.js?v=20261126_6"></script>
 </body>
 </html>
