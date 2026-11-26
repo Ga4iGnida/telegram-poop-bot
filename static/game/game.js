@@ -1860,6 +1860,9 @@
         kentCursor: 0,
         ritaUses: 0,
         turnsSinceUpgrade: 0,
+        allyIdleDmgPct: 0,
+        lizaUsedThisTurn: false,
+        ritaUsedThisTurn: false,
         bonuses: {
           max_hp: 0, dmg_pct: 0, crit: 0, energy: 0, turn_block: 0,
           lifesteal: 0, on_hit_poison: 0, ally_cd_reduce: 0, rage_mult: 0, ult_mult: 0
@@ -1901,6 +1904,28 @@
       busy: false
     };
     startRaidEncounter(false);
+    openRaidTutorialIfFirst();
+  }
+
+  function getRaidTutKey() {
+    const uid = (PLAYER && PLAYER.user_id) ? PLAYER.user_id : "guest";
+    return `tanya_raid_tut_seen_${uid}`;
+  }
+
+  function openRaidTutorialIfFirst() {
+    try {
+      if (localStorage.getItem(getRaidTutKey()) === "1") return;
+    } catch (_) {}
+    const modal = $("modal-raid-tut");
+    if (modal) modal.classList.remove("hidden");
+  }
+
+  function closeRaidTutorial() {
+    try {
+      localStorage.setItem(getRaidTutKey(), "1");
+    } catch (_) {}
+    const modal = $("modal-raid-tut");
+    if (modal) modal.classList.add("hidden");
   }
 
   function startRaidEncounter(summonKent = false) {
@@ -1984,6 +2009,10 @@
       };
     }
 
+    if (state.raid) {
+      state.raid.lizaUsedThisTurn = false;
+      state.raid.ritaUsedThisTurn = false;
+    }
     state.battleTurn = 1;
     state.totalTurns += 1;
     state.busy = false;
@@ -2106,6 +2135,10 @@
     state.waveIndex = waveIndex;
     state.pendingReward = null;
     if (!state.cardCooldowns) state.cardCooldowns = {};
+    if (state.raid) {
+      state.raid.lizaUsedThisTurn = false;
+      state.raid.ritaUsedThisTurn = false;
+    }
     state.battleTurn = 1;
     state.totalTurns += 1;
     state.busy = false;
@@ -2402,8 +2435,11 @@
     const b = state.boss;
     const h = state.hero;
     let dmg = rawDmg;
-    if (state.mode === "raid" && state.raid && state.raid.bonuses && state.raid.bonuses.dmg_pct) {
-      dmg = Math.round(dmg * (1 + state.raid.bonuses.dmg_pct));
+    if (state.mode === "raid" && state.raid) {
+      const bonusPct = ((state.raid.bonuses && state.raid.bonuses.dmg_pct) || 0) + ((state.raid.allyIdleDmgPct || 0) / 100);
+      if (bonusPct > 0) {
+        dmg = Math.round(dmg * (1 + bonusPct));
+      }
     }
     if (direct && h.combo > 1) {
       dmg = Math.round(dmg * (1 + Math.min(0.20, (h.combo - 1) * 0.05)));
@@ -3182,6 +3218,10 @@
   function executeAllySkill(allyId, skillId) {
     $("modal-ally").classList.add("hidden");
     previewingUlt = false;
+    if (state.mode === "raid" && state.raid) {
+      if (allyId === "liza") state.raid.lizaUsedThisTurn = true;
+      if (allyId === "rita") state.raid.ritaUsedThisTurn = true;
+    }
 
     const al = state.allies[allyId];
     const ally = CONFIG.allies[allyId];
@@ -3588,6 +3628,13 @@
       const bonusEnergy = (state.mode === "raid" && state.raid && state.raid.bonuses) ? (state.raid.bonuses.energy || 0) : 0;
       h.energy = Math.max(1, h.maxEnergy + bonusEnergy - h.energyPenaltyNext);
       if (state.mode === "raid" && state.raid) {
+        let idleGain = 0;
+        if (!state.raid.lizaUsedThisTurn) idleGain += 1;
+        if (!state.raid.ritaUsedThisTurn) idleGain += 1;
+        state.raid.allyIdleDmgPct = (state.raid.allyIdleDmgPct || 0) + idleGain;
+        state.raid.lizaUsedThisTurn = false;
+        state.raid.ritaUsedThisTurn = false;
+
         state.raid.turnsSinceUpgrade = (state.raid.turnsSinceUpgrade || 0) + 1;
         if (state.raid.turnsSinceUpgrade >= 5) {
           state.raid.turnsSinceUpgrade = 0;
@@ -4032,6 +4079,9 @@
 
     const hSt = [];
     if (h.combo > 0) hSt.push(`Комбо x${h.combo}`);
+    if (state.mode === "raid" && state.raid && state.raid.allyIdleDmgPct > 0) {
+      hSt.push(`Без подруг +${state.raid.allyIdleDmgPct}%`);
+    }
     if (h.berserkReady) hSt.push(`${ico("sword", "px-ico-sm")} Натиск +45%`);
     if (h.reflectTurns > 0) hSt.push(`${ico("shield", "px-ico-sm")} Отражение (${h.reflectTurns})`);
     if (h.poison > 0) hSt.push(`${ico("poison", "px-ico-sm")} Яд ${h.poison}`);
@@ -4348,6 +4398,8 @@
 
   $("btn-ally-liza").onclick = () => openAllyModal("liza");
   $("btn-ally-rita").onclick = () => openAllyModal("rita");
+  if ($("btn-close-raid-tut")) $("btn-close-raid-tut").onclick = () => { sfx("click"); closeRaidTutorial(); };
+  if ($("btn-raid-tut-go")) $("btn-raid-tut-go").onclick = () => { sfx("click"); closeRaidTutorial(); };
   $("btn-close-ally").onclick = () => {
     $("modal-ally").classList.add("hidden");
     if (tutActive) positionTutorialUI();

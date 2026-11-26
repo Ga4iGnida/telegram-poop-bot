@@ -6,8 +6,8 @@
   <title>Таня vs Бывшие · 90s Edition</title>
   <script src="https://telegram.org/js/games.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261126_4" />
-  <link rel="stylesheet" href="/game/style.css?v=20261126_4" />
+  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261126_5" />
+  <link rel="stylesheet" href="/game/style.css?v=20261126_5" />
 </head>
 <body>
   <div id="crt-overlay" aria-hidden="true"></div>
@@ -360,6 +360,35 @@
       </div>
     </section>
 
+    <!-- RAID EVENT ONBOARDING MODAL -->
+    <div id="modal-raid-tut" class="modal hidden">
+      <div class="modal-box">
+        <div class="modal-head">
+          <h3><img src="/game/assets/icons/icon_crown.png" class="px-ico-md" alt="" /> ПРАВИЛА ИВЕНТА: ВЛАДОСОС</h3>
+          <button id="btn-close-raid-tut" class="btn-small">X</button>
+        </div>
+        <div class="enemy-moves-list" style="gap:8px;margin-top:6px;">
+          <div class="dossier-item">
+            <strong>1. Общий босс и рейтинг</strong>
+            <div class="muted">У Владососа 500 000 общего HP и 5 фаз (смена каждые 20%). В рейтинг за день (UTC+7) идёт твой <b>максимальный урон за один заход</b>.</div>
+          </div>
+          <div class="dossier-item">
+            <strong>2. Кенты и Рулетка</strong>
+            <div class="muted">Каждые 5% снятого HP босса вылетает кент. Победа над кентом запускает рулетку с постоянными баффами на весь забег.</div>
+          </div>
+          <div class="dossier-item">
+            <strong>3. Ап карт и Бонус без подруг</strong>
+            <div class="muted">Каждые 5 ходов и за каждого кента качается случайная карта. За каждый ход, когда Лиза или Рита не вызывались, твой урон растёт на <b>+1% за подругу</b>!</div>
+          </div>
+          <div class="dossier-item">
+            <strong>4. Секретная ульта: Рита-Страпоннеса</strong>
+            <div class="muted">Используй помощь Риты 5 раз за рейд — её приём заменит ульту Тани на сокрушительный удар!</div>
+          </div>
+        </div>
+        <button id="btn-raid-tut-go" class="btn-primary" style="width:100%;margin-top:10px;">ПОНЯТНО, В БОЙ!</button>
+      </div>
+    </div>
+
     <!-- ALLY SKILL MODAL -->
     <div id="modal-ally" class="modal hidden">
       <div class="modal-box">
@@ -555,7 +584,7 @@
     </section>
   </div>
 
-  <script src="/game/sfx.js?v=20261126_4"></script>
-  <script src="/game/game.js?v=20261126_4"></script>
+  <script src="/game/sfx.js?v=20261126_5"></script>
+  <script src="/game/game.js?v=20261126_5"></script>
 </body>
 </html>
