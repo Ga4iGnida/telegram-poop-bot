@@ -1750,10 +1750,48 @@ def build_game_reply_markup() -> InlineKeyboardMarkup:
     ])
 
 
-def _build_leaderboard_refresh_markup() -> InlineKeyboardMarkup:
+def _build_leaderboard_refresh_markup(tab: str = "global") -> InlineKeyboardMarkup:
+    is_raid = (tab == "raid")
+    g_txt = "✅ 🏆 Глобальный" if not is_raid else "🏆 Глобальный"
+    r_txt = "✅ 👑 Ивент: Владосос" if is_raid else "👑 Ивент: Владосос"
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🔄 Обновить", callback_data="game_leaderboard_refresh")]
+        [
+            InlineKeyboardButton(text=g_txt, callback_data="game_leaderboard_tab:global"),
+            InlineKeyboardButton(text=r_txt, callback_data="game_leaderboard_tab:raid"),
+        ],
+        [InlineKeyboardButton(text="🔄 Обновить", callback_data=f"game_leaderboard_refresh:{'raid' if is_raid else 'global'}")],
     ])
+
+
+def format_raid_leaderboard_text(
+    rows: list[dict],
+    requester_id: int | None = None,
+    ev: dict | None = None,
+) -> str:
+    ev = ev or get_raid_event("vlad_husband")
+    cur_hp = int(ev.get("current_hp", 0) or 0)
+    max_hp = max(1, int(ev.get("max_hp", 500000) or 500000))
+    pct = round((cur_hp / max_hp) * 100, 1)
+    header = (
+        f"👑 <b>РЕЙТИНГ ИВЕНТА: {html.escape(ev.get('boss_name') or 'ВЛАДОСОС')}</b>\n"
+        f"<i>HP босса: {cur_hp:,} / {max_hp:,} ({pct}%)</i>\n"
+    ).replace(",", " ")
+    if not rows:
+        return header + "\nПока никто не нанёс урон. Запусти <code>/game</code> и врывайся в рейд!"
+    medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+    lines = [header]
+    for r in rows[:15]:
+        m = medals.get(r["rank"], f"{r['rank']}.")
+        name = html.escape((r.get("display_name") or "Игрок").strip() or "Игрок")
+        if r.get("username"):
+            name += f" (@{html.escape(r['username'])})"
+        you = " ⬅️ ТЫ" if requester_id and r["user_id"] == requester_id else ""
+        total_dmg = f"{int(r.get('total_damage', 0)):,}".replace(",", " ")
+        best_dmg = f"{int(r.get('best_run_damage', 0)):,}".replace(",", " ")
+        lines.append(
+            f"{m} <b>{name}</b> — <b>{total_dmg}</b> урона (макс: {best_dmg}, кентов: {r.get('kents_killed', 0)}){you}"
+        )
+    return "\n".join(lines)
 
 
 def format_leaderboard_text(
@@ -1955,13 +1993,21 @@ async def cb_game_leaderboard(callback: CallbackQuery):
         await callback.answer(alert_text, show_alert=True)
 
 
-@dp.callback_query(F.data == "game_leaderboard_refresh")
+@dp.callback_query((F.data == "game_leaderboard_refresh") | F.data.startswith("game_leaderboard_refresh:") | F.data.startswith("game_leaderboard_tab:"))
 async def cb_game_leaderboard_refresh(callback: CallbackQuery):
     uid = callback.from_user.id
-    rows = get_game_leaderboard(limit=15)
-    meta = get_game_leaderboard_meta(uid)
-    text = format_leaderboard_text(rows, requester_id=uid, meta=meta)
-    kb = _build_leaderboard_refresh_markup()
+    data = getattr(callback, "data", "") or ""
+    tab = "raid" if data.endswith(":raid") else "global"
+    is_tab_switch = data.startswith("game_leaderboard_tab:")
+    if tab == "raid":
+        rows = get_raid_leaderboard("vlad_husband", limit=15)
+        ev = get_raid_event("vlad_husband")
+        text = format_raid_leaderboard_text(rows, requester_id=uid, ev=ev)
+    else:
+        rows = get_game_leaderboard(limit=15)
+        meta = get_game_leaderboard_meta(uid)
+        text = format_leaderboard_text(rows, requester_id=uid, meta=meta)
+    kb = _build_leaderboard_refresh_markup(tab)
     try:
         if callback.message:
             await callback.message.edit_text(text, reply_markup=kb)
@@ -1971,7 +2017,7 @@ async def cb_game_leaderboard_refresh(callback: CallbackQuery):
                 text=text,
                 reply_markup=kb,
             )
-        await callback.answer("🔄 Рейтинг обновлён!")
+        await callback.answer("👑 Рейтинг ивента" if is_tab_switch and tab == "raid" else ("🏆 Глобальный рейтинг" if is_tab_switch else "🔄 Рейтинг обновлён!"))
     except TelegramBadRequest as e:
         if "message is not modified" in str(e.message).lower():
             await callback.answer("✅ Рейтинг уже актуален!")
