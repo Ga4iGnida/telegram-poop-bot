@@ -6,8 +6,8 @@
   <title>Таня vs Бывшие · 90s Edition</title>
   <script src="https://telegram.org/js/games.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261127_1" />
-  <link rel="stylesheet" href="/game/style.css?v=20261127_1" />
+  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261127_2" />
+  <link rel="stylesheet" href="/game/style.css?v=20261127_2" />
 </head>
 <body>
   <div id="crt-overlay" aria-hidden="true"></div>
@@ -110,8 +110,8 @@
   <!-- TastyDrop-style Raid Bonus Roulette Modal -->
   <div id="roulette-modal" class="modal hidden" aria-hidden="true">
     <div class="modal-card roulette-card">
-      <div class="poster-tag">КЕНТ ПОВЕРЖЕН · РУЛЕТКА БОНУСОВ</div>
-      <h3>КРУТИМ БАРАБАН</h3>
+      <div id="roulette-tag" class="poster-tag">КЕНТ ПОВЕРЖЕН · РУЛЕТКА БОНУСОВ</div>
+      <h3 id="roulette-title">КРУТИМ БАРАБАН</h3>
       <div class="roulette-viewport">
         <div class="roulette-pointer"></div>
         <div id="roulette-track" class="roulette-track"></div>
@@ -255,12 +255,20 @@
           <span id="score-badge" class="score-badge">Очки: 0</span>
           <span id="rating-badge" class="rating-badge">1/10</span>
         </div>
+        <div id="raid-battle-bar" class="raid-battle-bar hidden">
+          <button id="btn-raid-bonuses" class="btn-small raid-bonuses-btn" type="button">
+            <img src="/game/assets/icons/icon_bonuses.png" class="px-ico" alt="" />
+            <span id="raid-bonuses-btn-txt">Мои бонусы (0)</span>
+          </button>
+          <span id="raid-daily-hint" class="raid-daily-hint">Рекорд дня: 0</span>
+        </div>
 
         <div class="boss-card-row">
           <div class="portrait-box boss-portrait clickable" id="boss-portrait-box" title="Нажми, чтобы открыть описание врага">
             <img id="boss-avatar" src="/game/assets/card_back.jpg" alt="Босс" />
             <span class="inspect-badge" aria-hidden="true">?</span>
             <div id="boss-poop-stamp" class="poop-stamp hidden"><img src="/game/assets/icons/icon_poop.png" class="px-ico-stamp" alt="Опущен" /></div>
+            <div id="boss-live-hit-layer" class="boss-live-hit-layer" aria-hidden="true"></div>
             <div id="boss-float-layer" class="float-layer"></div>
           </div>
 
@@ -387,6 +395,22 @@
           </div>
         </div>
         <button id="btn-raid-tut-go" class="btn-primary" style="width:100%;margin-top:10px;">ПОНЯТНО, В БОЙ!</button>
+      </div>
+    </div>
+
+    <!-- RAID MY BONUSES MODAL -->
+    <div id="modal-raid-bonuses" class="modal modal-raid-bonuses hidden">
+      <div class="modal-box raid-bonuses-box">
+        <div class="modal-head">
+          <h3><img src="/game/assets/icons/icon_bonuses.png" class="px-ico-md" alt="" /> МОИ БОНУСЫ В ИВЕНТЕ</h3>
+          <button id="btn-close-raid-bonuses" class="btn-small" type="button">X</button>
+        </div>
+        <div class="raid-bonuses-banner-wrap">
+          <img src="/game/assets/raid_bonuses_banner.jpg" class="raid-bonuses-banner" alt="" />
+          <div id="raid-bonuses-cap-note" class="raid-bonuses-cap-overlay"></div>
+        </div>
+        <div id="raid-bonuses-content" class="raid-bonuses-content scroll-list"></div>
+        <button id="btn-close-raid-bonuses-ok" class="btn-primary" style="width:100%;margin-top:8px;" type="button">НАЗАД В БОЙ</button>
       </div>
     </div>
 
@@ -600,7 +624,7 @@
     </div>
   </div>
 
-  <script src="/game/sfx.js?v=20261127_1"></script>
-  <script src="/game/game.js?v=20261127_1"></script>
+  <script src="/game/sfx.js?v=20261127_2"></script>
+  <script src="/game/game.js?v=20261127_2"></script>
 </body>
 </html>

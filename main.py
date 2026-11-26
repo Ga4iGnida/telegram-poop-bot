@@ -92,6 +92,7 @@ from database import (
     get_raid_event,
     update_raid_event,
     get_raid_participant,
+    save_raid_progress_state,
     sync_raid_damage,
     get_raid_leaderboard,
     reset_raid_event,
@@ -135,6 +136,9 @@ dp = Dispatcher()
 _PENDING_MEDIA_BY_USER: dict[int, dict] = {}
 _NON_MEMBER_CACHE: dict[int, set[int]] = {}
 _EVERYONE_COOLDOWN: dict[int, float] = {}
+_RAID_HIT_FEED: collections.deque = collections.deque(maxlen=80)
+_RAID_HIT_SEQ: int = 0
+_AVATAR_CACHE: dict[int, tuple[float, bytes | None]] = {}
 
 SYSTEM_USER_IDS = {777000, 1087968824, 136817688}
 EVERYONE_COOLDOWN_SEC = 10
@@ -3653,15 +3657,126 @@ async def game_raid_sync_api(request):
         kents_killed=int(data.get("kents_killed", 0) or 0),
         unlocked_pct=int(data.get("unlocked_pct", 100) if data.get("unlocked_pct") is not None else 100),
         run_finished=bool(data.get("run_finished", False)),
+        card_levels=data.get("card_levels") if isinstance(data.get("card_levels"), dict) else None,
+        extra_cards=data.get("extra_cards") if isinstance(data.get("extra_cards"), list) else None,
     )
     return web.json_response({
         "ok": True,
         "raid": res["event"],
         "best_run_damage": res["best_run_damage"],
+        "today_best_damage": res["today_best_damage"],
         "delta": res["delta"],
         "participant": res["participant"],
         "leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
     })
+
+
+async def game_raid_roulette_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    token = data.get("token", "")
+    user_payload = verify_game_token(token)
+    if not user_payload or not user_payload.get("uid"):
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=403)
+    uid = int(user_payload["uid"])
+    un = str(user_payload.get("un", ""))
+    fn = str(user_payload.get("fn", "Игрок"))
+    p = save_raid_progress_state(
+        "vlad_husband",
+        uid,
+        username=un,
+        display_name=fn,
+        append_roulette_id=str(data.get("bonus_id", "") or ""),
+        card_levels=data.get("card_levels") if isinstance(data.get("card_levels"), dict) else None,
+        extra_cards=data.get("extra_cards") if isinstance(data.get("extra_cards"), list) else None,
+    )
+    return web.json_response({"ok": True, "participant": p})
+
+
+async def game_raid_hit_api(request):
+    global _RAID_HIT_SEQ
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    token = data.get("token", "")
+    user_payload = verify_game_token(token)
+    if not user_payload or not user_payload.get("uid"):
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=403)
+    dmg = max(0, min(99999, int(data.get("dmg", 0) or 0)))
+    if dmg <= 0:
+        return web.json_response({"ok": True, "seq": _RAID_HIT_SEQ})
+    _RAID_HIT_SEQ += 1
+    hit = {
+        "seq": _RAID_HIT_SEQ,
+        "user_id": int(user_payload["uid"]),
+        "display_name": str(user_payload.get("fn", "Игрок"))[:32],
+        "username": str(user_payload.get("un", ""))[:32],
+        "dmg": dmg,
+        "is_crit": bool(data.get("is_crit", False)),
+        "is_ult": bool(data.get("is_ult", False)),
+        "card_name": str(data.get("card_name", ""))[:32],
+        "ts": time.time(),
+    }
+    _RAID_HIT_FEED.append(hit)
+    return web.json_response({"ok": True, "seq": _RAID_HIT_SEQ})
+
+
+async def game_raid_feed_api(request):
+    token = request.query.get("token", "")
+    user_payload = verify_game_token(token)
+    uid = int(user_payload["uid"]) if user_payload and user_payload.get("uid") else 0
+    try:
+        since = int(request.query.get("since", "0") or 0)
+    except ValueError:
+        since = 0
+    now = time.time()
+    hits = [
+        {k: v for k, v in h.items() if k != "ts"}
+        for h in list(_RAID_HIT_FEED)
+        if h["seq"] > since and h["user_id"] != uid and (now - h["ts"]) <= 35.0
+    ][-10:]
+    return web.json_response({
+        "ok": True,
+        "raid": get_raid_event("vlad_husband"),
+        "hits": hits,
+        "latest_seq": _RAID_HIT_SEQ,
+    })
+
+
+async def game_avatar_api(request):
+    raw_uid = request.match_info.get("uid", "")
+    if not raw_uid.isdigit():
+        return web.Response(status=404)
+    uid = int(raw_uid)
+    now = time.time()
+    cached = _AVATAR_CACHE.get(uid)
+    if cached and (now - cached[0]) < 3600:
+        if cached[1]:
+            return web.Response(body=cached[1], content_type="image/jpeg", headers={"Cache-Control": "public, max-age=1800"})
+        return web.Response(status=404)
+
+    img_bytes: bytes | None = None
+    try:
+        photos = await bot.get_user_profile_photos(uid, limit=1)
+        if photos and photos.photos and photos.photos[0]:
+            file_id = photos.photos[0][0].file_id
+            tg_file = await bot.get_file(file_id)
+            if tg_file and tg_file.file_path:
+                downloaded = await bot.download_file(tg_file.file_path)
+                if hasattr(downloaded, "read"):
+                    img_bytes = downloaded.read()
+                elif isinstance(downloaded, (bytes, bytearray)):
+                    img_bytes = bytes(downloaded)
+    except Exception:
+        img_bytes = None
+
+    _AVATAR_CACHE[uid] = (now, img_bytes)
+    if img_bytes:
+        return web.Response(body=img_bytes, content_type="image/jpeg", headers={"Cache-Control": "public, max-age=1800"})
+    return web.Response(status=404)
 
 
 async def main():
@@ -3691,6 +3806,10 @@ async def main():
     app.router.add_post("/api/game/deck", game_deck_api)
     app.router.add_get("/api/game/raid/state", game_raid_state_api)
     app.router.add_post("/api/game/raid/sync", game_raid_sync_api)
+    app.router.add_post("/api/game/raid/roulette", game_raid_roulette_api)
+    app.router.add_post("/api/game/raid/hit", game_raid_hit_api)
+    app.router.add_get("/api/game/raid/feed", game_raid_feed_api)
+    app.router.add_get("/api/game/avatar/{uid}", game_avatar_api)
     app.router.add_static("/game/", path=str(STATIC_GAME_DIR), show_index=False)
     runner = web.AppRunner(app)
     await runner.setup()

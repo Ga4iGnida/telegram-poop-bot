@@ -177,12 +177,14 @@ def init_db():
                             kents_killed INTEGER DEFAULT 0,
                             unlocked_pct INTEGER DEFAULT 100,
                             kent_order TEXT DEFAULT '',
+                            raid_state_json TEXT DEFAULT '',
                             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                             PRIMARY KEY (event_id, user_id)
                         );
                     """)
                     cur.execute("ALTER TABLE raid_participants ADD COLUMN IF NOT EXISTS unlocked_pct INTEGER DEFAULT 100;")
                     cur.execute("ALTER TABLE raid_participants ADD COLUMN IF NOT EXISTS kent_order TEXT DEFAULT '';")
+                    cur.execute("ALTER TABLE raid_participants ADD COLUMN IF NOT EXISTS raid_state_json TEXT DEFAULT '';")
                     cur.execute("""
                         INSERT INTO raid_events (event_id, active, title, boss_name, max_hp, current_hp)
                         VALUES ('vlad_husband', 1, 'Бывший Муж Риты', 'Владосос', 500000, 500000)
@@ -284,6 +286,7 @@ def init_db():
                     kents_killed INTEGER DEFAULT 0,
                     unlocked_pct INTEGER DEFAULT 100,
                     kent_order TEXT DEFAULT '',
+                    raid_state_json TEXT DEFAULT '',
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     PRIMARY KEY (event_id, user_id)
                 )
@@ -293,6 +296,8 @@ def init_db():
                 conn.execute("ALTER TABLE raid_participants ADD COLUMN unlocked_pct INTEGER DEFAULT 100")
             if "kent_order" not in rp_cols:
                 conn.execute("ALTER TABLE raid_participants ADD COLUMN kent_order TEXT DEFAULT ''")
+            if "raid_state_json" not in rp_cols:
+                conn.execute("ALTER TABLE raid_participants ADD COLUMN raid_state_json TEXT DEFAULT ''")
             conn.execute("""
                 INSERT OR IGNORE INTO raid_events (event_id, active, title, boss_name, max_hp, current_hp)
                 VALUES ('vlad_husband', 1, 'Бывший Муж Риты', 'Владосос', 500000, 500000)
@@ -1556,20 +1561,84 @@ def _parse_raid_kent_order(raw: str | None) -> list[int]:
     return []
 
 
+_ROULETTE_BONUS_STATS = {
+    "max_hp_15": ("max_hp", 15),
+    "dmg_pct_20": ("dmg_pct", 0.20),
+    "crit_15": ("crit", 0.15),
+    "energy_1": ("energy", 1),
+    "start_block_5": ("turn_block", 5),
+    "vamp_2": ("lifesteal", 2),
+    "poison_hit_2": ("on_hit_poison", 2),
+    "ally_haste_1": ("ally_cd_reduce", 1),
+    "rage_50": ("rage_mult", 0.50),
+    "ult_boost_35": ("ult_mult", 0.35),
+}
+
+
+def _recompute_raid_bonuses(history: list[str]) -> dict:
+    bonuses = {
+        "max_hp": 0, "dmg_pct": 0.0, "crit": 0.0, "energy": 0, "turn_block": 0,
+        "lifesteal": 0, "on_hit_poison": 0, "ally_cd_reduce": 0, "rage_mult": 0.0, "ult_mult": 0.0,
+    }
+    for bid in history:
+        spec = _ROULETTE_BONUS_STATS.get(bid)
+        if not spec:
+            continue
+        stat, val = spec
+        if isinstance(bonuses[stat], int) and isinstance(val, int):
+            bonuses[stat] += val
+        else:
+            bonuses[stat] = round(float(bonuses[stat]) + float(val), 4)
+    return bonuses
+
+
+def _normalize_raid_progress(raw_obj) -> dict:
+    if isinstance(raw_obj, str):
+        try:
+            raw_obj = json.loads(raw_obj) if raw_obj.strip() else {}
+        except Exception:
+            raw_obj = {}
+    if not isinstance(raw_obj, dict):
+        raw_obj = {}
+    hist = [str(x) for x in (raw_obj.get("roulette_history") or []) if str(x) in _ROULETTE_BONUS_STATS]
+    lvls: dict[str, int] = {}
+    for k, v in (raw_obj.get("card_levels") or {}).items():
+        if isinstance(k, str) and k:
+            try:
+                lvls[k] = max(1, min(3, int(v)))
+            except Exception:
+                pass
+    extra = [str(c) for c in (raw_obj.get("extra_cards") or []) if isinstance(c, str) and c][:40]
+    return {
+        "roulette_history": hist,
+        "bonuses": _recompute_raid_bonuses(hist),
+        "card_levels": lvls,
+        "extra_cards": extra,
+    }
+
+
 def _query_raid_participant_row(event_id: str, user_id: int):
     rows = _db_run(
         """
-            SELECT user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order
+            SELECT user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, raid_state_json
             FROM raid_participants WHERE event_id = %s AND user_id = %s;
         """,
         """
-            SELECT user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order
+            SELECT user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, raid_state_json
             FROM raid_participants WHERE event_id = ? AND user_id = ?;
         """,
         (event_id, int(user_id)),
         fetch=True,
     )
     return rows[0] if rows and rows[0] else None
+
+
+def _save_raid_state_json(event_id: str, user_id: int, progress: dict):
+    _db_run(
+        "UPDATE raid_participants SET raid_state_json = %s, updated_at = CURRENT_TIMESTAMP WHERE event_id = %s AND user_id = %s;",
+        "UPDATE raid_participants SET raid_state_json = ?, updated_at = CURRENT_TIMESTAMP WHERE event_id = ? AND user_id = ?;",
+        (json.dumps(progress, ensure_ascii=False), event_id, int(user_id)),
+    )
 
 
 def get_raid_participant(
@@ -1586,25 +1655,27 @@ def get_raid_participant(
         if not create_if_missing:
             return None
         order_json = json.dumps(_generate_raid_kent_order())
+        empty_prog = json.dumps(_normalize_raid_progress({}), ensure_ascii=False)
         _db_run(
             """
                 INSERT INTO raid_participants
-                    (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, updated_at)
-                VALUES (%s, %s, %s, %s, 0, 0, 0, 0, 100, %s, CURRENT_TIMESTAMP)
+                    (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, raid_state_json, updated_at)
+                VALUES (%s, %s, %s, %s, 0, 0, 0, 0, 100, %s, %s, CURRENT_TIMESTAMP)
                 ON CONFLICT (event_id, user_id) DO NOTHING;
             """,
             """
                 INSERT INTO raid_participants
-                    (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, updated_at)
-                VALUES (?, ?, ?, ?, 0, 0, 0, 0, 100, ?, CURRENT_TIMESTAMP)
+                    (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, raid_state_json, updated_at)
+                VALUES (?, ?, ?, ?, 0, 0, 0, 0, 100, ?, ?, CURRENT_TIMESTAMP)
                 ON CONFLICT (event_id, user_id) DO NOTHING;
             """,
-            (event_id, int(user_id), username or "", display_name or "Игрок", order_json),
+            (event_id, int(user_id), username or "", display_name or "Игрок", order_json, empty_prog),
         )
         r = _query_raid_participant_row(event_id, user_id)
         if not r:
             return None
 
+    kents_killed = int(r[6] or 0)
     order = _parse_raid_kent_order(r[8])
     if not order:
         order = _generate_raid_kent_order()
@@ -1614,6 +1685,19 @@ def get_raid_participant(
             "UPDATE raid_participants SET kent_order = ? WHERE event_id = ? AND user_id = ? AND (kent_order IS NULL OR kent_order = '');",
             (order_json, event_id, int(user_id)),
         )
+
+    progress = _normalize_raid_progress(r[9])
+    trimmed = 0
+    if len(progress["roulette_history"]) > kents_killed:
+        import random
+        excess = len(progress["roulette_history"]) - kents_killed
+        hist = progress["roulette_history"]
+        for _ in range(excess):
+            hist.pop(random.randrange(len(hist)))
+        progress["bonuses"] = _recompute_raid_bonuses(hist)
+        _save_raid_state_json(event_id, user_id, progress)
+        trimmed = excess
+
     return {
         "user_id": int(r[0]),
         "username": r[1] or "",
@@ -1621,10 +1705,68 @@ def get_raid_participant(
         "best_run_damage": int(r[3] or 0),
         "total_damage": int(r[4] or 0),
         "runs_count": int(r[5] or 0),
-        "kents_killed": int(r[6] or 0),
+        "kents_killed": kents_killed,
         "unlocked_pct": int(r[7] if r[7] is not None else 100),
         "kent_order": order,
+        "today_best_damage": get_raid_daily_best(event_id, user_id),
+        "raid_progress": progress,
+        "trimmed_roulettes": trimmed,
     }
+
+
+def save_raid_progress_state(
+    event_id: str,
+    user_id: int,
+    username: str = "",
+    display_name: str = "",
+    append_roulette_id: str | None = None,
+    card_levels: dict | None = None,
+    extra_cards: list | None = None,
+) -> dict:
+    """Сохраняет баффы рулетки (строго <= kents_killed), уровни карт и добавленные карты в ивенте."""
+    p = get_raid_participant(event_id, user_id, create_if_missing=True, username=username, display_name=display_name)
+    prog = _normalize_raid_progress(p["raid_progress"] if p else {})
+    kents_killed = p["kents_killed"] if p else 0
+    hist = prog["roulette_history"]
+
+    if append_roulette_id and append_roulette_id in _ROULETTE_BONUS_STATS:
+        if len(hist) < kents_killed:
+            hist.append(append_roulette_id)
+    if len(hist) > kents_killed:
+        import random
+        while len(hist) > kents_killed:
+            hist.pop(random.randrange(len(hist)))
+
+    if isinstance(card_levels, dict):
+        merged_lvls = dict(prog["card_levels"])
+        for k, v in card_levels.items():
+            if isinstance(k, str) and k:
+                try:
+                    nv = max(1, min(3, int(v)))
+                    merged_lvls[k] = max(merged_lvls.get(k, 1), nv)
+                except Exception:
+                    pass
+        prog["card_levels"] = merged_lvls
+
+    if isinstance(extra_cards, list):
+        merged_extra = list(prog["extra_cards"])
+        seen_counts: dict[str, int] = {}
+        for cid in merged_extra:
+            seen_counts[cid] = seen_counts.get(cid, 0) + 1
+        new_counts: dict[str, int] = {}
+        for cid in extra_cards:
+            if isinstance(cid, str) and cid:
+                new_counts[cid] = new_counts.get(cid, 0) + 1
+        for cid, cnt in new_counts.items():
+            need = cnt - seen_counts.get(cid, 0)
+            for _ in range(max(0, need)):
+                if len(merged_extra) < 40:
+                    merged_extra.append(cid)
+        prog["extra_cards"] = merged_extra
+
+    prog["bonuses"] = _recompute_raid_bonuses(hist)
+    _save_raid_state_json(event_id, user_id, prog)
+    return get_raid_participant(event_id, user_id, create_if_missing=False)
 
 
 def _raid_today_key() -> str:
@@ -1655,6 +1797,8 @@ def sync_raid_damage(
     unlocked_pct: int = 100,
     run_finished: bool = False,
     day_key: str | None = None,
+    card_levels: dict | None = None,
+    extra_cards: list | None = None,
 ) -> dict:
     run_damage = max(0, int(run_damage or 0))
     kents_killed = max(0, min(19, int(kents_killed or 0)))
@@ -1672,6 +1816,7 @@ def sync_raid_damage(
     new_unlocked = max(0, 100 - new_kents * 5)
     order_list = (prev.get("kent_order") if prev else None) or _generate_raid_kent_order()
     order_json = json.dumps(order_list)
+    prev_prog = json.dumps((prev.get("raid_progress") if prev else _normalize_raid_progress({})), ensure_ascii=False)
 
     if new_daily > prev_daily:
         _db_run(
@@ -1695,8 +1840,8 @@ def sync_raid_damage(
     _db_run(
         """
             INSERT INTO raid_participants
-                (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, raid_state_json, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
             ON CONFLICT (event_id, user_id) DO UPDATE SET
                 username = COALESCE(NULLIF(EXCLUDED.username, ''), raid_participants.username),
                 display_name = COALESCE(NULLIF(EXCLUDED.display_name, ''), raid_participants.display_name),
@@ -1706,12 +1851,13 @@ def sync_raid_damage(
                 kents_killed = GREATEST(raid_participants.kents_killed, EXCLUDED.kents_killed),
                 unlocked_pct = LEAST(raid_participants.unlocked_pct, EXCLUDED.unlocked_pct),
                 kent_order = COALESCE(NULLIF(raid_participants.kent_order, ''), EXCLUDED.kent_order),
+                raid_state_json = COALESCE(NULLIF(raid_participants.raid_state_json, ''), EXCLUDED.raid_state_json),
                 updated_at = CURRENT_TIMESTAMP;
         """,
         """
             INSERT INTO raid_participants
-                (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, raid_state_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             ON CONFLICT (event_id, user_id) DO UPDATE SET
                 username = COALESCE(NULLIF(excluded.username, ''), raid_participants.username),
                 display_name = COALESCE(NULLIF(excluded.display_name, ''), raid_participants.display_name),
@@ -1721,11 +1867,12 @@ def sync_raid_damage(
                 kents_killed = MAX(raid_participants.kents_killed, excluded.kents_killed),
                 unlocked_pct = MIN(raid_participants.unlocked_pct, excluded.unlocked_pct),
                 kent_order = COALESCE(NULLIF(raid_participants.kent_order, ''), excluded.kent_order),
+                raid_state_json = COALESCE(NULLIF(raid_participants.raid_state_json, ''), excluded.raid_state_json),
                 updated_at = CURRENT_TIMESTAMP;
         """,
         (
             event_id, int(user_id), username or "", display_name or "Игрок",
-            new_best, new_total, new_runs, new_kents, new_unlocked, order_json,
+            new_best, new_total, new_runs, new_kents, new_unlocked, order_json, prev_prog,
             delta, 1 if run_finished else 0,
         ),
     )
@@ -1735,7 +1882,13 @@ def sync_raid_damage(
         update_raid_event(event_id, current_hp=new_hp)
         ev["current_hp"] = new_hp
 
-    participant = get_raid_participant(event_id, user_id, create_if_missing=False)
+    if card_levels is not None or extra_cards is not None:
+        participant = save_raid_progress_state(
+            event_id, user_id, username=username, display_name=display_name,
+            card_levels=card_levels, extra_cards=extra_cards,
+        )
+    else:
+        participant = get_raid_participant(event_id, user_id, create_if_missing=False)
     return {
         "event": ev,
         "best_run_damage": new_best,
