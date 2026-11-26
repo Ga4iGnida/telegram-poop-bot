@@ -1937,6 +1937,181 @@ def summarize_game_overrides(overrides: dict | None) -> list[str]:
     return lines
 
 
+RAID_EVENT = {
+    "id": "vlad_husband",
+    "title": "Бывший Муж Риты",
+    "boss": {
+        "id": "vlad_event",
+        "name": "Владосос",
+        "rating": 20,
+        "rating_label": "20/10 уёбищности",
+        "art": "/game/assets/chars/vlad_event.jpg",
+        "bio": "Бывший муж Риты: бил, изменял, жил за её счёт и не работал, постоянно запрещал с кем-то общаться, подал заявление в ЗАГС не спросив.",
+        "phases": [
+            {
+                "phase": 1,
+                "min_pct": 80,
+                "max_pct": 100,
+                "name": "Фаза 1: Заявление в ЗАГС без спроса",
+                "mech": "Навязывает штамп: каждые 2 хода вешает Налог на карту (+1 ОД) и бьёт исподтишка.",
+                "moves": [
+                    {"name": "Штамп без спроса", "kind": "attack_tax", "dmg": 12, "tax": 1, "intent": "Атака 12 + Налог 1 ОД"},
+                    {"name": "Семейный бюджет", "kind": "attack_block", "dmg": 10, "block": 14, "intent": "Атака 10 + Блок 14"},
+                    {"name": "Контроль телефона", "kind": "debuff_vuln", "dmg": 13, "vuln": 1, "intent": "Атака 13 + Уязвимость"},
+                ],
+            },
+            {
+                "phase": 2,
+                "min_pct": 60,
+                "max_pct": 80,
+                "name": "Фаза 2: Жил за твой счёт",
+                "mech": "Сидит на шее: крадёт 50% твоего Щита и переводит в свой Блок + силу.",
+                "moves": [
+                    {"name": "Сяду на шею", "kind": "steal_block_hit", "dmg": 14, "intent": "Крадёт 50% Щита + Атака 14"},
+                    {"name": "Не работаю принципиально", "kind": "attack_block", "dmg": 15, "block": 16, "intent": "Атака 15 + Блок 16"},
+                    {"name": "Дай денег на темку", "kind": "attack_energy_drain", "dmg": 13, "drain": 1, "intent": "Атака 13 + -1 ОД след. ход"},
+                ],
+            },
+            {
+                "phase": 3,
+                "min_pct": 40,
+                "max_pct": 60,
+                "name": "Фаза 3: Запрет на общение",
+                "mech": "Изоляция: блокирует карту в руке и замедляет КД подруг (+1 ход).",
+                "moves": [
+                    {"name": "Ни с кем не общайся", "kind": "lock_ally_cd", "dmg": 15, "intent": "Атака 15 + Замок + КД подруг +1"},
+                    {"name": "Скандал на кухне", "kind": "multi_attack", "dmg": 8, "hits": 2, "intent": "Двойной удар 8x2"},
+                    {"name": "Ревность и ор", "kind": "debuff_depress", "dmg": 14, "intent": "Атака 14 + Депрессия (-20% ур.)"},
+                ],
+            },
+            {
+                "phase": 4,
+                "min_pct": 20,
+                "max_pct": 40,
+                "name": "Фаза 4: Измены и газлайтинг",
+                "mech": "Травит психику: вешает Яд, Ожог и Депрессию одновременно.",
+                "moves": [
+                    {"name": "Тебе показалось", "kind": "poison_burn", "dmg": 14, "poison": 3, "burn": 3, "intent": "14 + 3 Яд + 3 Ожог"},
+                    {"name": "Левые переписки", "kind": "multi_attack", "dmg": 9, "hits": 2, "intent": "Двойной удар 9x2"},
+                    {"name": "Враньё в глаза", "kind": "debuff_depress", "dmg": 16, "intent": "Атака 16 + Депрессия"},
+                ],
+            },
+            {
+                "phase": 5,
+                "min_pct": 0,
+                "max_pct": 20,
+                "name": "Фаза 5: Тиран в агонии",
+                "mech": "Бьёт наотмашь сквозь 50% Щита! Но получает +25% урона от ульт.",
+                "moves": [
+                    {"name": "Кулак тирана", "kind": "pierce_attack", "dmg": 20, "intent": "Удар сквозь 50% Щита (20)"},
+                    {"name": "Истерика 20/10", "kind": "multi_attack", "dmg": 11, "hits": 2, "intent": "Двойной удар 11x2"},
+                    {"name": "Последний газлайт", "kind": "poison_burn", "dmg": 17, "poison": 4, "burn": 4, "intent": "17 + 4 Яд + 4 Ожог"},
+                ],
+            },
+        ],
+    },
+    "kents": [
+        {
+            "id": "jora",
+            "name": "Жора",
+            "rating": 3,
+            "rating_label": "3/10 уёбище",
+            "art": "/game/assets/chars/kent_jora.jpg",
+            "max_hp": 235,
+            "desc": "Лапал меня на следующий день после свадьбы, пока Влад уходил — пытался меня поцеловать.",
+            "mech": "Липкие руки: крадёт ОД и накладывает Налог на карту, раз в 3 хода пытается поцеловать (тяжёлый удар + Отвращение).",
+            "moves": [
+                {"name": "Лапает за талию", "kind": "attack_tax", "dmg": 19, "tax": 1, "intent": "Атака 19 + Налог +1 ОД"},
+                {"name": "Пока Влад вышел", "kind": "attack_energy_drain", "dmg": 20, "drain": 1, "intent": "Атака 20 + -1 ОД след. ход"},
+                {"name": "Попытка поцелуя", "kind": "debuff_depress", "dmg": 23, "intent": "Атака 23 + Отвращение (-20% ур.)"},
+            ],
+        },
+        {
+            "id": "lesha",
+            "name": "Лёша",
+            "rating": 6,
+            "rating_label": "6/10 уёбище",
+            "art": "/game/assets/chars/kent_lesha.jpg",
+            "max_hp": 220,
+            "desc": "Писал хуйню что хочет убиться и я должна срочно приехать и ему дать, постоянно давил манипуляциями.",
+            "mech": "Эмоциональный шантаж: вешает Депрессию и прячется за толстым Щитом жалости к себе.",
+            "moves": [
+                {"name": "Я щас убьюсь...", "kind": "debuff_depress", "dmg": 18, "intent": "Атака 18 + Депрессия"},
+                {"name": "Срочно приезжай!", "kind": "attack_block", "dmg": 17, "block": 20, "intent": "Атака 17 + Блок 20"},
+                {"name": "Грязный шантаж", "kind": "poison_burn", "dmg": 17, "poison": 4, "burn": 3, "intent": "17 + 4 Яд + 3 Ожог"},
+            ],
+        },
+        {
+            "id": "nikita_temshik",
+            "name": "Никита темщик",
+            "rating": 7,
+            "rating_label": "7см · 2 минуты",
+            "art": "/game/assets/chars/kent_nikita.jpg",
+            "max_hp": 230,
+            "desc": "Никита темщик: 7 сантиметров, 2 минуты и море пафоса.",
+            "mech": "Темка на 2 минуты: бьёт быстрыми двойными ударами с повышенным темпом, но выдыхается на 3-м ходу.",
+            "moves": [
+                {"name": "Две минуты позора", "kind": "multi_attack", "dmg": 12, "hits": 2, "intent": "Быстрый удар 12x2"},
+                {"name": "Семь сантиметров пафоса", "kind": "pierce_attack", "dmg": 21, "intent": "Удар сквозь 50% Щита (21)"},
+                {"name": "Выдохся за 2 минуты", "kind": "attack_block", "dmg": 14, "block": 18, "intent": "Отдых: Атака 14 + Блок 18"},
+            ],
+        },
+        {
+            "id": "jenya",
+            "name": "Женя",
+            "rating": 5,
+            "rating_label": "Клубный лапатель",
+            "art": "/game/assets/chars/kent_jenya.jpg",
+            "max_hp": 200,
+            "desc": "Лапал других баб прямо в клубе, пока делал вид что ни при чём.",
+            "mech": "Клубный угар: травит палёным коктейлем (Яд + Ожог) и уходит в глухой Блок.",
+            "moves": [
+                {"name": "Палёный шот", "kind": "poison_burn", "dmg": 15, "poison": 4, "burn": 3, "intent": "15 + 4 Яд + 3 Ожог"},
+                {"name": "Лапает в темноте", "kind": "multi_attack", "dmg": 10, "hits": 2, "intent": "Двойной удар 10x2"},
+                {"name": "Прячется в толпе", "kind": "attack_block", "dmg": 16, "block": 20, "intent": "Атака 16 + Блок 20"},
+            ],
+        },
+        {
+            "id": "sasha",
+            "name": "Саша",
+            "rating": 6,
+            "rating_label": "Дачный начальник",
+            "art": "/game/assets/chars/kent_sasha.jpg",
+            "max_hp": 210,
+            "desc": "Пьяный в хлам на моей даче выёбывался что он начальник и денег дохуя, и врал что ему изменила невеста, хотя всё было наоборот.",
+            "mech": "Пьяный понт: раздувает огромный Щит начальника и наносит тяжёлые пьяные удары с Уязвимостью.",
+            "moves": [
+                {"name": "Я тут начальник!", "kind": "attack_block", "dmg": 16, "block": 22, "intent": "Атака 16 + Блок 22"},
+                {"name": "Враньё про невесту", "kind": "debuff_vuln", "dmg": 18, "vuln": 2, "intent": "Атака 18 + Уязвимость"},
+                {"name": "Пьяный дебош на даче", "kind": "pierce_attack", "dmg": 19, "intent": "Удар сквозь 50% Щита (19)"},
+            ],
+        },
+    ],
+    "roulette_bonuses": [
+        {"id": "max_hp_15", "name": "+15 Макс. HP", "desc": "+15 к Макс. HP и мгновенный хил на 15 HP", "stat": "max_hp", "val": 15},
+        {"id": "dmg_pct_20", "name": "+20% Урона", "desc": "+20% ко всему урону карт в этом рейде", "stat": "dmg_pct", "val": 0.20},
+        {"id": "crit_15", "name": "+15% Шанс Крита", "desc": "+15% к базовому шансу крита", "stat": "crit", "val": 0.15},
+        {"id": "energy_1", "name": "+1 Энергия", "desc": "+1 ОД каждый ход до конца рейда", "stat": "energy", "val": 1},
+        {"id": "start_block_5", "name": "+5 Щита в ход", "desc": "+5 Щита автоматически в начале каждого хода", "stat": "turn_block", "val": 5},
+        {"id": "vamp_2", "name": "Вампиризм +2", "desc": "Каждая сыгранная атака лечит +2 HP", "stat": "lifesteal", "val": 2},
+        {"id": "poison_hit_2", "name": "Яд на клинках +2", "desc": "Каждая атака дополнительно вешает +2 Яда", "stat": "on_hit_poison", "val": 2},
+        {"id": "ally_haste_1", "name": "Ускорение подруг", "desc": "-1 ход к перезарядке Лизы и Риты (мин. 1)", "stat": "ally_cd_reduce", "val": 1},
+        {"id": "rage_50", "name": "Бешенство +50%", "desc": "+50% к скорости набора Ярости", "stat": "rage_mult", "val": 0.50},
+        {"id": "ult_boost_35", "name": "Мощь ульты +35%", "desc": "+35% к урону ульты Тани", "stat": "ult_mult", "val": 0.35},
+    ],
+    "secret_ult": {
+        "name": "РИТА-СТРАПОННЕССА!",
+        "art": "/game/assets/chars/rita_straponessa.jpg",
+        "required_rita_uses": 5,
+        "dmg": 180,
+        "block": 30,
+        "duration_ms": 5000,
+        "subtitle": "Рита отстрапонила жёстко Влада!",
+        "desc": "180 чистого урона сквозь броню, +30 Щита и СТАН Владососа!",
+    },
+}
+
+
 def get_client_game_config(overrides: dict | None = None) -> dict:
     """Возвращает конфиг игры с учётом динамических правок баланса и настроек из БД."""
     ov = _load_db_overrides() if overrides is None else (overrides or {})
@@ -2081,4 +2256,5 @@ def get_client_game_config(overrides: dict | None = None) -> dict:
             "score": score_mult,
         },
         "admin_settings": admin_settings,
+        "raid_event": copy.deepcopy(RAID_EVENT),
     }

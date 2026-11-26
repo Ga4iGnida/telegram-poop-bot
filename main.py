@@ -87,6 +87,13 @@ from database import (
     get_game_deck,
     get_game_run,
     clear_game_run,
+    get_raid_event,
+    update_raid_event,
+    get_raid_participant,
+    sync_raid_damage,
+    get_raid_leaderboard,
+    reset_raid_event,
+    admin_set_raid_participant_damage,
     PRESET_LIZA,
     PRESET_TANYA
 )
@@ -2147,6 +2154,18 @@ def _read_spec_info(spec: str) -> tuple[str, object, str, int | float, int | flo
         lbl = "Текст техработ" if field == "maintenance_msg" else "Баннер события"
         return lbl, st.get(field, ""), "str", 0, 180
 
+    if kind == "raid":
+        ev = get_raid_event("vlad_husband")
+        field = parts[1]
+        if field == "max_hp":
+            return "Ивент · Макс. HP Владососа", ev["max_hp"], "int", 1000, 10000000
+        return "Ивент · Текущее HP Владососа", ev["current_hp"], "int", 0, 10000000
+
+    if kind == "raiddmg":
+        uid = int(parts[1])
+        rp = get_raid_participant("vlad_husband", uid) or {}
+        return f"Рейд · Урон #{uid}", rp.get("best_run_damage", 0), "int", 0, 10000000
+
     return spec, "", "str", 0, 120
 
 
@@ -2169,6 +2188,19 @@ def _write_spec_value(spec: str, new_val) -> tuple[bool, str]:
         res = admin_update_player_score(uid, field, parsed)
         if not res:
             return False, "Игрок не найден в БД."
+        return True, f"{label} -> <b>{html.escape(str(parsed))}</b>"
+
+    if kind == "raid":
+        field = parts[1]
+        if field == "max_hp":
+            update_raid_event("vlad_husband", max_hp=parsed)
+        else:
+            update_raid_event("vlad_husband", current_hp=parsed)
+        return True, f"{label} -> <b>{html.escape(str(parsed))}</b>"
+
+    if kind == "raiddmg":
+        uid = int(parts[1])
+        admin_set_raid_participant_damage("vlad_husband", uid, parsed)
         return True, f"{label} -> <b>{html.escape(str(parsed))}</b>"
 
     ov = get_game_overrides()
@@ -2219,6 +2251,7 @@ def _render_gadmin_home() -> tuple[str, InlineKeyboardMarkup]:
         "👇 <b>Выберите раздел управления:</b>"
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⚔️ Ивент: Владосос (БД)", callback_data="gadmin:raid")],
         [InlineKeyboardButton(text="⚙️ Баланс в БД (ХП, Урон, ОД)", callback_data="gadmin:balance")],
         [InlineKeyboardButton(text="👥 Игроки и очки в БД", callback_data="gadmin:players:0")],
         [InlineKeyboardButton(text="🧹 Обнулить рейтинг (оставить имена)", callback_data="gadmin:reset_prompt")],
@@ -2985,10 +3018,71 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
         await callback.answer()
         return
 
+    if action == "raid":
+        text, kb = _render_gadmin_raid()
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+    if action == "raid_toggle":
+        ev = get_raid_event("vlad_husband")
+        update_raid_event("vlad_husband", active=not ev["active"])
+        text, kb = _render_gadmin_raid()
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer("Статус ивента переключён!")
+        return
+
+    if action == "raid_reset_ok":
+        reset_raid_event("vlad_husband")
+        text, kb = _render_gadmin_raid()
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer("Ивент сброшен в БД!")
+        return
+
+    if action == "raid_reset":
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⚠️ Да, сбросить HP и участников", callback_data="gadmin:raid_reset_ok")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="gadmin:raid")],
+        ])
+        await _edit_callback_screen(callback, "⚠️ Сбросить HP Владососа до максимума и очистить рейд-рейтинг?", kb)
+        await callback.answer()
+        return
+
+
+def _render_gadmin_raid() -> tuple[str, InlineKeyboardMarkup]:
+    ev = get_raid_event("vlad_husband")
+    lb = get_raid_leaderboard("vlad_husband", limit=5)
+    st_lbl = "🟢 АКТИВЕН" if ev["active"] else "🔴 ВЫКЛЮЧЕН"
+    pct = round((ev["current_hp"] / max(1, ev["max_hp"])) * 100, 1)
+    lines = [
+        f"⚔️ <b>ИВЕНТ «{html.escape(ev['title'])}»</b>",
+        f"Босс: <b>{html.escape(ev['boss_name'])}</b> · Статус: <b>{st_lbl}</b>",
+        f"HP пул: <b>{ev['current_hp']:,} / {ev['max_hp']:,}</b> ({pct}%)\n",
+        "🏆 <b>Топ-5 по лучшему урону:</b>",
+    ]
+    rows_kb = [
+        [InlineKeyboardButton(text=f"🔁 Переключить ({'ВЫКЛ' if ev['active'] else 'ВКЛ'})", callback_data="gadmin:raid_toggle")],
+        [
+            InlineKeyboardButton(text="❤️ Ред. Текущее HP", callback_data="gadmin:ed:raid:cur_hp"),
+            InlineKeyboardButton(text="🛡 Ред. Макс. HP", callback_data="gadmin:ed:raid:max_hp"),
+        ],
+    ]
+    if not lb:
+        lines.append("• Пока нет участников")
+    else:
+        for p in lb:
+            lines.append(f"{p['rank']}. {html.escape(p['display_name'])} — <b>{p['best_run_damage']:,}</b> (кентов: {p['kents_killed']})")
+            rows_kb.append([InlineKeyboardButton(text=f"✏️ Урон {p['display_name'][:14]} ({p['best_run_damage']})", callback_data=f"gadmin:ed:raiddmg:{p['user_id']}")])
+    rows_kb.append([InlineKeyboardButton(text="🧹 Сбросить ивент в БД", callback_data="gadmin:raid_reset")])
+    rows_kb.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="gadmin:home")])
+    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows_kb)
+
 
 def _render_gadmin_by_cb(cb_str: str) -> tuple[str, InlineKeyboardMarkup]:
     parts = cb_str.split(":")
     act = parts[1] if len(parts) > 1 else "home"
+    if act == "raid":
+        return _render_gadmin_raid()
     if act == "bal" and len(parts) > 2 and parts[2] == "hero":
         return _render_gadmin_hero()
     if act == "en":
@@ -3243,6 +3337,9 @@ async def game_config_api(request):
         },
         "saved_run": saved_run,
         "custom_deck": custom_deck,
+        "raid": get_raid_event("vlad_husband"),
+        "raid_participant": get_raid_participant("vlad_husband", uid) if uid else None,
+        "raid_leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
         "game": get_client_game_config(),
         "leaderboard": get_game_leaderboard(limit=50),
         "total_players": lb_meta["total_players"],
@@ -3398,7 +3495,52 @@ async def game_deck_api(request):
 
 
     app.router.add_post("/api/game/save", game_save_api)
+async def game_raid_state_api(request):
+    token = request.query.get("token", "")
+    user_payload = verify_game_token(token)
+    uid = int(user_payload["uid"]) if user_payload and user_payload.get("uid") else 0
+    return web.json_response({
+        "ok": True,
+        "raid": get_raid_event("vlad_husband"),
+        "participant": get_raid_participant("vlad_husband", uid) if uid else None,
+        "leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
+    })
+
+
+async def game_raid_sync_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    token = data.get("token", "")
+    user_payload = verify_game_token(token)
+    if not user_payload or not user_payload.get("uid"):
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=403)
+    uid = int(user_payload["uid"])
+    un = str(user_payload.get("un", ""))
+    fn = str(user_payload.get("fn", "Игрок"))
+    res = sync_raid_damage(
+        "vlad_husband",
+        uid,
+        un,
+        fn,
+        run_damage=int(data.get("run_damage", 0) or 0),
+        kents_killed=int(data.get("kents_killed", 0) or 0),
+        unlocked_pct=int(data.get("unlocked_pct", 100) if data.get("unlocked_pct") is not None else 100),
+        run_finished=bool(data.get("run_finished", False)),
+    )
+    return web.json_response({
+        "ok": True,
+        "raid": res["event"],
+        "best_run_damage": res["best_run_damage"],
+        "delta": res["delta"],
+        "leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
+    })
+
+
     app.router.add_post("/api/game/deck", game_deck_api)
+    app.router.add_get("/api/game/raid/state", game_raid_state_api)
+    app.router.add_post("/api/game/raid/sync", game_raid_sync_api)
     app.router.add_static("/game/", path=str(STATIC_GAME_DIR), show_index=False)
     runner = web.AppRunner(app)
     await runner.setup()

@@ -6,8 +6,8 @@
   <title>Таня vs Бывшие · 90s Edition</title>
   <script src="https://telegram.org/js/games.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261126_2" />
-  <link rel="stylesheet" href="/game/style.css?v=20261126_2" />
+  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261126_3" />
+  <link rel="stylesheet" href="/game/style.css?v=20261126_3" />
 </head>
 <body>
   <div id="crt-overlay" aria-hidden="true"></div>
@@ -86,6 +86,35 @@
     </div>
   </div>
 
+  <!-- Secret 5s Rita-Straponessa Overlay -->
+  <div id="secret-ult-overlay" class="secret-ult-overlay hidden" aria-hidden="true">
+    <div class="secret-ult-bg"></div>
+    <div class="secret-ult-card">
+      <div class="poster-tag">СЕКРЕТНЫЙ ПРИЁМ · 5x РИТА + УЛЬТА</div>
+      <img id="secret-ult-img" src="/game/assets/chars/rita_straponessa.jpg" alt="Рита-страпоннеса" />
+      <h2 id="secret-ult-title">РИТА-СТРАПОННЕССА!</h2>
+      <p id="secret-ult-sub">Рита отстрапонила жёстко Влада!</p>
+      <div id="secret-ult-desc" class="secret-ult-desc">180 чистого урона сквозь броню · +30 Щита · СТАН</div>
+    </div>
+  </div>
+
+  <!-- TastyDrop-style Raid Bonus Roulette Modal -->
+  <div id="roulette-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-card roulette-card">
+      <div class="poster-tag">КЕНТ ПОВЕРЖЕН · РУЛЕТКА БОНУСОВ</div>
+      <h3>КРУТИМ БАРАБАН</h3>
+      <div class="roulette-viewport">
+        <div class="roulette-pointer"></div>
+        <div id="roulette-track" class="roulette-track"></div>
+      </div>
+      <div id="roulette-result" class="roulette-result hidden">
+        <strong id="roulette-win-name"></strong>
+        <p id="roulette-win-desc" class="muted"></p>
+        <button id="btn-roulette-claim" class="btn-primary">ЗАБРАТЬ И ДАЛЬШЕ</button>
+      </div>
+    </div>
+  </div>
+
   <div id="app">
     <!-- Top HUD bar -->
     <header class="topbar">
@@ -120,6 +149,14 @@
         <div class="menu-buttons">
           <button id="btn-continue-run" class="btn-primary btn-continue hidden"><span class="btn-ico"><img src="/game/assets/icons/icon_next.png" class="px-ico-md" alt="" /></span><span id="btn-continue-label">ПРОДОЛЖИТЬ ЗАБЕГ</span></button>
           <button id="btn-start-run" class="btn-primary"><span class="btn-ico"><img src="/game/assets/icons/icon_sword.png" class="px-ico-md" alt="" /></span><span>НАЧАТЬ ЗАБЕГ</span></button>
+          <button id="btn-raid-event" class="btn-secondary btn-raid-event"><span class="btn-ico"><img src="/game/assets/icons/icon_crown.png" class="px-ico-md" alt="" /></span><span id="btn-raid-label">ИВЕНТ: БЫВШИЙ МУЖ РИТЫ</span></button>
+          <div id="menu-raid-bar" class="menu-raid-bar">
+            <div class="menu-raid-meta">
+              <span id="menu-raid-title">Владосос 20/10</span>
+              <span id="menu-raid-hp-txt">500 000 / 500 000</span>
+            </div>
+            <div class="hp-bar-wrap raid-hp-mini"><div id="menu-raid-hp-fill" class="hp-fill hp-boss"></div></div>
+          </div>
           <button id="btn-endless" class="btn-secondary btn-endless"><span class="btn-ico"><img src="/game/assets/icons/icon_rage.png" class="px-ico-md" alt="" /></span><span>БЕСКОНЕЧНЫЙ РЕЖИМ</span></button>
           <div class="menu-row-2">
             <button id="btn-deckbuilder" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_shield.png" class="px-ico-md" alt="" /></span><span id="btn-deck-label">КОЛОДА (10/10)</span></button>
@@ -183,6 +220,10 @@
       <div class="panel-header">
         <h2><img src="/game/assets/icons/icon_trophy.png" class="px-ico-lg" alt="" /> ГЛОБАЛЬНЫЙ РЕЙТИНГ</h2>
         <button class="btn-small" data-goto="menu">← Назад</button>
+      </div>
+      <div id="lb-tabs" class="lb-tabs">
+        <button class="db-filter-btn active" data-lbtab="global">Общий топ</button>
+        <button class="db-filter-btn" data-lbtab="raid">Рейд: Владосос</button>
       </div>
       <div id="leaderboard-list" class="scroll-list"></div>
     </section>
@@ -497,7 +538,7 @@
     </section>
   </div>
 
-  <script src="/game/sfx.js?v=20261126_2"></script>
-  <script src="/game/game.js?v=20261126_2"></script>
+  <script src="/game/sfx.js?v=20261126_3"></script>
+  <script src="/game/game.js?v=20261126_3"></script>
 </body>
 </html>

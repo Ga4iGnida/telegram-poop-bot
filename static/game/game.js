@@ -529,10 +529,15 @@
       "/game/assets/chars/rita.jpg"
     ]);
     const icons = [
-      "energy", "home", "hp", "lock", "music", "next", "poison",
+      "crown", "energy", "home", "hp", "lock", "music", "next", "poison",
       "poop", "rage", "settings", "shield", "sound", "sound_off", "sword", "trophy"
     ];
     icons.forEach((ic) => urls.add(`/game/assets/icons/icon_${ic}.png`));
+    if (CONFIG && CONFIG.raid_event) {
+      if (CONFIG.raid_event.boss && CONFIG.raid_event.boss.art) urls.add(CONFIG.raid_event.boss.art);
+      if (CONFIG.raid_event.secret_ult && CONFIG.raid_event.secret_ult.art) urls.add(CONFIG.raid_event.secret_ult.art);
+      (CONFIG.raid_event.kents || []).forEach((k) => { if (k && k.art) urls.add(k.art); });
+    }
     if (CONFIG && CONFIG.cards) {
       Object.values(CONFIG.cards).forEach((c) => { if (c && c.art) urls.add(c.art); });
     }
@@ -626,6 +631,9 @@
         LEADERBOARD = data.leaderboard || [];
         TOTAL_PLAYERS = data.total_players || 0;
         PLAYER_RANK = data.player_rank || null;
+        if (data.raid) RAID_STATE = data.raid;
+        RAID_PARTICIPANT = data.raid_participant || null;
+        RAID_LEADERBOARD = data.raid_leaderboard || [];
       }
     } catch (e) {
       console.error("Config load error:", e);
@@ -637,6 +645,7 @@
     setLoadingProgress(98, "Подготовка колоды...");
 
     renderMenuProfile();
+    renderRaidMenuBanner();
     renderStoryChronicle();
     renderDossier();
     renderLeaderboard();
@@ -1060,9 +1069,81 @@
     });
   }
 
+  let RAID_STATE = { event_id: "vlad_husband", active: true, title: "Бывший Муж Риты", boss_name: "Владосос", max_hp: 500000, current_hp: 500000 };
+  let RAID_PARTICIPANT = null;
+  let RAID_LEADERBOARD = [];
+  let lbTab = "global";
+
+  function renderRaidMenuBanner() {
+    const btn = $("btn-raid-event");
+    const bar = $("menu-raid-bar");
+    if (!btn || !bar) return;
+    const ev = RAID_STATE || {};
+    const active = ev.active !== false;
+    btn.classList.toggle("hidden", !active);
+    bar.classList.toggle("hidden", !active);
+    if (!active) return;
+    const maxHp = Math.max(1, ev.max_hp || 500000);
+    const curHp = Math.max(0, ev.current_hp ?? maxHp);
+    const pct = Math.max(0, Math.min(100, (curHp / maxHp) * 100));
+    if ($("menu-raid-title")) {
+      const myBest = RAID_PARTICIPANT ? RAID_PARTICIPANT.best_run_damage : 0;
+      $("menu-raid-title").textContent = myBest > 0 ? `Владосос 20/10 · Твой рекорд: ${myBest.toLocaleString("ru-RU")}` : "Владосос 20/10";
+    }
+    if ($("menu-raid-hp-txt")) $("menu-raid-hp-txt").textContent = `${curHp.toLocaleString("ru-RU")} / ${maxHp.toLocaleString("ru-RU")}`;
+    if ($("menu-raid-hp-fill")) $("menu-raid-hp-fill").style.width = `${pct}%`;
+  }
+
   function renderLeaderboard() {
     const list = $("leaderboard-list");
     list.innerHTML = "";
+
+    const tabBtns = document.querySelectorAll("#lb-tabs .db-filter-btn");
+    tabBtns.forEach((tb) => {
+      const k = tb.dataset.lbtab || "global";
+      tb.classList.toggle("active", k === lbTab);
+      tb.onclick = () => {
+        sfx("click");
+        lbTab = k;
+        renderLeaderboard();
+      };
+    });
+
+    if (lbTab === "raid") {
+      const ev = RAID_STATE || {};
+      const head = document.createElement("div");
+      head.className = "dossier-item";
+      head.innerHTML = `<div class="dossier-meta">Рейд «${escHtml(ev.title || "Бывший Муж Риты")}» · Осталось HP: ${(ev.current_hp ?? 500000).toLocaleString("ru-RU")} / ${(ev.max_hp || 500000).toLocaleString("ru-RU")} (учитывается макс. урон за 1 заход)</div>`;
+      list.appendChild(head);
+
+      if (!RAID_LEADERBOARD.length) {
+        const empty = document.createElement("div");
+        empty.className = "dossier-item";
+        empty.innerHTML = `<div class="dossier-meta">Пока никто не бил Владососа. Будь первым!</div>`;
+        list.appendChild(empty);
+        return;
+      }
+      RAID_LEADERBOARD.forEach((r) => {
+        const isMe = PLAYER.user_id && r.user_id === PLAYER.user_id;
+        const div = document.createElement("div");
+        div.className = `lb-item ${isMe ? "lb-me" : ""}`;
+        const uname = r.username ? ` (@${escHtml(r.username)})` : "";
+        const crown = r.rank <= 3 ? ` <img src="/game/assets/icons/icon_crown.png" class="px-ico-sm crown-ico" alt="Корона" />` : "";
+        div.innerHTML = `
+          <div>
+            <strong>#${r.rank} ${escHtml(r.display_name)}${uname}${crown}</strong>
+            <div class="muted">Кентов: ${r.kents_killed} · Заходов: ${r.runs_count}</div>
+          </div>
+          <div style="text-align:right;">
+            <strong style="color:#ff7ac6;font-size:15px;font-family:var(--font-pixel);">${r.best_run_damage.toLocaleString("ru-RU")}</strong>
+            <div class="muted">макс. урон</div>
+          </div>
+        `;
+        list.appendChild(div);
+      });
+      return;
+    }
+
     const metaParts = [`Общий рейтинг по всем чатам · Игроков: ${TOTAL_PLAYERS || LEADERBOARD.length}`];
     if (PLAYER_RANK) metaParts.push(`Твоё место: #${PLAYER_RANK}`);
     const headCard = document.createElement("div");
@@ -1084,9 +1165,10 @@
       const uname = r.username ? ` (@${escHtml(r.username)})` : "";
       const turns = r.best_turns ? ` · ${ico("energy", "px-ico-sm")} ${r.best_turns}х` : "";
       const rankBadge = r.rank === 1 ? `${ico("trophy", "px-ico-sm")} #1` : `#${r.rank}`;
+      const crown = r.raid_crown ? ` <img src="/game/assets/icons/icon_crown.png" class="px-ico-sm crown-ico" title="Топ-${r.raid_crown} рейда" alt="Корона" />` : "";
       div.innerHTML = `
         <div>
-          <strong>${rankBadge} ${escHtml(r.display_name)}${uname}</strong>
+          <strong>${rankBadge} ${escHtml(r.display_name)}${uname}${crown}</strong>
           <div class="muted">Макс этап: ${r.max_stage}/8 · Побед: ${r.wins_count}${turns}</div>
         </div>
         <div style="text-align:right;">
@@ -1557,6 +1639,278 @@
     startEncounter(0, 0);
   }
 
+  function getRaidPhase(hp, maxHp) {
+    const phases = (CONFIG && CONFIG.raid_event && CONFIG.raid_event.boss && CONFIG.raid_event.boss.phases) || [];
+    const pct = (hp / Math.max(1, maxHp)) * 100;
+    return phases.find((p) => pct > p.min_pct && pct <= p.max_pct) || phases[phases.length - 1] || phases[0];
+  }
+
+  async function syncRaidToServer(runFinished = false) {
+    if (!state || state.mode !== "raid" || !state.raid || !TOKEN) return;
+    try {
+      const resp = await fetch("/api/game/raid/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token: TOKEN,
+          run_damage: state.raid.runDamage || 0,
+          kents_killed: state.raid.kentsKilled || 0,
+          unlocked_pct: Math.max(0, Math.round(((RAID_STATE.current_hp || 0) / Math.max(1, RAID_STATE.max_hp || 500000)) * 100)),
+          run_finished: !!runFinished
+        })
+      });
+      const d = await resp.json();
+      if (d && d.ok) {
+        if (d.raid) RAID_STATE = d.raid;
+        if (d.leaderboard) RAID_LEADERBOARD = d.leaderboard;
+        if (typeof d.best_run_damage === "number") {
+          RAID_PARTICIPANT = { ...(RAID_PARTICIPANT || {}), best_run_damage: d.best_run_damage };
+        }
+        renderRaidMenuBanner();
+      }
+    } catch (_) {}
+  }
+
+  function upgradeRandomRaidCard() {
+    if (!state || !state.deck) return null;
+    const candidates = state.deck
+      .filter((cid, i, arr) => arr.indexOf(cid) === i)
+      .filter((cid) => CONFIG.cards[cid] && CONFIG.cards[cid].rarity !== "legendary" && getCardLevel(cid) < 3);
+    if (!candidates.length) return null;
+    const pick = candidates[Math.floor(Math.random() * candidates.length)];
+    state.cardLevels[pick] = getCardLevel(pick) + 1;
+    return CONFIG.cards[pick];
+  }
+
+  function startRaidRun() {
+    if (!CONFIG || !CONFIG.raid_event) return;
+    if (CONFIG.admin_settings && CONFIG.admin_settings.maintenance && !PLAYER.is_admin) return;
+    if (RAID_STATE && RAID_STATE.active === false) {
+      logMsg("Ивент сейчас отключён.");
+      return;
+    }
+    clearSavedRun();
+    window.GameSFX.click();
+    const starterDeck = getStartingDeckList(false);
+    const cardLevels = {};
+    starterDeck.forEach((cid) => { cardLevels[cid] = 1; });
+    const maxHp = Math.max(1, RAID_STATE.max_hp || 500000);
+    const curHp = Math.max(0, RAID_STATE.current_hp ?? maxHp);
+    const bracket = Math.floor((maxHp - curHp) / Math.max(1, maxHp * 0.05));
+
+    state = {
+      mode: "raid",
+      endlessWave: 1,
+      stageIndex: 0,
+      waveIndex: 0,
+      score: 0,
+      totalTurns: 0,
+      totalDamage: 0,
+      forceTutorial: false,
+      deck: starterDeck,
+      cardLevels,
+      cardCooldowns: {},
+      raid: {
+        runDamage: 0,
+        kentsKilled: 0,
+        lastKentBracket: bracket,
+        kentOrder: shuffle([0, 1, 2, 3, 4]),
+        kentCursor: 0,
+        ritaUses: 0,
+        bonuses: {
+          max_hp: 0, dmg_pct: 0, crit: 0, energy: 0, turn_block: 0,
+          lifesteal: 0, on_hit_poison: 0, ally_cd_reduce: 0, rage_mult: 0, ult_mult: 0
+        }
+      },
+      hero: {
+        hp: CONFIG.hero.max_hp,
+        maxHp: CONFIG.hero.max_hp,
+        block: 0,
+        energy: CONFIG.hero.energy_per_turn,
+        maxEnergy: CONFIG.hero.energy_per_turn,
+        rage: 0,
+        reflectTurns: 0,
+        poison: 0,
+        burn: 0,
+        vulnerableTurns: 0,
+        depressionTurns: 0,
+        cardTax: 0,
+        healCut: false,
+        energyPenaltyNext: 0,
+        handPenaltyNext: 0,
+        combo: 0,
+        critBuffTurns: 0,
+        critNextBonus: 0,
+        berserkReady: false,
+        synergy: { toxic: 0, attack: 0, guard: 0 },
+        passiveUsed: false
+      },
+      allies: {
+        liza: { cd: CONFIG.allies.liza.initial_cd ?? 1, uses: 0, ultReady: false },
+        rita: { cd: CONFIG.allies.rita.initial_cd ?? 1, uses: 0, ultReady: false }
+      },
+      boss: null,
+      drawPile: [],
+      hand: [],
+      discardPile: [],
+      lockedCardIdx: -1,
+      battleTurn: 0,
+      busy: false
+    };
+    startRaidEncounter(false);
+  }
+
+  function startRaidEncounter(summonKent = false) {
+    const rev = CONFIG.raid_event;
+    if (summonKent) {
+      const kents = rev.kents || [];
+      const idx = state.raid.kentOrder[state.raid.kentCursor % kents.length];
+      state.raid.kentCursor += 1;
+      if (state.raid.kentCursor >= kents.length) {
+        state.raid.kentCursor = 0;
+        state.raid.kentOrder = shuffle([0, 1, 2, 3, 4]);
+      }
+      const k = kents[idx];
+      state.boss = {
+        id: k.id,
+        name: k.name,
+        rating: k.rating,
+        rating_label: k.rating_label,
+        stage: 1,
+        waveIndex: 0,
+        isCreep: true,
+        isKent: true,
+        isRaidBoss: false,
+        art: k.art,
+        subtitle: `${k.rating_label} · Кент Владососа`,
+        mechanic_desc: k.mech,
+        bio: k.desc,
+        hp: k.max_hp,
+        maxHp: k.max_hp,
+        block: 0,
+        poison: 0,
+        burn: 0,
+        weakTurns: 0,
+        vulnTurns: 0,
+        evadeTurns: 0,
+        stunned: false,
+        atkBonus: 0,
+        moves: k.moves,
+        moveIndex: 0,
+        nextMove: null,
+        score_reward: 120
+      };
+    } else {
+      const b = rev.boss;
+      const maxHp = Math.max(1, RAID_STATE.max_hp || 500000);
+      const curHp = Math.max(0, RAID_STATE.current_hp ?? maxHp);
+      const ph = getRaidPhase(curHp, maxHp);
+      state.boss = {
+        id: b.id,
+        name: b.name,
+        rating: 20,
+        rating_label: b.rating_label,
+        stage: ph.phase,
+        waveIndex: 0,
+        isCreep: false,
+        isKent: false,
+        isRaidBoss: true,
+        phaseNum: ph.phase,
+        art: b.art,
+        subtitle: ph.name,
+        mechanic_desc: ph.mech,
+        bio: b.bio,
+        hp: curHp,
+        maxHp: maxHp,
+        block: 0,
+        poison: 0,
+        burn: 0,
+        weakTurns: 0,
+        vulnTurns: 0,
+        evadeTurns: 0,
+        stunned: false,
+        atkBonus: 0,
+        moves: ph.moves,
+        moveIndex: 0,
+        nextMove: null,
+        score_reward: 500
+      };
+    }
+
+    state.battleTurn = 1;
+    state.totalTurns += 1;
+    state.busy = false;
+    selectedHandIdx = null;
+    previewingUlt = false;
+    state.lockedCardIdx = -1;
+    state.hero.block = state.raid.bonuses.turn_block || 0;
+    state.hero.energy = state.hero.maxEnergy + (state.raid.bonuses.energy || 0);
+    state.drawPile = shuffle([...state.deck]);
+    state.hand = [];
+    state.discardPile = [];
+    drawCards(4);
+    pickNextBossMove();
+    $("boss-poop-stamp").classList.add("hidden");
+    showScreen("battle");
+    renderBattle();
+    logMsg(summonKent
+      ? `Владосос призвал шестёрку: ${state.boss.name}! Победи его, чтобы крутить рулетку!`
+      : `РЕЙД: Владосос (${state.boss.subtitle})!`);
+  }
+
+  function openRaidRoulette() {
+    const bonuses = (CONFIG && CONFIG.raid_event && CONFIG.raid_event.roulette_bonuses) || [];
+    const modal = $("roulette-modal");
+    const track = $("roulette-track");
+    const resBox = $("roulette-result");
+    if (!modal || !track || !bonuses.length) {
+      startRaidEncounter(false);
+      return;
+    }
+    resBox.classList.add("hidden");
+    track.innerHTML = "";
+    track.style.transition = "none";
+    track.style.transform = "translateX(0px)";
+
+    const winIdx = 22;
+    const winner = bonuses[Math.floor(Math.random() * bonuses.length)];
+    for (let i = 0; i < 28; i++) {
+      const b = (i === winIdx) ? winner : bonuses[Math.floor(Math.random() * bonuses.length)];
+      const item = document.createElement("div");
+      item.className = `roulette-item ${i === winIdx ? "is-win" : ""}`;
+      item.innerHTML = `<strong>${escHtml(b.name)}</strong>`;
+      track.appendChild(item);
+    }
+
+    modal.classList.remove("hidden");
+    const itemW = 118;
+    const targetX = -(winIdx * itemW - 110);
+    setTimeout(() => {
+      sfx("cardSelect");
+      track.style.transition = "transform 2.4s cubic-bezier(0.12, 0.85, 0.18, 1)";
+      track.style.transform = `translateX(${targetX}px)`;
+    }, 40);
+
+    setTimeout(() => {
+      sfx("win");
+      const rb = state.raid.bonuses;
+      if (winner.stat === "max_hp") {
+        state.hero.maxHp += winner.val;
+        state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + winner.val);
+      } else {
+        rb[winner.stat] = (rb[winner.stat] || 0) + winner.val;
+      }
+      if ($("roulette-win-name")) $("roulette-win-name").textContent = winner.name;
+      if ($("roulette-win-desc")) $("roulette-win-desc").textContent = winner.desc;
+      resBox.classList.remove("hidden");
+      $("btn-roulette-claim").onclick = () => {
+        sfx("click");
+        modal.classList.add("hidden");
+        startRaidEncounter(false);
+      };
+    }, 2500);
+  }
+
   function startEncounter(stageIdx, waveIndex = 0) {
     const isEndless = state.mode === "endless";
     let stageTpl = CONFIG.bosses[stageIdx];
@@ -1798,6 +2152,9 @@
     if (b && b.mechanic && b.mechanic.id === "anti_crit") {
       chance -= b.mechanic.val;
     }
+    if (state && state.mode === "raid" && state.raid && state.raid.bonuses && state.raid.bonuses.crit) {
+      chance += state.raid.bonuses.crit;
+    }
     chance += extraCrit;
     return Math.max(0.02, Math.min(1.0, chance));
   }
@@ -1894,6 +2251,9 @@
     const b = state.boss;
     const h = state.hero;
     let dmg = rawDmg;
+    if (state.mode === "raid" && state.raid && state.raid.bonuses && state.raid.bonuses.dmg_pct) {
+      dmg = Math.round(dmg * (1 + state.raid.bonuses.dmg_pct));
+    }
     if (direct && h.combo > 1) {
       dmg = Math.round(dmg * (1 + Math.min(0.20, (h.combo - 1) * 0.05)));
     }
@@ -1927,6 +2287,35 @@
     }
     b.hp = Math.max(0, b.hp - actualDmg);
     state.totalDamage += actualDmg;
+    if (state.mode === "raid" && state.raid && !b.isKent && actualDmg > 0) {
+      state.raid.runDamage = (state.raid.runDamage || 0) + actualDmg;
+      RAID_STATE.current_hp = Math.max(0, (RAID_STATE.current_hp ?? b.maxHp) - actualDmg);
+      const maxHp = Math.max(1, RAID_STATE.max_hp || 500000);
+      const curPh = getRaidPhase(RAID_STATE.current_hp, maxHp);
+      if (curPh && curPh.phase !== b.phaseNum) {
+        b.phaseNum = curPh.phase;
+        b.stage = curPh.phase;
+        b.subtitle = curPh.name;
+        b.mechanic_desc = curPh.mech;
+        b.moves = curPh.moves;
+        b.moveIndex = 0;
+        pickNextBossMove();
+        logMsg(`Владосос перешёл в ${curPh.name}!`);
+      }
+      const newBracket = Math.floor((maxHp - RAID_STATE.current_hp) / Math.max(1, maxHp * 0.05));
+      if (newBracket > state.raid.lastKentBracket && RAID_STATE.current_hp > 0) {
+        state.raid.lastKentBracket = newBracket;
+        state.raid.pendingKent = true;
+      }
+    }
+    if (direct && state.mode === "raid" && state.raid && state.raid.bonuses) {
+      if (state.raid.bonuses.lifesteal > 0) {
+        h.hp = Math.min(h.maxHp, h.hp + state.raid.bonuses.lifesteal);
+      }
+      if (state.raid.bonuses.on_hit_poison > 0) {
+        b.poison = (b.poison || 0) + state.raid.bonuses.on_hit_poison;
+      }
+    }
 
     const floatLabel = actualDmg > 0 ? (isCrit ? `-${actualDmg} КРИТ!` : `-${actualDmg}`) : "БЛОК!";
     spawnFloat("boss-float-layer", floatLabel, isCrit || actualDmg >= 20 ? "crit" : "dmg");
@@ -2521,8 +2910,31 @@
     selectedHandIdx = null;
     previewingUlt = false;
     state.hero.rage = 0;
+    if (state.mode === "raid" && state.raid && !state.boss.isKent && (state.raid.ritaUses || 0) >= 5) {
+      const su = CONFIG.raid_event.secret_ult;
+      state.raid.ritaUses = 0;
+      const mult = 1 + ((state.raid.bonuses && state.raid.bonuses.ult_mult) || 0);
+      const dealt = dealDamageToBoss(Math.round(su.dmg * mult), { pierce: true, direct: false, applyDepression: false });
+      addHeroBlock(su.block);
+      state.boss.stunned = true;
+      sfx("allyUlt");
+      sfx("stun");
+      const sov = $("secret-ult-overlay");
+      if (sov) {
+        sov.classList.remove("hidden");
+        setTimeout(() => sov.classList.add("hidden"), su.duration_ms || 5000);
+      }
+      logMsg(`СЕКРЕТНЫЙ ПРИЁМ «${su.name}»! -${dealt} чистого урона, +${su.block} Щита и СТАН!`);
+      if (!checkBattleOutcome(1200)) {
+        renderBattle();
+        syncRaidToServer(false);
+      }
+      return;
+    }
     const isHighScum = !state.boss.isCreep && state.boss.rating >= 8;
-    const dmg = isHighScum ? ult.dmg_high : ult.dmg;
+    const dmgBase = isHighScum ? ult.dmg_high : ult.dmg;
+    const ultMult = (state.mode === "raid" && state.raid && state.raid.bonuses) ? (1 + (state.raid.bonuses.ult_mult || 0)) : 1;
+    const dmg = Math.round(dmgBase * ultMult);
     const dealt = dealDamageToBoss(dmg, { pierce: true, direct: false, applyDepression: false });
     addHeroBlock(ult.block);
     state.boss.stunned = true;
@@ -2644,7 +3056,11 @@
       cutinEffect = `+${healed} HP, +${blk} Щит, чистка, -${dealt} ур. и СТАН!`;
       msg = `УЛЬТА РИТЫ «${u.name}»! +${healed} HP, +${blk} Щит, +1 ОД, чистка дебаффов, -${dealt} HP и СТАН!`;
     } else {
-      al.cd = ally.cooldown;
+      const cdRed = (state.mode === "raid" && state.raid && state.raid.bonuses) ? (state.raid.bonuses.ally_cd_reduce || 0) : 0;
+      al.cd = Math.max(1, ally.cooldown - cdRed);
+      if (state.mode === "raid" && state.raid && allyId === "rita") {
+        state.raid.ritaUses = (state.raid.ritaUses || 0) + 1;
+      }
       al.uses = (al.uses || 0) + 1;
       const req = (ally.ult && ally.ult.required_uses) || 3;
       let ultNote = ` (${al.uses}/${req} к ульте)`;
@@ -2947,9 +3363,15 @@
       // Новый ход Тани
       state.battleTurn++;
       state.totalTurns++;
-      h.block = 0;
+      h.block = (state.mode === "raid" && state.raid && state.raid.bonuses) ? (state.raid.bonuses.turn_block || 0) : 0;
       h.combo = 0;
-      h.energy = Math.max(1, h.maxEnergy - h.energyPenaltyNext);
+      const bonusEnergy = (state.mode === "raid" && state.raid && state.raid.bonuses) ? (state.raid.bonuses.energy || 0) : 0;
+      h.energy = Math.max(1, h.maxEnergy + bonusEnergy - h.energyPenaltyNext);
+      if (state.mode === "raid" && state.totalTurns % 5 === 0) {
+        const upg = upgradeRandomRaidCard();
+        if (upg) logMsg(`Прокачка колоды (5 ходов): «${upg.name}» улучшена!`);
+      }
+      if (state.mode === "raid") syncRaidToServer(false);
       h.energyPenaltyNext = 0;
       const drawCount = Math.max(2, 4 - h.handPenaltyNext);
       h.handPenaltyNext = 0;
@@ -3013,7 +3435,30 @@
       return true;
     }
 
+    if (state.mode === "raid" && state.raid && state.raid.pendingKent && state.boss.hp > 0 && !state.boss.isKent) {
+      state.raid.pendingKent = false;
+      state.busy = true;
+      syncRaidToServer(false);
+      setTimeout(() => startRaidEncounter(true), 600);
+      return true;
+    }
+
     if (state.boss.hp <= 0) {
+      if (state.mode === "raid") {
+        state.busy = true;
+        $("boss-poop-stamp").classList.remove("hidden");
+        window.GameSFX.win();
+        if (state.boss.isKent) {
+          state.raid.kentsKilled = (state.raid.kentsKilled || 0) + 1;
+          upgradeRandomRaidCard();
+          syncRaidToServer(false);
+          setTimeout(() => openRaidRoulette(), victoryDelayMs);
+        } else {
+          syncRaidToServer(true);
+          setTimeout(() => finishRun(true), victoryDelayMs);
+        }
+        return true;
+      }
       state.busy = true;
       closeTutorial(true);
       $("boss-poop-stamp").classList.remove("hidden");
@@ -3171,6 +3616,21 @@
 
   async function finishRun(won) {
     clearSavedRun();
+    if (state.mode === "raid") {
+      await syncRaidToServer(true);
+      window.GameSFX[won ? "win" : "lose"]();
+      $("end-badge").textContent = won ? "ВЛАДОСОС ПОВЕРЖЕН!" : "РЕЙД ЗАВЕРШЁН";
+      $("end-title").textContent = won ? "Владосос 20/10 опущен всем чатом!" : `${state.boss.name} дожал Таню`;
+      $("end-desc").textContent = `Урон за заход: ${(state.raid.runDamage || 0).toLocaleString("ru-RU")} (в зачёт идёт твой лучший заход).`;
+      $("end-stats-grid").innerHTML = `
+        <div class="stat-cell"><strong>${(state.raid.runDamage || 0).toLocaleString("ru-RU")}</strong><div class="muted">Урон за заход</div></div>
+        <div class="stat-cell"><strong>${((RAID_PARTICIPANT && RAID_PARTICIPANT.best_run_damage) || 0).toLocaleString("ru-RU")}</strong><div class="muted">Твой рекорд</div></div>
+        <div class="stat-cell"><strong>${state.raid.kentsKilled || 0}</strong><div class="muted">Кентов убито</div></div>
+        <div class="stat-cell"><strong>${state.totalTurns}</strong><div class="muted">Всего ходов</div></div>
+      `;
+      showScreen("end");
+      return;
+    }
     const stageReached = won
       ? CONFIG.bosses.length
       : (state.mode === "endless"
@@ -3211,11 +3671,15 @@
     const b = state.boss;
     const h = state.hero;
 
-    $("stage-badge").textContent = state.mode === "endless"
-      ? `БЕСК. ВОЛНА ${state.endlessWave || 1}`
-      : (b.isCreep ? `ЭТ.${b.stage}/8 · КРИП ${b.waveIndex + 1}/2` : `ЭТ.${b.stage}/8 · БОСС`);
-    $("score-badge").textContent = `Очки: ${state.score}`;
-    $("rating-badge").textContent = b.isCreep ? "ШЕСТЁРКА" : `${b.rating}/10`;
+    $("stage-badge").textContent = state.mode === "raid"
+      ? (b.isKent ? `КЕНТ ВЛАДОСОСА` : `РЕЙД · ФАЗА ${b.phaseNum || 1}/5`)
+      : (state.mode === "endless"
+        ? `БЕСК. ВОЛНА ${state.endlessWave || 1}`
+        : (b.isCreep ? `ЭТ.${b.stage}/8 · КРИП ${b.waveIndex + 1}/2` : `ЭТ.${b.stage}/8 · БОСС`));
+    $("score-badge").textContent = state.mode === "raid" && state.raid
+      ? `Урон: ${(state.raid.runDamage || 0).toLocaleString("ru-RU")}`
+      : `Очки: ${state.score}`;
+    $("rating-badge").textContent = b.isKent ? (b.rating_label || "КЕНТ") : (b.isCreep ? "ШЕСТЁРКА" : `${b.rating}/10`);
     $("rating-badge").classList.toggle("creep-badge", !!b.isCreep);
 
     $("boss-name").textContent = b.name;
@@ -3513,6 +3977,7 @@
     resumeSavedRun();
   };
   $("btn-start-run").onclick = () => startNewRun(false, "story");
+  if ($("btn-raid-event")) $("btn-raid-event").onclick = startRaidRun;
   if ($("btn-endless")) $("btn-endless").onclick = () => startNewRun(false, "endless");
   if ($("btn-deckbuilder")) $("btn-deckbuilder").onclick = () => {
     window.GameSFX.click();
