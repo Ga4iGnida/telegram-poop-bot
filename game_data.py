@@ -1953,6 +1953,7 @@ RAID_EVENT = {
                 "min_pct": 80,
                 "max_pct": 100,
                 "name": "Фаза 1: Заявление в ЗАГС без спроса",
+                "art": "/game/assets/chars/vlad_event.jpg?v=2",
                 "mech": "Навязывает штамп: каждые 2 хода вешает Налог на карту (+1 ОД) и бьёт исподтишка.",
                 "moves": [
                     {"name": "Штамп без спроса", "kind": "attack_tax", "dmg": 12, "tax": 1, "intent": "Атака 12 + Налог 1 ОД"},
@@ -1965,6 +1966,7 @@ RAID_EVENT = {
                 "min_pct": 60,
                 "max_pct": 80,
                 "name": "Фаза 2: Жил за твой счёт",
+                "art": "/game/assets/chars/vlad_event_p2.jpg?v=2",
                 "mech": "Сидит на шее: крадёт 50% твоего Щита и переводит в свой Блок + силу.",
                 "moves": [
                     {"name": "Сяду на шею", "kind": "steal_block_hit", "dmg": 14, "intent": "Крадёт 50% Щита + Атака 14"},
@@ -1977,6 +1979,7 @@ RAID_EVENT = {
                 "min_pct": 40,
                 "max_pct": 60,
                 "name": "Фаза 3: Запрет на общение",
+                "art": "/game/assets/chars/vlad_event_p2.jpg?v=2",
                 "mech": "Изоляция: блокирует карту в руке и замедляет КД подруг (+1 ход).",
                 "moves": [
                     {"name": "Ни с кем не общайся", "kind": "lock_ally_cd", "dmg": 15, "intent": "Атака 15 + Замок + КД подруг +1"},
@@ -1989,6 +1992,7 @@ RAID_EVENT = {
                 "min_pct": 20,
                 "max_pct": 40,
                 "name": "Фаза 4: Измены и газлайтинг",
+                "art": "/game/assets/chars/vlad_event_p2.jpg?v=2",
                 "mech": "Травит психику: вешает Яд, Ожог и Депрессию одновременно.",
                 "moves": [
                     {"name": "Тебе показалось", "kind": "poison_burn", "dmg": 14, "poison": 3, "burn": 3, "intent": "14 + 3 Яд + 3 Ожог"},
@@ -2001,6 +2005,7 @@ RAID_EVENT = {
                 "min_pct": 0,
                 "max_pct": 20,
                 "name": "Фаза 5: Тиран в агонии",
+                "art": "/game/assets/chars/vlad_event_p2.jpg?v=2",
                 "mech": "Бьёт наотмашь сквозь 50% Щита! Но получает +25% урона от ульт.",
                 "moves": [
                     {"name": "Кулак тирана", "kind": "pierce_attack", "dmg": 20, "intent": "Удар сквозь 50% Щита (20)"},
@@ -2101,7 +2106,7 @@ RAID_EVENT = {
     ],
     "secret_ult": {
         "name": "РИТА-СТРАПОННЕССА!",
-        "art": "/game/assets/chars/rita_straponessa.jpg?v=2",
+        "art": "/game/assets/chars/rita_straponessa.jpg?v=3",
         "required_rita_uses": 5,
         "dmg": 180,
         "block": 30,

@@ -535,6 +535,9 @@
     icons.forEach((ic) => urls.add(`/game/assets/icons/icon_${ic}.png`));
     if (CONFIG && CONFIG.raid_event) {
       if (CONFIG.raid_event.boss && CONFIG.raid_event.boss.art) urls.add(CONFIG.raid_event.boss.art);
+      if (CONFIG.raid_event.boss && CONFIG.raid_event.boss.phases) {
+        CONFIG.raid_event.boss.phases.forEach((p) => { if (p && p.art) urls.add(p.art); });
+      }
       if (CONFIG.raid_event.secret_ult && CONFIG.raid_event.secret_ult.art) urls.add(CONFIG.raid_event.secret_ult.art);
       (CONFIG.raid_event.kents || []).forEach((k) => { if (k && k.art) urls.add(k.art); });
     }
@@ -1816,7 +1819,7 @@
         isKent: false,
         isRaidBoss: true,
         phaseNum: ph.phase,
-        art: b.art,
+        art: ph.art || b.art,
         subtitle: ph.name,
         mechanic_desc: ph.mech,
         bio: b.bio,
@@ -2295,6 +2298,7 @@
       if (curPh && curPh.phase !== b.phaseNum) {
         b.phaseNum = curPh.phase;
         b.stage = curPh.phase;
+        if (curPh.art) b.art = curPh.art;
         b.subtitle = curPh.name;
         b.mechanic_desc = curPh.mech;
         b.moves = curPh.moves;
