@@ -1214,13 +1214,22 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   background: #1b1c19;
   color: var(--nicotine);
   border: 1px solid var(--nicotine);
-  width: 22px;
+  min-width: 22px;
+  width: auto;
   height: 22px;
+  padding: 0 4px;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: calc(11px * var(--fs) * var(--pixel-adjust));
+  font-size: calc(10px * var(--fs) * var(--pixel-adjust));
   flex-shrink: 0;
+}
+
+.play-card.on-cd .card-cost {
+  background: #4a1c1c;
+  border-color: #ff8b8b;
+  color: #ffd4d4;
 }
 
 .card-art {
@@ -2994,6 +3003,87 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   border: 2px solid #5c665f;
   color: var(--paper);
   cursor: pointer;
+  flex-shrink: 0;
+}
+
+.db-presets-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 7px 8px;
+  background: #151a18;
+  border: 2px solid #3c453f;
+}
+
+.db-preset-save-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.db-preset-input {
+  flex: 1;
+  min-width: 0;
+  background: #0e1210;
+  border: 2px solid #4c554e;
+  color: var(--paper);
+  font-family: var(--font-compact);
+  font-size: calc(12.5px * var(--fs));
+  padding: 5px 8px;
+}
+
+.db-preset-input:focus {
+  outline: none;
+  border-color: #ffd24d;
+}
+
+.db-presets-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.db-preset-chip {
+  display: inline-flex;
+  align-items: stretch;
+  border: 2px solid #5c665f;
+  background: #222926;
+}
+
+.db-preset-chip.active {
+  border-color: #ffd24d;
+  background: #3a3017;
+}
+
+.db-preset-load {
+  border: 0;
+  background: transparent;
+  color: var(--paper);
+  font-family: var(--font-compact);
+  font-size: calc(12px * var(--fs));
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.db-preset-chip.active .db-preset-load {
+  color: #ffe89c;
+}
+
+.db-preset-del {
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(140, 35, 35, 0.35);
+  color: #ff9c9c;
+  font-family: var(--font-pixel);
+  font-size: 10px;
+  padding: 0 7px;
+  cursor: pointer;
+}
+
+.db-preset-hint {
+  font-size: calc(11.5px * var(--fs));
+  color: #ffd24d;
 }
 
 /* STARTUP LOADING SCREEN */
@@ -3089,8 +3179,12 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 }
 
 .crown-ico {
+  width: 24px !important;
+  height: 24px !important;
   vertical-align: middle;
-  margin-left: 4px;
+  margin-left: 6px;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
 }
 
 .secret-ult-overlay {

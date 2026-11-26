@@ -195,6 +195,14 @@
         <span id="db-leg-badge">Легенда: 0 / 1</span>
         <button id="btn-db-reset" class="btn-small">Сброс</button>
       </div>
+      <div class="db-presets-box">
+        <div class="db-preset-save-row">
+          <input id="db-preset-name" class="db-preset-input" type="text" maxlength="20" placeholder="Название колоды (до 5)..." />
+          <button id="btn-db-save-preset" class="btn-small" type="button">+ Сохранить</button>
+        </div>
+        <div id="db-presets-list" class="db-presets-list"></div>
+        <div id="db-preset-hint" class="muted db-preset-hint hidden"></div>
+      </div>
       <div id="db-filters" class="db-filters">
         <button class="db-filter-btn active" data-filter="all">Все</button>
         <button class="db-filter-btn" data-filter="attack">Урон</button>

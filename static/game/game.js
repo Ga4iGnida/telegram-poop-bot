@@ -39,7 +39,7 @@
         uiPrefs.fontScalePct = Math.max(80, Math.min(135, Math.round(p.fontScalePct)));
       }
       if (typeof p.introEnabled === "boolean") uiPrefs.introEnabled = p.introEnabled;
-      if (p.handSort === "none" || p.handSort === "cost_desc" || p.handSort === "type") uiPrefs.handSort = p.handSort;
+      if (p.handSort === "none" || p.handSort === "cost_desc" || p.handSort === "cost_asc" || p.handSort === "type") uiPrefs.handSort = p.handSort;
     } catch (_) {}
   }
 
@@ -1315,6 +1315,7 @@
     if (state.pendingReward) {
       openRewardScreen(state.pendingReward, state.pendingReward.earned || 0);
     } else {
+      sortHandCards();
       showScreen("battle");
       renderBattle();
       logMsg("Прогресс забега восстановлен!");
@@ -1428,6 +1429,139 @@
 
   let workingDeck = null;
   let dbFilter = "all";
+  let dbPresetHintTimer = null;
+
+  function getDeckPresetsKey() {
+    const uid = (PLAYER && PLAYER.user_id) ? PLAYER.user_id : "guest";
+    return `tanya_deck_presets_${uid}`;
+  }
+
+  function loadDeckPresets() {
+    try {
+      const raw = localStorage.getItem(getDeckPresetsKey());
+      if (!raw) return [];
+      const arr = JSON.parse(raw);
+      if (!Array.isArray(arr)) return [];
+      return arr
+        .filter((p) => p && typeof p.name === "string" && p.name.trim() && Array.isArray(p.cards) && p.cards.length === 10)
+        .slice(0, 5)
+        .map((p) => {
+          const norm = normalizeCustomDeck({ cards: p.cards, legendary: p.legendary || null });
+          return { name: p.name.trim().slice(0, 20), cards: norm.cards, legendary: norm.legendary };
+        });
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveDeckPresets(presets) {
+    try {
+      localStorage.setItem(getDeckPresetsKey(), JSON.stringify((presets || []).slice(0, 5)));
+    } catch (_) {}
+  }
+
+  function showDeckPresetHint(msg) {
+    const el = $("db-preset-hint");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    if (dbPresetHintTimer) clearTimeout(dbPresetHintTimer);
+    dbPresetHintTimer = setTimeout(() => {
+      el.classList.add("hidden");
+    }, 2600);
+  }
+
+  function isSameDeckObj(a, b) {
+    if (!a || !b || (a.legendary || null) !== (b.legendary || null)) return false;
+    if (!Array.isArray(a.cards) || !Array.isArray(b.cards) || a.cards.length !== b.cards.length) return false;
+    const sa = a.cards.slice().sort().join(",");
+    const sb = b.cards.slice().sort().join(",");
+    return sa === sb;
+  }
+
+  function renderDeckPresets() {
+    const listEl = $("db-presets-list");
+    const saveBtn = $("btn-db-save-preset");
+    if (saveBtn) saveBtn.disabled = !workingDeck || workingDeck.cards.length !== 10;
+    if (!listEl) return;
+    const presets = loadDeckPresets();
+    listEl.innerHTML = "";
+    if (!presets.length) {
+      const empty = document.createElement("span");
+      empty.className = "muted";
+      empty.style.fontSize = "11.5px";
+      empty.textContent = "Нет сохранённых колод (макс. 5). Собери 10 карт и назови колоду.";
+      listEl.appendChild(empty);
+      return;
+    }
+    presets.forEach((p, idx) => {
+      const chip = document.createElement("div");
+      chip.className = `db-preset-chip ${isSameDeckObj(workingDeck, p) ? "active" : ""}`;
+      const loadBtn = document.createElement("button");
+      loadBtn.type = "button";
+      loadBtn.className = "db-preset-load";
+      loadBtn.textContent = p.legendary ? `${p.name} [+ЛЕГ]` : p.name;
+      loadBtn.onclick = () => {
+        sfx("cardSelect");
+        workingDeck = { cards: p.cards.slice(), legendary: p.legendary || null };
+        saveCustomDeck(workingDeck);
+        renderDeckBuilder();
+        showDeckPresetHint(`Колода «${p.name}» выбрана!`);
+      };
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "db-preset-del";
+      delBtn.title = "Удалить колоду";
+      delBtn.textContent = "×";
+      delBtn.onclick = (e) => {
+        if (e && e.stopPropagation) e.stopPropagation();
+        sfx("cardCancel");
+        const next = loadDeckPresets().filter((_, i) => i !== idx);
+        saveDeckPresets(next);
+        renderDeckPresets();
+      };
+      chip.appendChild(loadBtn);
+      chip.appendChild(delBtn);
+      listEl.appendChild(chip);
+    });
+  }
+
+  function saveCurrentDeckAsPreset() {
+    if (!workingDeck || workingDeck.cards.length !== 10) {
+      sfx("cardCancel");
+      showDeckPresetHint("Сначала выбери ровно 10 обычных карт!");
+      return;
+    }
+    const input = $("db-preset-name");
+    const rawName = (input ? input.value : "").trim().slice(0, 20);
+    if (!rawName) {
+      sfx("cardCancel");
+      showDeckPresetHint("Введи название колоды (например: Сюжет, Ивент)!");
+      return;
+    }
+    const presets = loadDeckPresets();
+    const existingIdx = presets.findIndex((p) => p.name.toLowerCase() === rawName.toLowerCase());
+    const entry = {
+      name: rawName,
+      cards: workingDeck.cards.slice(),
+      legendary: workingDeck.legendary || null
+    };
+    if (existingIdx >= 0) {
+      presets[existingIdx] = entry;
+    } else if (presets.length >= 5) {
+      sfx("cardCancel");
+      showDeckPresetHint("Максимум 5 колод! Удали одну, чтобы сохранить новую.");
+      return;
+    } else {
+      presets.push(entry);
+    }
+    saveDeckPresets(presets);
+    saveCustomDeck(workingDeck);
+    if (input) input.value = "";
+    sfx("cardSelect");
+    renderDeckPresets();
+    showDeckPresetHint(`Колода «${rawName}» сохранена!`);
+  }
 
   function matchesDeckFilter(card, filterKey) {
     const isLeg = card.rarity === "legendary";
@@ -1461,6 +1595,7 @@
 
     if ($("db-count-badge")) $("db-count-badge").textContent = `Обычные: ${workingDeck.cards.length} / 10`;
     if ($("db-leg-badge")) $("db-leg-badge").textContent = `Легенда: ${workingDeck.legendary ? 1 : 0} / 1`;
+    renderDeckPresets();
 
     const allCards = Object.values(CONFIG.cards).slice().sort((a, b) => {
       const al = a.rarity === "legendary" ? 0 : 1;
@@ -1724,6 +1859,7 @@
         kentOrder: shuffle([0, 1, 2, 3, 4]),
         kentCursor: 0,
         ritaUses: 0,
+        turnsSinceUpgrade: 0,
         bonuses: {
           max_hp: 0, dmg_pct: 0, crit: 0, energy: 0, turn_block: 0,
           lifesteal: 0, on_hit_poison: 0, ally_cd_reduce: 0, rage_mult: 0, ult_mult: 0
@@ -2098,6 +2234,9 @@
       if (uiPrefs.handSort === "cost_desc") {
         const diff = getCardCost(cb) - getCardCost(ca);
         if (diff !== 0) return diff;
+      } else if (uiPrefs.handSort === "cost_asc") {
+        const diff = getCardCost(ca) - getCardCost(cb);
+        if (diff !== 0) return diff;
       } else if (uiPrefs.handSort === "type") {
         const ta = typeOrder[ca.type] ?? 9;
         const tb = typeOrder[cb.type] ?? 9;
@@ -2111,7 +2250,7 @@
   }
 
   function cycleHandSort() {
-    const order = ["none", "cost_desc", "type"];
+    const order = ["none", "cost_desc", "cost_asc", "type"];
     const nextIdx = (order.indexOf(uiPrefs.handSort) + 1) % order.length;
     uiPrefs.handSort = order[nextIdx];
     saveUiPrefs();
@@ -3448,9 +3587,17 @@
       h.combo = 0;
       const bonusEnergy = (state.mode === "raid" && state.raid && state.raid.bonuses) ? (state.raid.bonuses.energy || 0) : 0;
       h.energy = Math.max(1, h.maxEnergy + bonusEnergy - h.energyPenaltyNext);
-      if (state.mode === "raid" && state.totalTurns % 5 === 0) {
-        const upg = upgradeRandomRaidCard();
-        if (upg) logMsg(`Прокачка колоды (5 ходов): «${upg.name}» улучшена!`);
+      if (state.mode === "raid" && state.raid) {
+        state.raid.turnsSinceUpgrade = (state.raid.turnsSinceUpgrade || 0) + 1;
+        if (state.raid.turnsSinceUpgrade >= 5) {
+          state.raid.turnsSinceUpgrade = 0;
+          const upg = upgradeRandomRaidCard();
+          if (upg) {
+            sfx("cardSelect");
+            playAnimeFX("crit", "boss-float-layer", { label: `АП: ${upg.name} +1!` });
+            logMsg(`Прокачка колоды (5 ходов): «${upg.name}» улучшена!`);
+          }
+        }
       }
       if (state.mode === "raid") syncRaidToServer(false);
       h.energyPenaltyNext = 0;
@@ -3531,7 +3678,11 @@
         window.GameSFX.win();
         if (state.boss.isKent) {
           state.raid.kentsKilled = (state.raid.kentsKilled || 0) + 1;
-          upgradeRandomRaidCard();
+          const upg = upgradeRandomRaidCard();
+          if (upg) {
+            playAnimeFX("crit", "boss-float-layer", { label: `АП: ${upg.name} +1!` });
+            logMsg(`Кент повержен! Прокачка карты: «${upg.name}»!`);
+          }
           syncRaidToServer(false);
           setTimeout(() => openRaidRoulette(), victoryDelayMs);
         } else {
@@ -3969,6 +4120,7 @@
       const sortLabels = {
         none: "Сорт: Порядок",
         cost_desc: "Сорт: Цена ↓",
+        cost_asc: "Сорт: Цена ↑",
         type: "Сорт: Тип"
       };
       $("btn-hand-sort").textContent = sortLabels[uiPrefs.handSort] || "Сорт: Порядок";
@@ -4086,6 +4238,13 @@
     workingDeck = getDefaultStarterDeckObj();
     saveCustomDeck(workingDeck);
     renderDeckBuilder();
+  };
+  if ($("btn-db-save-preset")) $("btn-db-save-preset").onclick = saveCurrentDeckAsPreset;
+  if ($("db-preset-name")) $("db-preset-name").onkeydown = (e) => {
+    if (e && e.key === "Enter") {
+      e.preventDefault();
+      saveCurrentDeckAsPreset();
+    }
   };
   if ($("btn-hand-sort")) $("btn-hand-sort").onclick = cycleHandSort;
   updateContinueButton();
