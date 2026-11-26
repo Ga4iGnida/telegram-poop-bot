@@ -2166,7 +2166,9 @@
     const isKnownNoAva = !uid || !!(noAvaMap && noAvaMap[uid]);
     const fallbackLabel = `ID ${uid}`;
     const shownName = isKnownNoAva ? fallbackLabel : (hit.display_name || fallbackLabel);
-    const imgSrc = isKnownNoAva ? "/game/assets/icons/icon_sword.png" : `/api/game/avatar/${uid}`;
+    const imgSrc = isKnownNoAva
+      ? "/game/assets/icons/icon_sword.png"
+      : `/api/game/avatar/${uid}${TOKEN ? `?token=${encodeURIComponent(TOKEN)}` : ""}`;
     const imgCls = `live-raider-avatar${isKnownNoAva ? " is-fallback" : ""}`;
     node.innerHTML = `
       <img class="${imgCls}" src="${imgSrc}" alt="" onerror="this.onerror=null;window.__raidNoAva=window.__raidNoAva||{};window.__raidNoAva['${uid}']=1;this.src='/game/assets/icons/icon_sword.png';this.classList.add('is-fallback');const n=this.parentElement&&this.parentElement.querySelector('.live-raider-name');if(n)n.textContent='ID ${uid}';" />

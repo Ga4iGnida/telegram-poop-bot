@@ -1,4 +1,5 @@
 import asyncio
+import hmac
 import html
 import json
 import logging
@@ -142,7 +143,8 @@ _NON_MEMBER_CACHE: dict[int, set[int]] = {}
 _EVERYONE_COOLDOWN: dict[int, float] = {}
 _RAID_HIT_FEED: collections.deque = collections.deque(maxlen=80)
 _RAID_HIT_SEQ: int = 0
-_AVATAR_CACHE: dict[int, tuple[float, bytes | None]] = {}
+_AVATAR_CACHE: collections.OrderedDict[int, tuple[float, bytes | None]] = collections.OrderedDict()
+_AVATAR_CACHE_MAX = 250
 
 SYSTEM_USER_IDS = {777000, 1087968824, 136817688}
 EVERYONE_COOLDOWN_SEC = 10
@@ -3448,7 +3450,20 @@ async def health_check(request):
     return web.Response(text="Bot is running!")
 
 
+def _is_admin_http_request(request) -> bool:
+    token = request.query.get("token", "") or request.headers.get("X-Admin-Token", "")
+    if not token:
+        return False
+    secret = os.getenv("ADMIN_HTTP_SECRET", "").strip()
+    if secret and hmac.compare_digest(token, secret):
+        return True
+    payload = verify_game_token(token)
+    return bool(payload and _is_admin_identity(payload.get("uid"), str(payload.get("un", ""))))
+
+
 async def logs_endpoint(request):
+    if not _is_admin_http_request(request):
+        return web.Response(text="Forbidden", status=403)
     try:
         lines = list(LOG_BUFFER)
         text = "\n".join(lines) if lines else "No logs yet."
@@ -3458,6 +3473,8 @@ async def logs_endpoint(request):
 
 
 async def debug_endpoint(request):
+    if not _is_admin_http_request(request):
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
     admin = get_admin_data()
     profiles = get_all_target_profiles()
     recent = []
@@ -3577,7 +3594,10 @@ async def game_save_api(request):
     save_obj = data.get("save")
     if not isinstance(save_obj, dict):
         return web.json_response({"ok": False, "error": "bad_save"}, status=400)
-    save_game_run(uid, json.dumps(save_obj, ensure_ascii=False))
+    raw_save = json.dumps(save_obj, ensure_ascii=False)
+    if len(raw_save.encode("utf-8")) > 32768:
+        return web.json_response({"ok": False, "error": "save_too_large"}, status=413)
+    save_game_run(uid, raw_save)
     return web.json_response({"ok": True})
 
 
@@ -3689,7 +3709,10 @@ async def game_deck_api(request):
     deck_obj = data.get("deck")
     if not isinstance(deck_obj, dict) or not isinstance(deck_obj.get("cards"), list):
         return web.json_response({"ok": False, "error": "bad_deck"}, status=400)
-    save_game_deck(uid, json.dumps(deck_obj, ensure_ascii=False))
+    raw_deck = json.dumps(deck_obj, ensure_ascii=False)
+    if len(raw_deck.encode("utf-8")) > 32768:
+        return web.json_response({"ok": False, "error": "deck_too_large"}, status=413)
+    save_game_deck(uid, raw_deck)
     return web.json_response({"ok": True})
 
 
@@ -3819,6 +3842,9 @@ async def game_raid_feed_api(request):
 
 
 async def game_avatar_api(request):
+    token = request.query.get("token", "")
+    if not verify_game_token(token):
+        return web.Response(status=403)
     raw_uid = request.match_info.get("uid", "")
     if not raw_uid.isdigit():
         return web.Response(status=404)
@@ -3826,8 +3852,9 @@ async def game_avatar_api(request):
     now = time.time()
     cached = _AVATAR_CACHE.get(uid)
     if cached and (now - cached[0]) < 3600:
+        _AVATAR_CACHE.move_to_end(uid)
         if cached[1]:
-            return web.Response(body=cached[1], content_type="image/jpeg", headers={"Cache-Control": "public, max-age=1800"})
+            return web.Response(body=cached[1], content_type="image/jpeg", headers={"Cache-Control": "private, max-age=1800"})
         return web.Response(status=404)
 
     img_bytes: bytes | None = None
@@ -3846,8 +3873,11 @@ async def game_avatar_api(request):
         img_bytes = None
 
     _AVATAR_CACHE[uid] = (now, img_bytes)
+    _AVATAR_CACHE.move_to_end(uid)
+    while len(_AVATAR_CACHE) > _AVATAR_CACHE_MAX:
+        _AVATAR_CACHE.popitem(last=False)
     if img_bytes:
-        return web.Response(body=img_bytes, content_type="image/jpeg", headers={"Cache-Control": "public, max-age=1800"})
+        return web.Response(body=img_bytes, content_type="image/jpeg", headers={"Cache-Control": "private, max-age=1800"})
     return web.Response(status=404)
 
 

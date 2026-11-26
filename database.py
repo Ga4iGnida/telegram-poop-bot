@@ -2,6 +2,8 @@ import os
 import sqlite3
 import json
 import logging
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 DB_PATH = Path(__file__).parent / "history.db"
@@ -9,18 +11,46 @@ _SETTINGS_CACHE = {}
 _PROFILES_CACHE = {}
 _CHAT_MEMBERS_CACHE: dict[int, dict[int, dict]] = {}
 _LOADED_MEMBER_CHATS: set[int] = set()
+_PG_POOL = None
+_PG_POOL_LOCK = threading.Lock()
+_RAID_LOCK_GUARD = threading.Lock()
+_RAID_USER_LOCKS: dict[int, threading.Lock] = {}
 
 
 def is_postgres() -> bool:
     return bool(os.getenv("DATABASE_URL"))
 
 
+def _get_pg_pool():
+    global _PG_POOL
+    if _PG_POOL is None:
+        with _PG_POOL_LOCK:
+            if _PG_POOL is None:
+                from psycopg2.pool import ThreadedConnectionPool
+                url = os.getenv("DATABASE_URL", "").strip()
+                if url.startswith("postgres://"):
+                    url = url.replace("postgres://", "postgresql://", 1)
+                _PG_POOL = ThreadedConnectionPool(minconn=1, maxconn=12, dsn=url)
+    return _PG_POOL
+
+
+@contextmanager
 def get_pg_connection():
-    import psycopg2
-    url = os.getenv("DATABASE_URL", "").strip()
-    if url.startswith("postgres://"):
-        url = url.replace("postgres://", "postgresql://", 1)
-    return psycopg2.connect(url)
+    pool = _get_pg_pool()
+    conn = pool.getconn()
+    try:
+        yield conn
+        if not conn.closed:
+            conn.commit()
+    except Exception:
+        if not conn.closed:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+        raise
+    finally:
+        pool.putconn(conn, close=bool(conn.closed))
 
 
 # Пресеты триггеров Лизы и Тани
@@ -1838,6 +1868,18 @@ def get_raid_daily_best(event_id: str, user_id: int, day_key: str | None = None)
     return int(rows[0][0] or 0) if rows and rows[0] else 0
 
 
+def _get_raid_user_lock(user_id: int) -> threading.Lock:
+    uid = int(user_id)
+    with _RAID_LOCK_GUARD:
+        lk = _RAID_USER_LOCKS.get(uid)
+        if lk is None:
+            if len(_RAID_USER_LOCKS) > 2000:
+                _RAID_USER_LOCKS.clear()
+            lk = threading.Lock()
+            _RAID_USER_LOCKS[uid] = lk
+        return lk
+
+
 def sync_raid_damage(
     event_id: str,
     user_id: int,
@@ -1854,102 +1896,106 @@ def sync_raid_damage(
     run_damage = max(0, int(run_damage or 0))
     kents_killed = max(0, min(19, int(kents_killed or 0)))
     dk = day_key or _raid_today_key()
-    ev = get_raid_event(event_id)
-    prev = get_raid_participant(event_id, user_id, create_if_missing=False)
-    prev_daily = get_raid_daily_best(event_id, user_id, dk)
-    delta = max(0, run_damage - prev_daily)
-    new_daily = max(prev_daily, run_damage)
-    prev_best = prev["best_run_damage"] if prev else 0
-    new_best = max(prev_best, run_damage)
-    new_total = (prev["total_damage"] if prev else 0) + delta
-    new_runs = (prev["runs_count"] if prev else 0) + (1 if run_finished else 0)
-    new_kents = max((prev["kents_killed"] if prev else 0), kents_killed)
-    new_unlocked = max(0, 100 - new_kents * 5)
-    order_list = (prev.get("kent_order") if prev else None) or _generate_raid_kent_order()
-    order_json = json.dumps(order_list)
-    prev_prog = json.dumps((prev.get("raid_progress") if prev else _normalize_raid_progress({})), ensure_ascii=False)
+    with _get_raid_user_lock(user_id):
+        ev = get_raid_event(event_id)
+        prev = get_raid_participant(event_id, user_id, create_if_missing=False)
+        prev_daily = get_raid_daily_best(event_id, user_id, dk)
+        delta = max(0, run_damage - prev_daily)
+        new_daily = max(prev_daily, run_damage)
+        prev_best = prev["best_run_damage"] if prev else 0
+        new_best = max(prev_best, run_damage)
+        new_total = (prev["total_damage"] if prev else 0) + delta
+        new_runs = (prev["runs_count"] if prev else 0) + (1 if run_finished else 0)
+        new_kents = max((prev["kents_killed"] if prev else 0), kents_killed)
+        new_unlocked = max(0, 100 - new_kents * 5)
+        order_list = (prev.get("kent_order") if prev else None) or _generate_raid_kent_order()
+        order_json = json.dumps(order_list)
+        prev_prog = json.dumps((prev.get("raid_progress") if prev else _normalize_raid_progress({})), ensure_ascii=False)
 
-    if new_daily > prev_daily:
+        if new_daily > prev_daily:
+            _db_run(
+                """
+                    INSERT INTO raid_daily (event_id, user_id, day_key, best_damage, updated_at)
+                    VALUES (%s, %s, %s, %s, CURRENT_TIMESTAMP)
+                    ON CONFLICT (event_id, user_id, day_key) DO UPDATE SET
+                        best_damage = GREATEST(raid_daily.best_damage, EXCLUDED.best_damage),
+                        updated_at = CURRENT_TIMESTAMP;
+                """,
+                """
+                    INSERT INTO raid_daily (event_id, user_id, day_key, best_damage, updated_at)
+                    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT (event_id, user_id, day_key) DO UPDATE SET
+                        best_damage = MAX(raid_daily.best_damage, excluded.best_damage),
+                        updated_at = CURRENT_TIMESTAMP;
+                """,
+                (event_id, int(user_id), dk, new_daily),
+            )
+
         _db_run(
             """
-                INSERT INTO raid_daily (event_id, user_id, day_key, best_damage, updated_at)
-                VALUES (%s, %s, %s, %s, CURRENT_TIMESTAMP)
-                ON CONFLICT (event_id, user_id, day_key) DO UPDATE SET
-                    best_damage = GREATEST(raid_daily.best_damage, EXCLUDED.best_damage),
+                INSERT INTO raid_participants
+                    (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, raid_state_json, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                ON CONFLICT (event_id, user_id) DO UPDATE SET
+                    username = COALESCE(NULLIF(EXCLUDED.username, ''), raid_participants.username),
+                    display_name = COALESCE(NULLIF(EXCLUDED.display_name, ''), raid_participants.display_name),
+                    best_run_damage = GREATEST(raid_participants.best_run_damage, EXCLUDED.best_run_damage),
+                    total_damage = raid_participants.total_damage + %s,
+                    runs_count = raid_participants.runs_count + %s,
+                    kents_killed = GREATEST(raid_participants.kents_killed, EXCLUDED.kents_killed),
+                    unlocked_pct = LEAST(raid_participants.unlocked_pct, EXCLUDED.unlocked_pct),
+                    kent_order = COALESCE(NULLIF(raid_participants.kent_order, ''), EXCLUDED.kent_order),
+                    raid_state_json = COALESCE(NULLIF(raid_participants.raid_state_json, ''), EXCLUDED.raid_state_json),
                     updated_at = CURRENT_TIMESTAMP;
             """,
             """
-                INSERT INTO raid_daily (event_id, user_id, day_key, best_damage, updated_at)
-                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-                ON CONFLICT (event_id, user_id, day_key) DO UPDATE SET
-                    best_damage = MAX(raid_daily.best_damage, excluded.best_damage),
+                INSERT INTO raid_participants
+                    (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, raid_state_json, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT (event_id, user_id) DO UPDATE SET
+                    username = COALESCE(NULLIF(excluded.username, ''), raid_participants.username),
+                    display_name = COALESCE(NULLIF(excluded.display_name, ''), raid_participants.display_name),
+                    best_run_damage = MAX(raid_participants.best_run_damage, excluded.best_run_damage),
+                    total_damage = raid_participants.total_damage + ?,
+                    runs_count = raid_participants.runs_count + ?,
+                    kents_killed = MAX(raid_participants.kents_killed, excluded.kents_killed),
+                    unlocked_pct = MIN(raid_participants.unlocked_pct, excluded.unlocked_pct),
+                    kent_order = COALESCE(NULLIF(raid_participants.kent_order, ''), excluded.kent_order),
+                    raid_state_json = COALESCE(NULLIF(raid_participants.raid_state_json, ''), excluded.raid_state_json),
                     updated_at = CURRENT_TIMESTAMP;
             """,
-            (event_id, int(user_id), dk, new_daily),
+            (
+                event_id, int(user_id), username or "", display_name or "Игрок",
+                new_best, new_total, new_runs, new_kents, new_unlocked, order_json, prev_prog,
+                delta, 1 if run_finished else 0,
+            ),
         )
 
-    _db_run(
-        """
-            INSERT INTO raid_participants
-                (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, raid_state_json, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
-            ON CONFLICT (event_id, user_id) DO UPDATE SET
-                username = COALESCE(NULLIF(EXCLUDED.username, ''), raid_participants.username),
-                display_name = COALESCE(NULLIF(EXCLUDED.display_name, ''), raid_participants.display_name),
-                best_run_damage = GREATEST(raid_participants.best_run_damage, EXCLUDED.best_run_damage),
-                total_damage = raid_participants.total_damage + %s,
-                runs_count = raid_participants.runs_count + %s,
-                kents_killed = GREATEST(raid_participants.kents_killed, EXCLUDED.kents_killed),
-                unlocked_pct = LEAST(raid_participants.unlocked_pct, EXCLUDED.unlocked_pct),
-                kent_order = COALESCE(NULLIF(raid_participants.kent_order, ''), EXCLUDED.kent_order),
-                raid_state_json = COALESCE(NULLIF(raid_participants.raid_state_json, ''), EXCLUDED.raid_state_json),
-                updated_at = CURRENT_TIMESTAMP;
-        """,
-        """
-            INSERT INTO raid_participants
-                (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, raid_state_json, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-            ON CONFLICT (event_id, user_id) DO UPDATE SET
-                username = COALESCE(NULLIF(excluded.username, ''), raid_participants.username),
-                display_name = COALESCE(NULLIF(excluded.display_name, ''), raid_participants.display_name),
-                best_run_damage = MAX(raid_participants.best_run_damage, excluded.best_run_damage),
-                total_damage = raid_participants.total_damage + ?,
-                runs_count = raid_participants.runs_count + ?,
-                kents_killed = MAX(raid_participants.kents_killed, excluded.kents_killed),
-                unlocked_pct = MIN(raid_participants.unlocked_pct, excluded.unlocked_pct),
-                kent_order = COALESCE(NULLIF(raid_participants.kent_order, ''), excluded.kent_order),
-                raid_state_json = COALESCE(NULLIF(raid_participants.raid_state_json, ''), excluded.raid_state_json),
-                updated_at = CURRENT_TIMESTAMP;
-        """,
-        (
-            event_id, int(user_id), username or "", display_name or "Игрок",
-            new_best, new_total, new_runs, new_kents, new_unlocked, order_json, prev_prog,
-            delta, 1 if run_finished else 0,
-        ),
-    )
+        if delta > 0 and ev["active"]:
+            _db_run(
+                "UPDATE raid_events SET current_hp = GREATEST(0, current_hp - %s), updated_at = CURRENT_TIMESTAMP WHERE event_id = %s AND active = 1;",
+                "UPDATE raid_events SET current_hp = MAX(0, current_hp - ?), updated_at = CURRENT_TIMESTAMP WHERE event_id = ? AND active = 1;",
+                (delta, event_id),
+            )
+            ev = get_raid_event(event_id)
 
-    if delta > 0 and ev["active"]:
-        new_hp = max(0, ev["current_hp"] - delta)
-        update_raid_event(event_id, current_hp=new_hp)
-        ev["current_hp"] = new_hp
-
-    if card_levels is not None or extra_cards is not None:
-        participant = save_raid_progress_state(
-            event_id, user_id, username=username, display_name=display_name,
-            card_levels=card_levels, extra_cards=extra_cards,
-        )
-    else:
-        participant = get_raid_participant(event_id, user_id, create_if_missing=False)
-    return {
-        "event": ev,
-        "best_run_damage": new_best,
-        "today_best_damage": new_daily,
-        "total_damage": new_total,
-        "delta": delta,
-        "kents_killed": new_kents,
-        "unlocked_pct": new_unlocked,
-        "participant": participant,
-    }
+        if card_levels is not None or extra_cards is not None:
+            participant = save_raid_progress_state(
+                event_id, user_id, username=username, display_name=display_name,
+                card_levels=card_levels, extra_cards=extra_cards,
+            )
+        else:
+            participant = get_raid_participant(event_id, user_id, create_if_missing=False)
+        return {
+            "event": ev,
+            "best_run_damage": new_best,
+            "today_best_damage": new_daily,
+            "total_damage": new_total,
+            "delta": delta,
+            "kents_killed": new_kents,
+            "unlocked_pct": new_unlocked,
+            "participant": participant,
+        }
 
 
 def get_raid_leaderboard(event_id: str = "vlad_husband", limit: int = 50) -> list[dict]:
