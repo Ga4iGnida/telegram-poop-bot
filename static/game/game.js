@@ -1212,6 +1212,10 @@
 
   function saveRunProgress() {
     if (!state || !state.hero || state.hero.hp <= 0) return;
+    if (state.mode === "raid") {
+      syncRaidToServer(false);
+      return;
+    }
     try {
       const payload = {
         v: 1,
@@ -2466,7 +2470,7 @@
   function playHandCard(idx) {
     if (state.busy) return;
     if (idx === state.lockedCardIdx) {
-      logMsg("Денис заблокировал эту карту на этот ход!");
+      logMsg("Карта заблокирована на этот ход!");
       return;
     }
 
@@ -2499,6 +2503,7 @@
 
     const b = state.boss;
     const h = state.hero;
+    const prevRage = h.rage || 0;
     h.combo = (h.combo || 0) + 1;
     let msg = "";
 
@@ -2853,6 +2858,10 @@
       logMsg("Бабка у подъезда распустила сплетни за 3+ карты (+25% урона по Тане на 1 х.)!");
     }
     triggerSynergyCategory(getCardSynergyCategory(cardId));
+    const rageMult = (state.mode === "raid" && state.raid && state.raid.bonuses && state.raid.bonuses.rage_mult) || 0;
+    if (rageMult > 0 && h.rage > prevRage) {
+      h.rage = Math.min(100, h.rage + Math.round((h.rage - prevRage) * rageMult));
+    }
     if (!checkBattleOutcome()) {
       renderBattle();
       saveRunProgress();
@@ -2925,7 +2934,7 @@
     if (state.mode === "raid" && state.raid && !state.boss.isKent && (state.raid.ritaUses || 0) >= 5) {
       const su = CONFIG.raid_event.secret_ult;
       state.raid.ritaUses = 0;
-      const mult = 1 + ((state.raid.bonuses && state.raid.bonuses.ult_mult) || 0);
+      const mult = (1 + ((state.raid.bonuses && state.raid.bonuses.ult_mult) || 0)) * (state.boss.phaseNum === 5 ? 1.25 : 1);
       const dealt = dealDamageToBoss(Math.round(su.dmg * mult), { pierce: true, direct: false, applyDepression: false });
       addHeroBlock(su.block);
       state.boss.stunned = true;
@@ -2945,7 +2954,9 @@
     }
     const isHighScum = !state.boss.isCreep && state.boss.rating >= 8;
     const dmgBase = isHighScum ? ult.dmg_high : ult.dmg;
-    const ultMult = (state.mode === "raid" && state.raid && state.raid.bonuses) ? (1 + (state.raid.bonuses.ult_mult || 0)) : 1;
+    const ultMult = (state.mode === "raid" && state.raid && state.raid.bonuses)
+      ? ((1 + (state.raid.bonuses.ult_mult || 0)) * (state.boss.phaseNum === 5 ? 1.25 : 1))
+      : 1;
     const dmg = Math.round(dmgBase * ultMult);
     const dealt = dealDamageToBoss(dmg, { pierce: true, direct: false, applyDepression: false });
     addHeroBlock(ult.block);
@@ -3198,8 +3209,9 @@
         logMsg(`${b.name} оглушён и пропускает ход!`);
       } else if (b.nextMove) {
         const m = b.nextMove;
-        let bossMsg = m.msg;
-        switch (m.type) {
+        let bossMsg = m.msg || m.intent || m.name;
+        const moveKind = m.type || m.kind;
+        switch (moveKind) {
           case "attack":
             dealDamageToHero(m.dmg);
             break;
@@ -3208,11 +3220,13 @@
             b.hp = Math.max(1, b.hp - m.self_dmg);
             break;
           case "buff":
-            grantBossShield(b, m.block);
+          case "attack_block":
+            grantBossShield(b, m.block || 0);
             playAnimeFX("boss_charge", "boss-float-layer");
             dealDamageToHero(m.dmg);
             break;
           case "multi":
+          case "multi_attack":
             for (let k = 0; k < (m.hits || 2); k++) {
               dealDamageToHero(m.dmg);
             }
@@ -3228,9 +3242,10 @@
             h.rage = Math.min(100, h.rage + 6);
             break;
           case "tax":
+          case "attack_tax":
             sfx("debuff");
             dealDamageToHero(m.dmg);
-            h.cardTax = 1;
+            h.cardTax = m.tax || 1;
             break;
           case "drain":
             sfx("bossBuff");
@@ -3252,12 +3267,37 @@
             dealDamageToHero(m.dmg);
             h.burn = Math.max(h.burn, m.burn);
             break;
+          case "poison_burn":
+            sfx("poison");
+            playAnimeFX("poison", "hero-float-layer", { label: "ЯД + ЖАР!", color: "#a4ff54" });
+            dealDamageToHero(m.dmg);
+            h.poison += (m.poison || 0);
+            h.burn = Math.max(h.burn, m.burn || 0);
+            break;
           case "lock":
             sfx("debuff");
             playAnimeFX("debuff", "hero-float-layer", { label: "БЛОК КАРТЫ!" });
             dealDamageToHero(m.dmg);
             didLockAttack = true;
             break;
+          case "lock_ally_cd":
+            sfx("debuff");
+            playAnimeFX("debuff", "hero-float-layer", { label: "ЗАМОК + КД!" });
+            dealDamageToHero(m.dmg);
+            didLockAttack = true;
+            if (state.allies && state.allies.liza) state.allies.liza.cd += 1;
+            if (state.allies && state.allies.rita) state.allies.rita.cd += 1;
+            break;
+          case "steal_block_hit": {
+            const stolen = Math.floor((h.block || 0) * 0.5);
+            if (stolen > 0) {
+              h.block -= stolen;
+              grantBossShield(b, stolen);
+              spawnFloat("boss-float-layer", `+${stolen} КРАЖА!`, "dmg");
+            }
+            dealDamageToHero(m.dmg);
+            break;
+          }
           case "evade":
             grantBossShield(b, m.block || 0);
             b.evadeTurns = 1;
@@ -3265,6 +3305,7 @@
             dealDamageToHero(m.dmg);
             break;
           case "pierce":
+          case "pierce_attack":
             playAnimeFX("enemy_slash", "hero-float-layer", { heavy: true, label: "ПРОБИВ!", color: "#ff4733" });
             dealDamageToHero(m.dmg, { pierceHalf: true });
             break;
@@ -3276,18 +3317,26 @@
             spawnFloat("boss-float-layer", "+10 HP", "heal");
             break;
           case "vulnerable":
+          case "debuff_vuln":
             playAnimeFX("debuff", "hero-float-layer", { label: "УЯЗВИМОСТЬ!" });
             dealDamageToHero(m.dmg);
-            h.vulnerableTurns = 2;
+            h.vulnerableTurns = Math.max(h.vulnerableTurns, m.vuln || 2);
+            break;
+          case "debuff_depress":
+            sfx("debuff");
+            playAnimeFX("debuff", "hero-float-layer", { label: "ДЕПРЕССИЯ!" });
+            dealDamageToHero(m.dmg);
+            h.depressionTurns = Math.max(h.depressionTurns, 2);
             break;
           case "heavy":
             playAnimeFX("boss_charge", "boss-float-layer", { label: "МОЩНЫЙ!" });
             dealDamageToHero(m.dmg);
             break;
           case "choke":
+          case "attack_energy_drain":
             playAnimeFX("debuff", "hero-float-layer", { label: "-1 ОД!" });
             dealDamageToHero(m.dmg);
-            h.energyPenaltyNext = 1;
+            h.energyPenaltyNext = m.drain || 1;
             break;
           case "buff_cheat":
             grantBossShield(b, m.block || 0);
@@ -3731,16 +3780,21 @@
       $("boss-intent").innerHTML = `${ico("rage", "px-ico-sm")} Оглушён: пропускает ход!`;
     } else if (b.nextMove) {
       const m = b.nextMove;
+      const mKind = m.type || m.kind;
       const calcDmg = Math.max(0, Math.round((m.dmg + (b.atkBonus || 0) + (b.tempAtkBonus || 0)) * (b.weakTurns > 0 ? 0.65 : 1)));
-      const hitsLabel = m.type === "multi" ? ` x${m.hits}` : "";
+      const hitsLabel = (mKind === "multi" || mKind === "multi_attack") ? ` x${m.hits || 2}` : "";
       const extras = [];
       if (m.block > 0) extras.push(`+${m.block} щита`);
       if (m.heal > 0) extras.push(`+${m.heal} HP`);
       if (m.poison > 0) extras.push(`+${m.poison} яда`);
       if (m.burn > 0) extras.push(`жар -${m.burn}`);
-      if (m.type === "pierce" || m.type === "buff_cheat" || (b.phase2 && b.phase2Cfg && b.phase2Cfg.pierce_all && b.weakTurns === 0) || (b.mechanic && b.mechanic.id === "pierce_30")) {
+      if (mKind === "pierce" || mKind === "pierce_attack" || mKind === "buff_cheat" || (b.phase2 && b.phase2Cfg && b.phase2Cfg.pierce_all && b.weakTurns === 0) || (b.mechanic && b.mechanic.id === "pierce_30")) {
         extras.push("пробив");
       }
+      if (mKind === "attack_tax") extras.push(`налог +${m.tax || 1} ОД`);
+      if (mKind === "steal_block_hit") extras.push("кража щита");
+      if (mKind === "lock_ally_cd") extras.push("замок + КД");
+      if (mKind === "debuff_depress") extras.push("депрессия");
       if (b.phase2 && b.phase2Cfg && b.phase2Cfg.extra_hit && m.dmg > 0) extras.push("+добив");
       const extraTxt = extras.length ? ` · ${extras.join(", ")}` : "";
       $("boss-intent").innerHTML = `${ico("sword", "px-ico-sm")} ${escHtml(m.name)} (${calcDmg}${hitsLabel} ур.${extraTxt})`;
@@ -3749,7 +3803,8 @@
     const hPct = Math.max(0, Math.min(100, (h.hp / h.maxHp) * 100));
     $("hero-hp-fill").style.width = `${hPct}%`;
     $("hero-hp-text").textContent = `${h.hp} / ${h.maxHp}`;
-    $("energy-badge").innerHTML = `${ico("energy", "px-ico-sm")} ${h.energy}/${h.maxEnergy}`;
+    const effMaxEnergy = h.maxEnergy + ((state.mode === "raid" && state.raid && state.raid.bonuses && state.raid.bonuses.energy) || 0);
+    $("energy-badge").innerHTML = `${ico("energy", "px-ico-sm")} ${h.energy}/${effMaxEnergy}`;
 
     if (h.block > 0) {
       $("hero-block-badge").innerHTML = `${ico("shield", "px-ico-sm")} ${h.block}`;

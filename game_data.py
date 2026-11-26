@@ -2106,7 +2106,7 @@ RAID_EVENT = {
     ],
     "secret_ult": {
         "name": "РИТА-СТРАПОННЕССА!",
-        "art": "/game/assets/chars/rita_straponessa.jpg?v=4",
+        "art": "/game/assets/chars/rita_straponessa.jpg?v=5",
         "required_rita_uses": 5,
         "dmg": 180,
         "block": 30,
