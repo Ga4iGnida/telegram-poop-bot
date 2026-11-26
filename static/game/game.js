@@ -2562,7 +2562,7 @@
     span.style.left = "50%";
     span.style.transform = "translateX(-50%)";
     layer.appendChild(span);
-    setTimeout(() => { if (typeof span.remove === "function") span.remove(); }, 2100);
+    setTimeout(() => { if (typeof span.remove === "function") span.remove(); }, 4250);
   }
 
   function openRaidTutorialIfFirst() {

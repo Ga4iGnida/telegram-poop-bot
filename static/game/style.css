@@ -3820,15 +3820,24 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   white-space: normal;
   text-align: center;
   line-height: 1.15;
-  padding: 4px 8px;
+  padding: 5px 9px;
   font-family: var(--font-compact);
   font-size: calc(11.5px * var(--fs));
   color: #fff3d6;
-  background: rgba(24, 15, 22, 0.94);
+  background: rgba(24, 15, 22, 0.96);
   border: 1.5px solid #ff7666;
   border-radius: 6px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.72);
   z-index: 25;
+  animation: bark-float 4.2s ease-out forwards;
+}
+
+@keyframes bark-float {
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.9); }
+  8% { opacity: 1; transform: translate(-50%, 0px) scale(1.03); }
+  16% { opacity: 1; transform: translate(-50%, -2px) scale(1); }
+  80% { opacity: 1; transform: translate(-50%, -10px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -22px) scale(0.97); }
 }
 
 .patch-notes-box {
