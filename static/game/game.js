@@ -761,10 +761,15 @@
     `).join("");
   }
 
+  let storyTab = "main";
+
   function renderStoryChronicle() {
     if (!CONFIG || !CONFIG.story) return;
     const list = $("story-chronicle-list");
     if (!list) return;
+    document.querySelectorAll("#story-tabs .db-filter-btn").forEach((tb) => {
+      tb.classList.toggle("active", tb.dataset.storyTab === storyTab);
+    });
     list.innerHTML = "";
     const story = CONFIG.story;
 
@@ -781,6 +786,13 @@
       `;
       list.appendChild(card);
     };
+
+    if (storyTab === "raid") {
+      const rStory = (CONFIG.raid_event && CONFIG.raid_event.story) || {};
+      const order = [...((CONFIG.raid_event && CONFIG.raid_event.story_order) || []), "epilogue"];
+      order.forEach((k) => addSimpleCard(rStory[k]));
+      return;
+    }
 
     addSimpleCard(story.prologue);
 
@@ -5237,6 +5249,13 @@
     btn.onclick = () => {
       window.GameSFX.click();
       showScreen(btn.dataset.goto);
+    };
+  });
+  document.querySelectorAll("#story-tabs .db-filter-btn").forEach((btn) => {
+    btn.onclick = () => {
+      window.GameSFX.click();
+      storyTab = btn.dataset.storyTab || "main";
+      renderStoryChronicle();
     };
   });
 
