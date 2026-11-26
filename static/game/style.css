@@ -2787,3 +2787,14 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   background: rgba(168, 34, 34, 0.16);
   padding: 4px 6px;
 }
+
+.btn-continue {
+  background: #2b4c2e;
+  border-color: #7ee382;
+}
+
+.btn-endless {
+  width: 100%;
+  background: #2f2038;
+  border-color: #c278ff;
+}

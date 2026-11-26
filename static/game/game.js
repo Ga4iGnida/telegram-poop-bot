@@ -1007,9 +1007,99 @@
     };
   }
 
-  function startNewRun(forceTut = false) {
+  function getRunSaveKey() {
+    const uid = (PLAYER && PLAYER.user_id) ? PLAYER.user_id : "guest";
+    return `tanya_saved_run_${uid}`;
+  }
+
+  function saveRunProgress() {
+    if (!state || !state.hero || state.hero.hp <= 0) return;
+    try {
+      const payload = {
+        v: 1,
+        mode: state.mode || "story",
+        endlessWave: state.endlessWave || 1,
+        stageIndex: state.stageIndex || 0,
+        waveIndex: state.waveIndex || 0,
+        score: state.score || 0,
+        totalTurns: state.totalTurns || 0,
+        totalDamage: state.totalDamage || 0,
+        deck: state.deck || [],
+        cardLevels: state.cardLevels || {},
+        hero: state.hero,
+        allies: state.allies,
+        boss: state.boss,
+        drawPile: state.drawPile || [],
+        hand: state.hand || [],
+        discardPile: state.discardPile || [],
+        lockedCardIdx: state.lockedCardIdx ?? -1,
+        battleTurn: state.battleTurn || 1,
+        pendingReward: state.pendingReward || null
+      };
+      localStorage.setItem(getRunSaveKey(), JSON.stringify(payload));
+    } catch (_) {}
+  }
+
+  function loadSavedRun() {
+    try {
+      const raw = localStorage.getItem(getRunSaveKey());
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      if (!data || !data.hero || data.hero.hp <= 0 || !data.boss) return null;
+      return data;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function clearSavedRun() {
+    try {
+      localStorage.removeItem(getRunSaveKey());
+    } catch (_) {}
+    updateContinueButton();
+  }
+
+  function updateContinueButton() {
+    const btn = $("btn-continue-run");
+    const lbl = $("btn-continue-label");
+    if (!btn) return;
+    const saved = loadSavedRun();
+    if (!saved) {
+      btn.classList.add("hidden");
+      return;
+    }
+    btn.classList.remove("hidden");
+    if (lbl) {
+      const hpTxt = `${saved.hero.hp}/${saved.hero.maxHp} HP`;
+      lbl.textContent = saved.mode === "endless"
+        ? `ПРОДОЛЖИТЬ (БЕСК. ${saved.endlessWave || 1} · ${hpTxt})`
+        : `ПРОДОЛЖИТЬ (ЭТ. ${(saved.stageIndex || 0) + 1}/8 · ${hpTxt})`;
+    }
+  }
+
+  function resumeSavedRun() {
+    const saved = loadSavedRun();
+    if (!saved) return;
+    state = {
+      ...saved,
+      busy: false
+    };
+    selectedHandIdx = null;
+    previewingUlt = false;
+    dealAnimationNeeded = false;
+    if (state.pendingReward) {
+      openRewardScreen(state.pendingReward, state.pendingReward.earned || 0);
+    } else {
+      showScreen("battle");
+      renderBattle();
+      logMsg("Прогресс забега восстановлен!");
+    }
+  }
+
+  function startNewRun(forceTut = false, mode = "story") {
     if (!CONFIG) return;
     if (CONFIG.admin_settings && CONFIG.admin_settings.maintenance && !PLAYER.is_admin) return;
+    clearSavedRun();
     window.GameSFX.click();
     const starterDeck = [];
     const cardLevels = {};
@@ -1023,6 +1113,8 @@
     });
 
     state = {
+      mode,
+      endlessWave: 1,
       stageIndex: 0,
       waveIndex: 0,
       score: 0,
@@ -1031,6 +1123,7 @@
       forceTutorial: forceTut === true,
       deck: starterDeck,
       cardLevels,
+      pendingReward: null,
       hero: {
         hp: CONFIG.hero.max_hp,
         maxHp: CONFIG.hero.max_hp,
@@ -1071,13 +1164,52 @@
   }
 
   function startEncounter(stageIdx, waveIndex = 0) {
-    const stageTpl = CONFIG.bosses[stageIdx];
-    const creeps = stageTpl.creeps || [];
-    const isCreep = waveIndex < creeps.length;
-    const tpl = isCreep ? creeps[waveIndex] : stageTpl;
+    const isEndless = state.mode === "endless";
+    let stageTpl = CONFIG.bosses[stageIdx];
+    let isCreep = false;
+    let tpl = stageTpl;
+
+    if (isEndless) {
+      const allWaves = [];
+      CONFIG.bosses.forEach((b) => {
+        (b.creeps || []).forEach((cr) => allWaves.push({ stageTpl: b, isCreep: true, tpl: cr }));
+        allWaves.push({ stageTpl: b, isCreep: false, tpl: b });
+      });
+      const wave = state.endlessWave || 1;
+      const pick = allWaves[(wave - 1) % allWaves.length];
+      stageTpl = pick.stageTpl;
+      isCreep = pick.isCreep;
+      const hpScale = 1 + (wave - 1) * 0.14;
+      const dmgScale = 1 + (wave - 1) * 0.08;
+      const scoreScale = 1 + (wave - 1) * 0.15;
+      tpl = {
+        ...pick.tpl,
+        max_hp: Math.max(10, Math.round(pick.tpl.max_hp * hpScale)),
+        score_reward: Math.round((pick.tpl.score_reward || 60) * scoreScale),
+        moves: (pick.tpl.moves || []).map((m) => ({
+          ...m,
+          dmg: m.dmg > 0 ? Math.max(1, Math.round(m.dmg * dmgScale)) : 0,
+          block: m.block > 0 ? Math.round(m.block * dmgScale) : 0
+        })),
+        phase2: pick.tpl.phase2 ? {
+          ...pick.tpl.phase2,
+          shield: Math.round((pick.tpl.phase2.shield || 0) * dmgScale),
+          extra_move: pick.tpl.phase2.extra_move ? {
+            ...pick.tpl.phase2.extra_move,
+            dmg: pick.tpl.phase2.extra_move.dmg > 0 ? Math.round(pick.tpl.phase2.extra_move.dmg * dmgScale) : 0,
+            block: pick.tpl.phase2.extra_move.block > 0 ? Math.round(pick.tpl.phase2.extra_move.block * dmgScale) : 0
+          } : null
+        } : null
+      };
+    } else {
+      const creeps = stageTpl.creeps || [];
+      isCreep = waveIndex < creeps.length;
+      tpl = isCreep ? creeps[waveIndex] : stageTpl;
+    }
 
     state.stageIndex = stageIdx;
     state.waveIndex = waveIndex;
+    state.pendingReward = null;
     state.battleTurn = 1;
     state.totalTurns += 1;
     state.busy = false;
@@ -1149,6 +1281,9 @@
     logMsg(`${headerLabel}: ${tpl.intro}`);
     showScreen("battle");
     renderBattle();
+    saveRunProgress();
+
+    if (isEndless) return;
 
     // На кнопке "ОБУЧЕНИЕ" сразу стартует живой интерактивный разбор первого боя
     if (stageIdx === 0 && waveIndex === 0 && state.forceTutorial) {
@@ -1688,6 +1823,7 @@
     triggerSynergyCategory(getCardSynergyCategory(cardId));
     if (!checkBattleOutcome()) {
       renderBattle();
+      saveRunProgress();
       advanceTutorial("play_card");
     }
   }
@@ -1768,6 +1904,7 @@
     logMsg(`УЛЬТА «БИЙСКИЙ РАЗНОС»! -${dealt} чистого урона, +${ult.block} Брони и СТАН!`);
     if (!checkBattleOutcome(1150)) {
       renderBattle();
+      saveRunProgress();
     }
   }
 
@@ -1937,6 +2074,7 @@
     logMsg(msg);
     if (!checkBattleOutcome()) {
       renderBattle();
+      saveRunProgress();
       advanceTutorial("call_ally");
     }
   }
@@ -2203,12 +2341,19 @@
       if (!finished) {
         state.busy = false;
         renderBattle();
+        saveRunProgress();
         advanceTutorial("end_turn");
       }
     }
   }
 
   function advanceAfterReward() {
+    state.pendingReward = null;
+    if (state.mode === "endless") {
+      state.endlessWave = (state.endlessWave || 1) + 1;
+      startEncounter(0, 0);
+      return;
+    }
     if (state.boss && state.boss.isCreep) {
       startEncounter(state.stageIndex, state.waveIndex + 1);
     } else {
@@ -2238,7 +2383,7 @@
       const progressStage = b.isCreep ? state.stageIndex : state.stageIndex + 1;
       submitScoreToServer(false, Math.max(1, progressStage));
 
-      const isFinalBoss = !b.isCreep && state.stageIndex >= CONFIG.bosses.length - 1;
+      const isFinalBoss = state.mode !== "endless" && !b.isCreep && state.stageIndex >= CONFIG.bosses.length - 1;
       if (isFinalBoss) {
         setTimeout(() => finishRun(true), victoryDelayMs);
       } else {
@@ -2250,6 +2395,13 @@
   }
 
   function openRewardScreen(defeatedEnemy, earned) {
+    state.pendingReward = {
+      isCreep: !!defeatedEnemy.isCreep,
+      name: defeatedEnemy.name,
+      rating: defeatedEnemy.rating,
+      earned
+    };
+    saveRunProgress();
     const stampEl = $("reward-stamp");
     if (stampEl) {
       stampEl.innerHTML = defeatedEnemy.isCreep
@@ -2354,9 +2506,12 @@
   }
 
   async function finishRun(won) {
+    clearSavedRun();
     const stageReached = won
       ? CONFIG.bosses.length
-      : (state.boss && state.boss.isCreep ? state.stageIndex : state.stageIndex + 1);
+      : (state.mode === "endless"
+        ? Math.min(CONFIG.bosses.length, Math.max(1, state.endlessWave || 1))
+        : (state.boss && state.boss.isCreep ? state.stageIndex : state.stageIndex + 1));
     if (won) {
       const scoreMult = (CONFIG.multipliers && CONFIG.multipliers.score != null) ? CONFIG.multipliers.score : 1;
       state.score += Math.round(500 * scoreMult);
@@ -2392,9 +2547,9 @@
     const b = state.boss;
     const h = state.hero;
 
-    $("stage-badge").textContent = b.isCreep
-      ? `ЭТ.${b.stage}/8 · КРИП ${b.waveIndex + 1}/2`
-      : `ЭТ.${b.stage}/8 · БОСС`;
+    $("stage-badge").textContent = state.mode === "endless"
+      ? `БЕСК. ВОЛНА ${state.endlessWave || 1}`
+      : (b.isCreep ? `ЭТ.${b.stage}/8 · КРИП ${b.waveIndex + 1}/2` : `ЭТ.${b.stage}/8 · БОСС`);
     $("score-badge").textContent = `Очки: ${state.score}`;
     $("rating-badge").textContent = b.isCreep ? "ШЕСТЁРКА" : `${b.rating}/10`;
     $("rating-badge").classList.toggle("creep-badge", !!b.isCreep);
@@ -2669,9 +2824,21 @@
   }
   $("btn-home").onclick = () => {
     window.GameSFX.click();
+    saveRunProgress();
+    updateContinueButton();
     showScreen("menu");
   };
-  $("btn-start-run").onclick = () => startNewRun(false);
+  if ($("btn-continue-run")) $("btn-continue-run").onclick = () => {
+    window.GameSFX.click();
+    resumeSavedRun();
+  };
+  $("btn-start-run").onclick = () => startNewRun(false, "story");
+  if ($("btn-endless")) $("btn-endless").onclick = () => startNewRun(false, "endless");
+  updateContinueButton();
+  window.addEventListener("beforeunload", saveRunProgress);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") saveRunProgress();
+  });
   $("btn-tutorial").onclick = () => {
     window.GameSFX.click();
     startNewRun(true);
