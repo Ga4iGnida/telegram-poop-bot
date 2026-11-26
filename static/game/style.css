@@ -3814,3 +3814,19 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   35% { opacity: 1; transform: translateY(-50%) rotate(-18deg) scaleX(1.1); }
   100% { opacity: 0; transform: translateY(-50%) rotate(-18deg) scaleX(1.4); }
 }
+
+.float-num.float-bark {
+  max-width: 240px;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.15;
+  padding: 4px 8px;
+  font-family: var(--font-compact);
+  font-size: calc(11.5px * var(--fs));
+  color: #fff3d6;
+  background: rgba(24, 15, 22, 0.94);
+  border: 1.5px solid #ff7666;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.72);
+  z-index: 25;
+}

@@ -1609,11 +1609,16 @@ def _normalize_raid_progress(raw_obj) -> dict:
             except Exception:
                 pass
     extra = [str(c) for c in (raw_obj.get("extra_cards") or []) if isinstance(c, str) and c][:40]
+    seen_story: list[str] = []
+    for sk in (raw_obj.get("seen_story") or []):
+        if isinstance(sk, str) and sk and sk not in seen_story:
+            seen_story.append(sk)
     return {
         "roulette_history": hist,
         "bonuses": _recompute_raid_bonuses(hist),
         "card_levels": lvls,
         "extra_cards": extra,
+        "seen_story": seen_story[:20],
     }
 
 
@@ -1722,6 +1727,7 @@ def save_raid_progress_state(
     append_roulette_id: str | None = None,
     card_levels: dict | None = None,
     extra_cards: list | None = None,
+    seen_story: list | None = None,
 ) -> dict:
     """Сохраняет баффы рулетки (строго <= kents_killed), уровни карт и добавленные карты в ивенте."""
     p = get_raid_participant(event_id, user_id, create_if_missing=True, username=username, display_name=display_name)
@@ -1763,6 +1769,13 @@ def save_raid_progress_state(
                 if len(merged_extra) < 40:
                     merged_extra.append(cid)
         prog["extra_cards"] = merged_extra
+
+    if isinstance(seen_story, list):
+        merged_story = list(prog.get("seen_story") or [])
+        for sk in seen_story:
+            if isinstance(sk, str) and sk and sk not in merged_story and len(merged_story) < 20:
+                merged_story.append(sk)
+        prog["seen_story"] = merged_story
 
     prog["bonuses"] = _recompute_raid_bonuses(hist)
     _save_raid_state_json(event_id, user_id, prog)

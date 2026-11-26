@@ -3691,6 +3691,7 @@ async def game_raid_roulette_api(request):
         append_roulette_id=str(data.get("bonus_id", "") or ""),
         card_levels=data.get("card_levels") if isinstance(data.get("card_levels"), dict) else None,
         extra_cards=data.get("extra_cards") if isinstance(data.get("extra_cards"), list) else None,
+        seen_story=data.get("seen_story") if isinstance(data.get("seen_story"), list) else None,
     )
     return web.json_response({"ok": True, "participant": p})
 
