@@ -176,10 +176,13 @@ def init_db():
                             runs_count INTEGER DEFAULT 0,
                             kents_killed INTEGER DEFAULT 0,
                             unlocked_pct INTEGER DEFAULT 100,
+                            kent_order TEXT DEFAULT '',
                             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                             PRIMARY KEY (event_id, user_id)
                         );
                     """)
+                    cur.execute("ALTER TABLE raid_participants ADD COLUMN IF NOT EXISTS unlocked_pct INTEGER DEFAULT 100;")
+                    cur.execute("ALTER TABLE raid_participants ADD COLUMN IF NOT EXISTS kent_order TEXT DEFAULT '';")
                     cur.execute("""
                         INSERT INTO raid_events (event_id, active, title, boss_name, max_hp, current_hp)
                         VALUES ('vlad_husband', 1, 'Бывший Муж Риты', 'Владосос', 500000, 500000)
@@ -280,10 +283,16 @@ def init_db():
                     runs_count INTEGER DEFAULT 0,
                     kents_killed INTEGER DEFAULT 0,
                     unlocked_pct INTEGER DEFAULT 100,
+                    kent_order TEXT DEFAULT '',
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     PRIMARY KEY (event_id, user_id)
                 )
             """)
+            rp_cols = {r[1] for r in conn.execute("PRAGMA table_info(raid_participants)").fetchall()}
+            if "unlocked_pct" not in rp_cols:
+                conn.execute("ALTER TABLE raid_participants ADD COLUMN unlocked_pct INTEGER DEFAULT 100")
+            if "kent_order" not in rp_cols:
+                conn.execute("ALTER TABLE raid_participants ADD COLUMN kent_order TEXT DEFAULT ''")
             conn.execute("""
                 INSERT OR IGNORE INTO raid_events (event_id, active, title, boss_name, max_hp, current_hp)
                 VALUES ('vlad_husband', 1, 'Бывший Муж Риты', 'Владосос', 500000, 500000)
@@ -1015,6 +1024,23 @@ def get_known_game_player_ids(limit: int = 100) -> list[dict]:
         return []
 
 
+def get_all_game_player_ids() -> list[int]:
+    """Возвращает уникальные Telegram user_id всех игроков из всех игровых таблиц."""
+    q = """
+        SELECT user_id FROM game_scores
+        UNION
+        SELECT user_id FROM raid_participants
+        UNION
+        SELECT ABS(user_id) FROM game_saves;
+    """
+    try:
+        rows = _db_run(q, q, fetch=True) or []
+        return sorted({int(r[0]) for r in rows if r and r[0] and int(r[0]) > 0})
+    except Exception as e:
+        logging.error(f"Ошибка чтения списка всех игроков для рассылки: {e}")
+        return []
+
+
 # --- Рейтинг и статистика HTML5-игры ---
 
 def submit_game_run(
@@ -1507,24 +1533,87 @@ def update_raid_event(event_id: str = "vlad_husband", active: bool | None = None
     )
 
 
-def get_raid_participant(event_id: str, user_id: int) -> dict | None:
-    if not user_id:
-        return None
+def _generate_raid_kent_order() -> list[int]:
+    """Генерирует случайную последовательность из 20 кентов (4 перемешанных цикла 0..4)."""
+    import random
+    out: list[int] = []
+    for _ in range(4):
+        chunk = [0, 1, 2, 3, 4]
+        random.shuffle(chunk)
+        out.extend(chunk)
+    return out
+
+
+def _parse_raid_kent_order(raw: str | None) -> list[int]:
+    if not raw:
+        return []
+    try:
+        arr = json.loads(raw)
+        if isinstance(arr, list) and len(arr) >= 19 and all(isinstance(x, int) and 0 <= x < 5 for x in arr):
+            return arr
+    except Exception:
+        pass
+    return []
+
+
+def _query_raid_participant_row(event_id: str, user_id: int):
     rows = _db_run(
         """
-            SELECT user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct
+            SELECT user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order
             FROM raid_participants WHERE event_id = %s AND user_id = %s;
         """,
         """
-            SELECT user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct
+            SELECT user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order
             FROM raid_participants WHERE event_id = ? AND user_id = ?;
         """,
         (event_id, int(user_id)),
         fetch=True,
     )
-    if not rows or not rows[0]:
+    return rows[0] if rows and rows[0] else None
+
+
+def get_raid_participant(
+    event_id: str,
+    user_id: int,
+    create_if_missing: bool = False,
+    username: str = "",
+    display_name: str = "",
+) -> dict | None:
+    if not user_id:
         return None
-    r = rows[0]
+    r = _query_raid_participant_row(event_id, user_id)
+    if not r:
+        if not create_if_missing:
+            return None
+        order_json = json.dumps(_generate_raid_kent_order())
+        _db_run(
+            """
+                INSERT INTO raid_participants
+                    (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, updated_at)
+                VALUES (%s, %s, %s, %s, 0, 0, 0, 0, 100, %s, CURRENT_TIMESTAMP)
+                ON CONFLICT (event_id, user_id) DO NOTHING;
+            """,
+            """
+                INSERT INTO raid_participants
+                    (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, updated_at)
+                VALUES (?, ?, ?, ?, 0, 0, 0, 0, 100, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT (event_id, user_id) DO NOTHING;
+            """,
+            (event_id, int(user_id), username or "", display_name or "Игрок", order_json),
+        )
+        r = _query_raid_participant_row(event_id, user_id)
+        if not r:
+            return None
+
+    order = _parse_raid_kent_order(r[8])
+    if not order:
+        order = _generate_raid_kent_order()
+        order_json = json.dumps(order)
+        _db_run(
+            "UPDATE raid_participants SET kent_order = %s WHERE event_id = %s AND user_id = %s AND (kent_order IS NULL OR kent_order = '');",
+            "UPDATE raid_participants SET kent_order = ? WHERE event_id = ? AND user_id = ? AND (kent_order IS NULL OR kent_order = '');",
+            (order_json, event_id, int(user_id)),
+        )
     return {
         "user_id": int(r[0]),
         "username": r[1] or "",
@@ -1534,6 +1623,7 @@ def get_raid_participant(event_id: str, user_id: int) -> dict | None:
         "runs_count": int(r[5] or 0),
         "kents_killed": int(r[6] or 0),
         "unlocked_pct": int(r[7] if r[7] is not None else 100),
+        "kent_order": order,
     }
 
 
@@ -1567,11 +1657,10 @@ def sync_raid_damage(
     day_key: str | None = None,
 ) -> dict:
     run_damage = max(0, int(run_damage or 0))
-    kents_killed = max(0, int(kents_killed or 0))
-    unlocked_pct = max(0, min(100, int(unlocked_pct if unlocked_pct is not None else 100)))
+    kents_killed = max(0, min(19, int(kents_killed or 0)))
     dk = day_key or _raid_today_key()
     ev = get_raid_event(event_id)
-    prev = get_raid_participant(event_id, user_id)
+    prev = get_raid_participant(event_id, user_id, create_if_missing=False)
     prev_daily = get_raid_daily_best(event_id, user_id, dk)
     delta = max(0, run_damage - prev_daily)
     new_daily = max(prev_daily, run_damage)
@@ -1580,7 +1669,9 @@ def sync_raid_damage(
     new_total = (prev["total_damage"] if prev else 0) + delta
     new_runs = (prev["runs_count"] if prev else 0) + (1 if run_finished else 0)
     new_kents = max((prev["kents_killed"] if prev else 0), kents_killed)
-    new_unlocked = min((prev["unlocked_pct"] if prev else 100), unlocked_pct)
+    new_unlocked = max(0, 100 - new_kents * 5)
+    order_list = (prev.get("kent_order") if prev else None) or _generate_raid_kent_order()
+    order_json = json.dumps(order_list)
 
     if new_daily > prev_daily:
         _db_run(
@@ -1604,8 +1695,8 @@ def sync_raid_damage(
     _db_run(
         """
             INSERT INTO raid_participants
-                (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
             ON CONFLICT (event_id, user_id) DO UPDATE SET
                 username = COALESCE(NULLIF(EXCLUDED.username, ''), raid_participants.username),
                 display_name = COALESCE(NULLIF(EXCLUDED.display_name, ''), raid_participants.display_name),
@@ -1614,12 +1705,13 @@ def sync_raid_damage(
                 runs_count = raid_participants.runs_count + %s,
                 kents_killed = GREATEST(raid_participants.kents_killed, EXCLUDED.kents_killed),
                 unlocked_pct = LEAST(raid_participants.unlocked_pct, EXCLUDED.unlocked_pct),
+                kent_order = COALESCE(NULLIF(raid_participants.kent_order, ''), EXCLUDED.kent_order),
                 updated_at = CURRENT_TIMESTAMP;
         """,
         """
             INSERT INTO raid_participants
-                (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                (event_id, user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed, unlocked_pct, kent_order, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             ON CONFLICT (event_id, user_id) DO UPDATE SET
                 username = COALESCE(NULLIF(excluded.username, ''), raid_participants.username),
                 display_name = COALESCE(NULLIF(excluded.display_name, ''), raid_participants.display_name),
@@ -1628,11 +1720,12 @@ def sync_raid_damage(
                 runs_count = raid_participants.runs_count + ?,
                 kents_killed = MAX(raid_participants.kents_killed, excluded.kents_killed),
                 unlocked_pct = MIN(raid_participants.unlocked_pct, excluded.unlocked_pct),
+                kent_order = COALESCE(NULLIF(raid_participants.kent_order, ''), excluded.kent_order),
                 updated_at = CURRENT_TIMESTAMP;
         """,
         (
             event_id, int(user_id), username or "", display_name or "Игрок",
-            new_best, new_total, new_runs, new_kents, new_unlocked,
+            new_best, new_total, new_runs, new_kents, new_unlocked, order_json,
             delta, 1 if run_finished else 0,
         ),
     )
@@ -1642,6 +1735,7 @@ def sync_raid_damage(
         update_raid_event(event_id, current_hp=new_hp)
         ev["current_hp"] = new_hp
 
+    participant = get_raid_participant(event_id, user_id, create_if_missing=False)
     return {
         "event": ev,
         "best_run_damage": new_best,
@@ -1650,6 +1744,7 @@ def sync_raid_damage(
         "delta": delta,
         "kents_killed": new_kents,
         "unlocked_pct": new_unlocked,
+        "participant": participant,
     }
 
 

@@ -61,6 +61,7 @@ from database import (
     remove_chat_member,
     get_chat_member_candidates,
     get_known_game_player_ids,
+    get_all_game_player_ids,
     get_all_target_profiles,
     get_target_profile,
     create_target_profile,
@@ -2324,6 +2325,7 @@ def _render_gadmin_home() -> tuple[str, InlineKeyboardMarkup]:
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="⚔️ Ивент: Владосос (БД)", callback_data="gadmin:raid")],
+        [InlineKeyboardButton(text="📣 Рассылка игрокам", callback_data="gadmin:broadcast")],
         [InlineKeyboardButton(text="⚙️ Баланс в БД (ХП, Урон, ОД)", callback_data="gadmin:balance")],
         [InlineKeyboardButton(text="👥 Игроки и очки в БД", callback_data="gadmin:players:0")],
         [InlineKeyboardButton(text="🧹 Обнулить рейтинг (оставить имена)", callback_data="gadmin:reset_prompt")],
@@ -2859,7 +2861,7 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
     parts = callback.data.split(":")
     action = parts[1] if len(parts) > 1 else "home"
 
-    if action != "ed":
+    if action not in ("ed", "broadcast"):
         await state.clear()
 
     if action == "home":
@@ -3111,6 +3113,18 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
         await callback.answer("Ивент сброшен в БД!")
         return
 
+    if action == "broadcast":
+        await state.set_state(GameAdminFlow.waiting_for_value)
+        await state.update_data(spec="broadcast", back="gadmin:home")
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="gadmin:home")]])
+        await callback.message.answer(
+            "📣 <b>Рассылка всем игрокам</b>\n\n"
+            "Отправьте текст сообщения об обновлении (можно с HTML-тегами, или <code>отмена</code>):",
+            reply_markup=kb,
+        )
+        await callback.answer()
+        return
+
     if action == "raid_reset":
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="⚠️ Да, сбросить HP и участников", callback_data="gadmin:raid_reset_ok")],
@@ -3188,6 +3202,53 @@ async def process_game_admin_value(message: types.Message, state: FSMContext):
         await state.clear()
         text, kb = _render_gadmin_by_cb(back)
         await message.reply(f"Отменено.\n\n{text}", reply_markup=kb)
+        return
+
+    if spec == "broadcast":
+        await state.clear()
+        if not raw:
+            text, kb = _render_gadmin_by_cb(back)
+            await message.reply(f"Пустой текст.\n\n{text}", reply_markup=kb)
+            return
+        uids = get_all_game_player_ids()
+        sent, failed = 0, 0
+        plain_fallback = False
+
+        async def _send_one(uid: int) -> bool:
+            nonlocal plain_fallback
+            kwargs = {"parse_mode": None} if plain_fallback else {}
+            for attempt in range(2):
+                try:
+                    await bot.send_message(uid, raw, **kwargs)
+                    return True
+                except TelegramRetryAfter as e:
+                    if attempt == 0:
+                        await asyncio.sleep(float(getattr(e, "retry_after", 1)) + 0.5)
+                        continue
+                    return False
+                except TelegramBadRequest as e:
+                    if not plain_fallback and "parse entities" in str(e).lower():
+                        plain_fallback = True
+                        kwargs = {"parse_mode": None}
+                        continue
+                    return False
+                except Exception:
+                    return False
+            return False
+
+        for uid in uids:
+            if await _send_one(uid):
+                sent += 1
+            else:
+                failed += 1
+            await asyncio.sleep(0.05)
+
+        note = " (отправлено без HTML-разметки)" if plain_fallback else ""
+        text, kb = _render_gadmin_by_cb(back)
+        await message.reply(
+            f"📣 <b>Рассылка завершена!</b>{note}\nИгроков в БД: <b>{len(uids)}</b> · Доставлено: <b>{sent}</b> · Ошибок/блок: <b>{failed}</b>\n\n{text}",
+            reply_markup=kb,
+        )
         return
 
     try:
@@ -3410,7 +3471,13 @@ async def game_config_api(request):
         "saved_run": saved_run,
         "custom_deck": custom_deck,
         "raid": get_raid_event("vlad_husband"),
-        "raid_participant": get_raid_participant("vlad_husband", uid) if uid else None,
+        "raid_participant": get_raid_participant(
+            "vlad_husband",
+            uid,
+            create_if_missing=True,
+            username=un,
+            display_name=user_payload.get("fn", "Игрок") if user_payload else "Игрок",
+        ) if uid else None,
         "raid_leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
         "game": get_client_game_config(),
         "leaderboard": get_game_leaderboard(limit=50),
@@ -3445,6 +3512,8 @@ async def game_leaderboard_api(request):
         "ok": True,
         "leaderboard": get_game_leaderboard(limit=50),
         "endless_leaderboard": get_endless_leaderboard(limit=50),
+        "raid": get_raid_event("vlad_husband"),
+        "raid_leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
         "total_players": lb_meta["total_players"],
         "player_rank": None
     })
@@ -3553,10 +3622,12 @@ async def game_raid_state_api(request):
     token = request.query.get("token", "")
     user_payload = verify_game_token(token)
     uid = int(user_payload["uid"]) if user_payload and user_payload.get("uid") else 0
+    un = str(user_payload.get("un", "")) if user_payload else ""
+    fn = str(user_payload.get("fn", "Игрок")) if user_payload else "Игрок"
     return web.json_response({
         "ok": True,
         "raid": get_raid_event("vlad_husband"),
-        "participant": get_raid_participant("vlad_husband", uid) if uid else None,
+        "participant": get_raid_participant("vlad_husband", uid, create_if_missing=True, username=un, display_name=fn) if uid else None,
         "leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
     })
 
@@ -3588,6 +3659,7 @@ async def game_raid_sync_api(request):
         "raid": res["event"],
         "best_run_damage": res["best_run_damage"],
         "delta": res["delta"],
+        "participant": res["participant"],
         "leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
     })
 
