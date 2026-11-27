@@ -4,14 +4,35 @@ function startNewRun(forceTut = false, mode = "story") {
   if (CONFIG.admin_settings && CONFIG.admin_settings.maintenance && !PLAYER.is_admin) return;
   clearSavedRun();
   window.GameSFX.click();
+  const heroId = typeof getActiveHeroId === "function" ? getActiveHeroId(mode) : "tanya";
+  const heroObj = typeof getActiveHeroObj === "function" ? getActiveHeroObj(mode) : CONFIG.hero;
+  const activeAllies = typeof getActiveAllies === "function" ? getActiveAllies(heroId) : ["liza", "rita"];
   const starterDeck = getStartingDeckList(forceTut);
+  if (!forceTut && heroObj && Array.isArray(heroObj.unique_cards)) {
+    heroObj.unique_cards.forEach((uc) => starterDeck.push(uc.id));
+  }
   const cardLevels = {};
+  const metaCards = (!forceTut && META && META.cards) || {};
   starterDeck.forEach((cid) => {
-    cardLevels[cid] = 1;
+    const def = CONFIG.cards && CONFIG.cards[cid];
+    const maxLv = Math.min(10, (def && def.levels && def.levels.length) || 1);
+    cardLevels[cid] = Math.max(1, Math.min(maxLv, Number(metaCards[cid]) || 1));
+  });
+
+  const tStats = (META && META.talents && META.talents.computed_stats) || {};
+  const baseHp = Math.round((heroObj.max_hp + (tStats.max_hp || 0)) * (1 + (tStats.max_hp_pct || 0)));
+  const t1Energy = (heroObj.passive && heroObj.passive.turn1_energy ? heroObj.passive.turn1_energy : 0) + Math.round(tStats.turn1_energy || 0);
+  const alliesState = {};
+  const ruslanCdCut = (heroObj && heroObj.id === "ruslan") ? 1 : 0;
+  activeAllies.forEach((aid) => {
+    const aCfg = CONFIG.allies[aid] || {};
+    alliesState[aid] = { cd: Math.max(0, (aCfg.initial_cd ?? 1) - ruslanCdCut - Math.round(T("ally_cd_reduce"))), uses: 0, ultReady: false };
   });
 
   state = {
     mode,
+    heroId,
+    activeAllies,
     endlessWave: 1,
     stageIndex: 0,
     waveIndex: 0,
@@ -22,13 +43,17 @@ function startNewRun(forceTut = false, mode = "story") {
     deck: starterDeck,
     cardLevels,
     cardCooldowns: {},
+    costMods: {},
+    synergiesTriggered: 0,
+    summonsSpawned: 0,
+    enemySummons: [],
     pendingReward: null,
     hero: {
-      hp: CONFIG.hero.max_hp,
-      maxHp: CONFIG.hero.max_hp,
-      block: 0,
-      energy: CONFIG.hero.energy_per_turn,
-      maxEnergy: CONFIG.hero.energy_per_turn,
+      hp: baseHp,
+      maxHp: baseHp,
+      block: Math.round(tStats.turn_block || 0),
+      energy: heroObj.energy_per_turn + t1Energy,
+      maxEnergy: heroObj.energy_per_turn,
       rage: 0,
       reflectTurns: 0,
       poison: 0,
@@ -46,10 +71,7 @@ function startNewRun(forceTut = false, mode = "story") {
       synergy: { toxic: 0, attack: 0, guard: 0 },
       passiveUsed: false
     },
-    allies: {
-      liza: { cd: CONFIG.allies.liza.initial_cd ?? 1, uses: 0, ultReady: false },
-      rita: { cd: CONFIG.allies.rita.initial_cd ?? 1, uses: 0, ultReady: false }
-    },
+    allies: alliesState,
     boss: null,
     drawPile: [],
     hand: [],
@@ -381,15 +403,15 @@ async function saveRaidRouletteSpinToServer(bonusId) {
   } catch (_) {}
 }
 
-function syncRaidToServer(runFinished = false) {
-  const p = _doSyncRaidToServer(runFinished).finally(() => {
+function syncRaidToServer(runFinished = false, runWon = false) {
+  const p = _doSyncRaidToServer(runFinished, runWon).finally(() => {
     if (raidSyncInFlight === p) raidSyncInFlight = null;
   });
   raidSyncInFlight = p;
   return p;
 }
 
-async function _doSyncRaidToServer(runFinished = false) {
+async function _doSyncRaidToServer(runFinished = false, runWon = false) {
   if (!state || state.mode !== "raid" || !state.raid || !TOKEN) return;
   try {
     const resp = await fetch("/api/game/raid/sync", {
@@ -401,6 +423,7 @@ async function _doSyncRaidToServer(runFinished = false) {
         kents_killed: state.raid.kentsKilled || 0,
         unlocked_pct: Math.max(0, 100 - (state.raid.kentsKilled || 0) * 5),
         run_finished: !!runFinished,
+        run_won: !!runWon,
         card_levels: state.cardLevels || {},
         extra_cards: state.raid.extraCards || []
       })
@@ -434,12 +457,21 @@ async function startRaidRun() {
   clearSavedRun();
   window.GameSFX.click();
   const prog = (RAID_PARTICIPANT && RAID_PARTICIPANT.raid_progress) || {};
+  // Рейд всегда за Артёма, независимо от разблокировки героя
+  const heroId = "artem";
+  const heroObj = (CONFIG.heroes && CONFIG.heroes.artem) || CONFIG.hero;
+  const raidAllies = typeof getActiveAllies === "function" ? getActiveAllies(heroId) : ["liza", "rita"];
   const savedExtraCards = Array.isArray(prog.extra_cards) ? prog.extra_cards.filter((c) => CONFIG.cards && CONFIG.cards[c]) : [];
   const starterDeck = [...getStartingDeckList(false), ...savedExtraCards];
+  (heroObj.unique_cards || []).forEach((uc) => {
+    if (uc && uc.id && !starterDeck.includes(uc.id)) starterDeck.push(uc.id);
+  });
   const cardLevels = {};
+  const metaCards = (META && META.cards) || {};
   starterDeck.forEach((cid) => {
-    const savedLv = prog.card_levels && prog.card_levels[cid];
-    cardLevels[cid] = savedLv ? Math.max(1, Math.min(3, Number(savedLv))) : 1;
+    const def = CONFIG.cards && CONFIG.cards[cid];
+    const maxLv = Math.min(10, (def && def.levels && def.levels.length) || 1);
+    cardLevels[cid] = Math.max(1, Math.min(maxLv, Number(metaCards[cid]) || 1));
   });
   const baseBonuses = {
     max_hp: 0, dmg_pct: 0, crit: 0, energy: 0, turn_block: 0,
@@ -447,14 +479,21 @@ async function startRaidRun() {
     ...(prog.bonuses || {})
   };
   const rouletteHistory = Array.isArray(prog.roulette_history) ? prog.roulette_history.slice() : [];
-  const heroMaxHp = CONFIG.hero.max_hp + (baseBonuses.max_hp || 0);
+  const heroMaxHp = heroObj.max_hp + (baseBonuses.max_hp || 0);
   const maxHp = Math.max(1, RAID_STATE.max_hp || 500000);
   const curHp = Math.max(0, RAID_STATE.current_hp ?? maxHp);
   const globalBracket = getRaidBracket(curHp, maxHp);
   const dbKents = (RAID_PARTICIPANT && RAID_PARTICIPANT.kents_killed) || 0;
+  const alliesState = {};
+  raidAllies.forEach((aid) => {
+    const aCfg = CONFIG.allies[aid] || {};
+    alliesState[aid] = { cd: Math.max(0, (aCfg.initial_cd ?? 1) - Math.round(T("ally_cd_reduce"))), uses: 0, ultReady: false };
+  });
 
   state = {
     mode: "raid",
+    heroId,
+    activeAllies: raidAllies,
     endlessWave: 1,
     stageIndex: 0,
     waveIndex: 0,
@@ -465,6 +504,10 @@ async function startRaidRun() {
     deck: starterDeck,
     cardLevels,
     cardCooldowns: {},
+    costMods: {},
+    synergiesTriggered: 0,
+    summonsSpawned: 0,
+    enemySummons: [],
     raid: {
       runDamage: 0,
       kentsKilled: dbKents,
@@ -475,8 +518,7 @@ async function startRaidRun() {
       _endAction: null,
       ritaUses: 0,
       allyIdleDmgPct: 0,
-      lizaUsedThisTurn: false,
-      ritaUsedThisTurn: false,
+      allyUsedThisTurn: {},
       rouletteHistory,
       extraCards: savedExtraCards.slice(),
       seenStory: Array.isArray(prog.seen_story) ? prog.seen_story.slice() : [],
@@ -486,8 +528,8 @@ async function startRaidRun() {
       hp: heroMaxHp,
       maxHp: heroMaxHp,
       block: 0,
-      energy: CONFIG.hero.energy_per_turn,
-      maxEnergy: CONFIG.hero.energy_per_turn,
+      energy: heroObj.energy_per_turn,
+      maxEnergy: heroObj.energy_per_turn,
       rage: 0,
       reflectTurns: 0,
       poison: 0,
@@ -505,10 +547,7 @@ async function startRaidRun() {
       synergy: { toxic: 0, attack: 0, guard: 0 },
       passiveUsed: false
     },
-    allies: {
-      liza: { cd: CONFIG.allies.liza.initial_cd ?? 1, uses: 0, ultReady: false },
-      rita: { cd: CONFIG.allies.rita.initial_cd ?? 1, uses: 0, ultReady: false }
-    },
+    allies: alliesState,
     boss: null,
     drawPile: [],
     hand: [],
@@ -770,8 +809,7 @@ function startRaidEncounter(summonKent = false) {
     state.hero.reflectTurns = 0;
   }
   if (state.raid) {
-    state.raid.lizaUsedThisTurn = false;
-    state.raid.ritaUsedThisTurn = false;
+    state.raid.allyUsedThisTurn = {};
     state.raid._endAction = null;
   }
   state.battleTurn = 1;
@@ -929,12 +967,17 @@ function startEncounter(stageIdx, waveIndex = 0) {
   state.pendingReward = null;
   if (!state.cardCooldowns) state.cardCooldowns = {};
   if (state.raid) {
-    state.raid.lizaUsedThisTurn = false;
-    state.raid.ritaUsedThisTurn = false;
+    state.raid.allyUsedThisTurn = {};
   }
   state.battleTurn = 1;
   state.totalTurns += 1;
   state.busy = false;
+  state._firstHitUsed = false;
+  state.costMods = {};
+  state.cost2DiscountUsed = false;
+  state._stripEnergyUsed = false;
+  state._synergyRefundUsed = false;
+  state.enemySummons = [];
   selectedHandIdx = null;
   previewingUlt = false;
   state.lockedCardIdx = -1;
@@ -956,17 +999,22 @@ function startEncounter(stageIdx, waveIndex = 0) {
   state.hero.berserkReady = false;
   state.hero.synergy = { toxic: 0, attack: 0, guard: 0 };
   state.hero.energy = state.hero.maxEnergy;
+  if (Math.random() < Math.min(1, T("turn1_energy_chance"))) state.hero.energy += 1;
   if (waveIndex === 0) state.hero.passiveUsed = false;
 
   if (stageIdx > 0 && waveIndex === 0) {
-    state.allies.liza.cd = Math.max(0, state.allies.liza.cd - 1);
-    state.allies.rita.cd = Math.max(0, state.allies.rita.cd - 1);
+    Object.keys(state.allies || {}).forEach((aid) => {
+      state.allies[aid].cd = Math.max(0, (state.allies[aid].cd || 0) - 1);
+    });
   } else if (stageIdx === 0 && waveIndex === 0) {
-    state.allies.liza.cd = CONFIG.allies.liza.initial_cd ?? 1;
-    state.allies.rita.cd = CONFIG.allies.rita.initial_cd ?? 1;
+    Object.keys(state.allies || {}).forEach((aid) => {
+      const aCfg = (CONFIG.allies && CONFIG.allies[aid]) || {};
+      state.allies[aid].cd = Math.max(0, (aCfg.initial_cd ?? 1) - Math.round(T("ally_cd_reduce")));
+    });
   }
 
   const creepMech = tpl.mechanic || null;
+  const bossMaxHp = Math.max(10, Math.round(tpl.max_hp * (1 + T("enemy_hp_mult"))));
   state.boss = {
     ...tpl,
     moves: (tpl.moves || []).map((m) => ({ ...m })),
@@ -976,7 +1024,8 @@ function startEncounter(stageIdx, waveIndex = 0) {
     waveIndex,
     stage: stageTpl.stage,
     rating: stageTpl.rating,
-    hp: tpl.max_hp,
+    max_hp: bossMaxHp,
+    hp: bossMaxHp,
     block: (creepMech && creepMech.id === "start_shield") ? (creepMech.val || 6) : 0,
     atkBonus: 0,
     tempAtkBonus: (creepMech && creepMech.id === "haste_turn1") ? (creepMech.val || 3) : 0,
@@ -995,7 +1044,7 @@ function startEncounter(stageIdx, waveIndex = 0) {
   state.drawPile = shuffle(state.deck);
   state.hand = [];
   state.discardPile = [];
-  drawCards(4);
+  drawCards(4 + Math.max(0, Math.round(T("turn1_draw"))));
   dealAnimationNeeded = true;
   pickNextBossMove();
 

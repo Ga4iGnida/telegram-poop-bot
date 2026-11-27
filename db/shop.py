@@ -273,10 +273,16 @@ def open_case_banner(user_id: int, banner_id: str) -> dict:
         pool = [c["id"] for c in CARDS.values() if c.get("rarity", "common") == rarity]
         if not pool:
             pool = list(CARDS.keys())
-        if rate_up and random.random() < 0.50:
+        if rarity == "legendary" and rate_up:
             ru_pool = [cid for cid in pool if cid in rate_up]
             if ru_pool:
-                pool = ru_pool
+                if pity["guaranteed_featured"]:
+                    pool = ru_pool
+                    pity["guaranteed_featured"] = False
+                elif random.random() < 0.50:
+                    pool = ru_pool
+                else:
+                    pity["guaranteed_featured"] = True
         cid = random.choice(pool)
         rewards.append(_grant_card_copy(uid, cid))
 

@@ -13,6 +13,7 @@ from db.profiles import (
 )
 from db.shop import get_player_cards, get_daily_shop, get_pity_states
 from db.achievements import get_player_achievements, claim_achievement
+from db.allies import get_player_allies, set_active_loadout
 
 
 def _auth_query(request):
@@ -40,6 +41,7 @@ def build_meta_bundle(uid: int) -> dict:
     return {
         "profile": get_or_create_meta_profile(uid),
         "talents": get_talents_state(uid),
+        "allies": get_player_allies(uid),
         "cards": get_player_cards(uid),
         "daily_shop": get_daily_shop(uid),
         "pity": get_pity_states(uid),
@@ -113,6 +115,16 @@ async def meta_achievement_claim_api(request):
     return web.json_response(res, status=200 if res.get("ok") else 400)
 
 
+async def meta_loadout_api(request):
+    uid, body, err = await _auth_json(request)
+    if err:
+        return err
+    hero_id = str(body.get("hero_id", "tanya"))
+    ally_ids = body.get("allies") if isinstance(body.get("allies"), list) else []
+    res = await asyncio.to_thread(set_active_loadout, uid, hero_id, [str(x) for x in ally_ids])
+    return web.json_response(res, status=200 if res.get("ok") else 400)
+
+
 def register_meta_routes(app: web.Application):
     app.router.add_get("/api/game/meta/state", meta_state_api)
     app.router.add_post("/api/game/meta/hero/unlock", meta_hero_unlock_api)
@@ -121,3 +133,4 @@ def register_meta_routes(app: web.Application):
     app.router.add_post("/api/game/meta/talents/ascendancy", meta_ascendancy_unlock_api)
     app.router.add_post("/api/game/meta/talents/reset", meta_talent_reset_api)
     app.router.add_post("/api/game/meta/achievements/claim", meta_achievement_claim_api)
+    app.router.add_post("/api/game/meta/loadout", meta_loadout_api)

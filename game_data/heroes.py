@@ -1,22 +1,256 @@
-# Heroes and Allies data
+# 6 Playable Main Heroes (passives, ults, unique cards) + 6 Allies (4 skills + 1 team ult, Lv 1..10)
 
-HERO_TANYA = {
-    "id": "tanya",
-    "name": "Таня",
-    "title": "Бийская Закалка · Немировича 147",
-    "max_hp": 84,
-    "energy_per_turn": 3,
-    "avatar": "/game/assets/chars/tanya.jpg",
-    "quote": "Иди в пень. Факт.",
-    "ult": {
-        "name": "БИЙСКИЙ РАЗНОС",
-        "dmg": 28,
-        "dmg_high": 38,
-        "block": 12,
-        "desc": "28 чистого урона сквозь броню (38 по бывшим 8-10/10!), +12 Щита и 100% СТАН на 1 ход.",
-        "flavor": "При 100% Ярости Бийска бывшим не поможет даже броня."
+MAX_ALLY_LEVEL = 10
+_ALLY_XP_REQ = [30, 50, 80, 120, 170, 230, 300, 390, 500]
+
+
+def ally_xp_to_next(level: int) -> int:
+    if level >= MAX_ALLY_LEVEL:
+        return 0
+    return _ALLY_XP_REQ[max(0, min(len(_ALLY_XP_REQ) - 1, int(level) - 1))]
+
+
+def _u_card(cid, name, cost, ctype, short_desc, desc, flavor, effect, cooldown=0):
+    return {
+        "id": cid,
+        "name": name,
+        "cost": cost,
+        "type": ctype,
+        "rarity": "unique",
+        "cooldown": cooldown,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": short_desc,
+        "desc": desc,
+        "flavor": flavor,
+        "levels": [{**effect, "short_desc": short_desc, "desc": desc}],
     }
+
+
+HEROES = {
+    "tanya": {
+        "id": "tanya",
+        "name": "Таня",
+        "title": "Бийская Закалка · Немировича 147",
+        "max_hp": 84,
+        "energy_per_turn": 3,
+        "avatar": "/game/assets/chars/tanya.jpg",
+        "quote": "Иди в пень. Факт.",
+        "passive": {
+            "id": "tanya_fury_150",
+            "name": "150 см Ярости",
+            "desc": "Атака, пробившая щит или нанёсшая Крит, даёт +6% Ярости.",
+        },
+        "ult": {
+            "name": "БИЙСКИЙ РАЗНОС: 4 УДАРА СТУЛОМ",
+            "hits": 4,
+            "dmg": 9,
+            "dmg_high": 12,
+            "block": 10,
+            "effect_chance": 0.33,
+            "desc": "4 удара стулом по 9 ур. (12 по 8-10/10!). Каждый удар с шансом 33% вешает случайный эффект (Стан / Ожог / Уязвимость / Раскол брони) +10 Щита.",
+            "flavor": "При 100% Ярости Бийска в ход идёт проверенный стул из ПГВГВ.",
+        },
+        "unique_cards": [
+            _u_card(
+                "u_tanya_chair", "Стул ПГВГВ (Коронный)", 2, "attack",
+                "15 ур. · 100% крит по голому", "15 урона. Если у врага 0 Щита — 100% КРИТ!",
+                "Любимый аргумент с Немировича 147.", {"dmg": 15, "crit_if_no_shield": 1, "rage": 12},
+            ),
+            _u_card(
+                "u_tanya_cutlets", "Котлетки с пивком", 1, "support",
+                "+8 HP · +8 щит · +15% Ярость", "+8 HP, +8 Брони и +15% Ярости.",
+                "После смены — самое то.", {"heal": 8, "block": 8, "rage": 15}, cooldown=3,
+            ),
+        ],
+    },
+    "rita": {
+        "id": "rita",
+        "name": "Рита",
+        "title": "Аристократка · Немировича 156",
+        "max_hp": 82,
+        "energy_per_turn": 3,
+        "avatar": "/game/assets/chars/rita.jpg",
+        "quote": "Бабушка сказала: бита лишней не будет!",
+        "passive": {
+            "id": "rita_dark_vamp",
+            "name": "Дарк-романтизм",
+            "desc": "Атаки по врагам с любым дебаффом лечат Риту на +2 HP.",
+        },
+        "ult": {
+            "name": "РИТА-СТРАПОННЕССА",
+            "dmg": 40,
+            "dmg_high": 52,
+            "block": 24,
+            "art": "/game/assets/chars/rita_straponessa.jpg?v=5",
+            "desc": "40 чистого урона сквозь броню (52 по 8-10/10!), +24 Щита и 100% СТАН на 1 ход.",
+            "flavor": "Та самая секретная вещь из чемодана.",
+        },
+        "unique_cards": [
+            _u_card(
+                "u_rita_novel", "Дарк-роман на смене", 1, "attack",
+                "9 ур. · Вампиризм · +1к", "9 урона, лечит 5 HP и добирает 1 карту.",
+                "Спокойное чтение на Немировича 156.", {"dmg": 9, "heal": 5, "draw": 1},
+            ),
+            _u_card(
+                "u_rita_husky", "Резерв «Хаски» и Карбонара", 1, "support",
+                "+10 HP · Чистка · +25% крит", "+10 HP, снимает все дебаффы и +25% к Криту на 2 хода.",
+                "Главное — не добавлять грибы.", {"heal": 10, "cleanse": 1, "crit_turns": 2}, cooldown=3,
+            ),
+        ],
+    },
+    "liza": {
+        "id": "liza",
+        "name": "Лиза",
+        "title": "Язва Красного 45 · Рекорд 33 087",
+        "max_hp": 76,
+        "energy_per_turn": 3,
+        "avatar": "/game/assets/chars/liza.jpg",
+        "quote": "Ц. А минусы будут?",
+        "passive": {
+            "id": "liza_innate_ulcer",
+            "name": "Врождённая язва",
+            "desc": "Каждое наложение Яда добавляет +2 доп. стака Яда.",
+        },
+        "ult": {
+            "name": "БУКЕТ КРАСНОГО 45",
+            "dmg": 14,
+            "poison": 12,
+            "weak": 2,
+            "block": 8,
+            "desc": "14 ур. сквозь броню, +12 стаков Яда, -35% АТК врага на 2 хода и +8 Щита.",
+            "flavor": "Токсичный привет с Красного проспекта.",
+        },
+        "unique_cards": [
+            _u_card(
+                "u_liza_table", "Табличка выручек 33 087", 1, "skill",
+                "Срыв щита · 8 ур. · +4 Яд", "Снимает всю броню врага, наносит 8 урона и +4 Яда.",
+                "У всех выручки, а у меня табличка!", {"dmg": 8, "poison": 4, "strip_all_shield": 1},
+            ),
+            _u_card(
+                "u_liza_candle", "Свечка и кружочек ЛП", 0, "support",
+                "+5 щит · +3 Яд · +1к", "+5 Щита, +3 Яда врагу и добор 1 карты.",
+                "Свечка на удачу и пара кружочков.", {"block": 5, "poison": 3, "draw": 1}, cooldown=3,
+            ),
+        ],
+    },
+    "artem": {
+        "id": "artem",
+        "name": "Артём",
+        "title": "Оптовый менеджер · Кальянщик",
+        "max_hp": 92,
+        "energy_per_turn": 3,
+        "avatar": "/game/assets/chars/artem_hero.jpg",
+        "quote": "Лично мне феноменально похуй.",
+        "passive": {
+            "id": "artem_pohui",
+            "name": "Феноменальный Похуизм",
+            "desc": "50% шанс обратить входящий дебафф в +6 Брони и контр-удар.",
+        },
+        "ult": {
+            "name": "МНЕ СУПЕР ПОХУЙ",
+            "dmg": 34,
+            "dmg_high": 44,
+            "block": 24,
+            "desc": "Снимает ВСЕ дебаффы, +24 Щита и 34 ур. сквозь броню (44 по 8-10/10!).",
+            "flavor": "Никакая истерика не пробьёт этот дзен.",
+        },
+        "unique_cards": [
+            _u_card(
+                "u_artem_hookah", "Забивка на фанелке", 1, "defense",
+                "+10 щит · +5 Ожог · -35% АТК", "+10 Брони, +5 Ожога врагу и -35% АТК на 1 ход.",
+                "Работал кальянщиком, но сам не курит.", {"block": 10, "burn": 5, "weak": 1},
+            ),
+            _u_card(
+                "u_artem_101k", "Списание долга 101к", 2, "attack",
+                "14 + 50% брони в урон", "14 урона + 50% вашей текущей Брони сверху!",
+                "На опте разберёмся по остаткам.", {"dmg": 14, "shield_to_dmg_pct": 0.50}, cooldown=3,
+            ),
+        ],
+    },
+    "jenya": {
+        "id": "jenya",
+        "name": "Женя",
+        "title": "Рыжий Приколист · Эмоции",
+        "max_hp": 78,
+        "energy_per_turn": 3,
+        "avatar": "/game/assets/chars/jenya_hero.jpg",
+        "quote": "Я просто пиздец как обожаю побеждать!",
+        "passive": {
+            "id": "jenya_swing",
+            "name": "Эмоциональные качели",
+            "desc": "+15% к базовому шансу Крита и криты бьют сильнее.",
+            "crit": 0.15,
+        },
+        "ult": {
+            "name": "Я ОБОЖАЮ ПОБЕЖДАТЬ!",
+            "dmg": 38,
+            "dmg_high": 50,
+            "block": 8,
+            "crit": 1.0,
+            "desc": "Гарантированный КРИТ: 38 ур. (50 по 8-10/10!) сквозь броню, +8 Щита и +1 карта.",
+            "flavor": "Сок этой жизни на ночной маршрутке.",
+        },
+        "unique_cards": [
+            _u_card(
+                "u_jenya_pajama", "Плюшевая аниме-пижама", 1, "support",
+                "+8 щит · +35% крит · +1к", "+8 Брони, +35% к Криту на 2 хода и +1 карта.",
+                "Заказал на ВБ — тепло и уютно.", {"block": 8, "crit_turns": 2, "draw": 1}, cooldown=2,
+            ),
+            _u_card(
+                "u_jenya_discovery", "Разборка у Дискавери", 1, "attack",
+                "16 ур. · -3 HP · +15% Ярость", "16 урона, себе -3 HP и +15% Ярости.",
+                "Консультант в центре без тормозов.", {"dmg": 16, "self_dmg": 3, "rage": 15},
+            ),
+        ],
+    },
+    "ruslan": {
+        "id": "ruslan",
+        "name": "Руслан",
+        "title": "Дон Жирлионе · Старший по розницам",
+        "max_hp": 80,
+        "energy_per_turn": 3,
+        "extra_legendary_slots": 1,
+        "avatar": "/game/assets/chars/ruslan_hero.jpg",
+        "quote": "А минусы будут? Штраф в следующую ЗП.",
+        "passive": {
+            "id": "ruslan_don",
+            "name": "Вайб Дона (+1 Лега)",
+            "desc": "+1 слот под Легендарную карту, +1 ОД в 1-й ход, КД напарников -1 в начале боя. Дебаффы на Руслане вешают на босса +3 Штрафа (бьёт его при атаке/баффе).",
+            "turn1_energy": 1,
+        },
+        "ult": {
+            "name": "РЕВИЗИЯ И ШТРАФ ПО СТАТЬЕ",
+            "dmg": 0,
+            "penalty": 5,
+            "cd_reduce_all": 2,
+            "ally_cd_reduce": 2,
+            "vuln": 2,
+            "weak": 2,
+            "summon": {"id": "ruslan_intern", "name": "Стажёр на подработке", "atk": 7, "hp": 18, "tags": ["attack"]},
+            "desc": "Снимает баффы и щиты босса, вешает 5 Штрафа, Уязвимость и Слабость на 2 хода, снижает КД всех карт и напарников на 2 и призывает «Стажёра» (7/18).",
+            "flavor": "Живу на энергосах, ебашу в дотку 25 часов в сутки.",
+        },
+        "unique_cards": [
+            _u_card(
+                "u_ruslan_exam", "Экзамен по макулатуре", 1, "skill",
+                "+2 карты · КД напарников -1", "Добор 2 карт и -1 КД у напарников.",
+                "Экзамен можно сдать только по бумажкам.", {"draw": 2, "ally_cd_reduce": 1}, cooldown=3,
+            ),
+            _u_card(
+                "u_ruslan_fine", "Штраф из будущей ЗП", 1, "debuff",
+                "8 ур. · +4 Штраф · +1 ОД при дебаффе", "8 урона, +4 Штрафа и +1 ОД, если у врага уже есть дебафф.",
+                "Сразу минус премия за косяк на витрине.", {"dmg": 8, "penalty": 4, "energy_if_debuff": 1},
+            ),
+        ],
+    },
 }
+
+HERO_TANYA = HEROES["tanya"]
+
+
+def _sk(sid, name, desc, art, **stats):
+    return {"id": sid, "name": name, "desc": desc, "art": art, **stats}
+
 
 ALLIES = {
     "liza": {
@@ -28,32 +262,21 @@ ALLIES = {
         "initial_cd": 1,
         "quote": "Ц. А минусы будут?",
         "skills": [
-            {
-                "id": "liza_shield",
-                "name": "Черствая тварь",
-                "block": 11,
-                "dmg": 5,
-                "desc": "+11 Брони, Отражение 50% урона на 1 ход и 5 урона язвой",
-                "art": "/game/assets/cards/card_liza_shield.jpg"
-            },
-            {
-                "id": "liza_table",
-                "name": "Где табличка?!",
-                "dmg": 7,
-                "desc": "Снимает броню и ярость босса, 7 урона и -35% атаки врага (2 х.)",
-                "art": "/game/assets/cards/card_liza_table.jpg"
-            }
+            _sk("liza_shield", "Черствая тварь", "+11 Брони, Отражение 50% урона на 1 ход и 5 урона язвой", "/game/assets/cards/card_liza_shield.jpg", block=11, dmg=5),
+            _sk("liza_table", "Где табличка?!", "Снимает броню и ярость босса, 7 урона и -35% атаки врага (2 х.)", "/game/assets/cards/card_liza_table.jpg", dmg=7, weak=2, strip=True),
+            _sk("liza_candle", "Свечка на Красном 45", "Лечит +9 HP, снимает 1 дебафф и вешает +5 стаков Яда", "/game/assets/cards/card_tea.jpg", heal=9, poison=5, cleanse_one=1),
+            _sk("liza_lashes", "Реснички до экзамена", "+25% к шансу Крита на 2 хода и Уязвимость врагу на 2 хода", "/game/assets/cards/card_makeup.jpg", crit_turns=2, vuln=2),
         ],
         "ult": {
             "id": "liza_ult",
             "name": "Снова дать Кириллу",
-            "desc": "Депрессия Тане (-25% урона от карт на 3 х.), а врагу — Венерический букет: 20 урона ядом сквозь броню и +6 стаков Яда!",
+            "desc": "Депрессия ГГ (-25% урона от карт на 2 х.), а врагу — Венерический букет: 20 урона ядом сквозь броню и +6 стаков Яда!",
             "art": "/game/assets/cards/card_ult_liza.jpg",
             "required_uses": 3,
             "poison_instant": 20,
             "poison_stacks": 6,
-            "depression_turns": 3
-        }
+            "depression_turns": 2,
+        },
     },
     "rita": {
         "id": "rita",
@@ -64,34 +287,127 @@ ALLIES = {
         "initial_cd": 1,
         "quote": "Бабушка сказала: бита лишней не будет!",
         "skills": [
-            {
-                "id": "rita_bat",
-                "name": "Бита от бабушки",
-                "dmg": 15,
-                "dmg_high": 21,
-                "desc": "15 урона (21 по 8-10/10!) сквозь броню и -35% атаки врага (2 х.)",
-                "art": "/game/assets/cards/card_bat.jpg"
-            },
-            {
-                "id": "rita_carbonara",
-                "name": "Домашняя карбонара",
-                "heal": 14,
-                "desc": "Лечит +14 HP (спасает от гастрита) и снимает все дебаффы",
-                "art": "/game/assets/cards/card_carbonara.jpg"
-            }
+            _sk("rita_bat", "Бита от бабушки", "15 урона (21 по 8-10/10!) сквозь броню и -35% атаки врага (2 х.)", "/game/assets/cards/card_bat.jpg", dmg=15, dmg_high=21, weak=2),
+            _sk("rita_carbonara", "Домашняя карбонара", "Лечит +14 HP (спасает от гастрита) и снимает все дебаффы", "/game/assets/cards/card_carbonara.jpg", heal=14, cleanse=True),
+            _sk("rita_suitcase", "Секрет из чемодана", "Вешает Уязвимость (2 х.) и наносит 12 чистого урона с вампиризмом +6 HP", "/game/assets/cards/card_ult_rita.jpg", dmg=12, heal=6, vuln=2),
+            _sk("rita_novel", "Глава из дарк-романа", "+12 Брони, +20% Крита и +12% Ярости ГГ", "/game/assets/cards/card_truecrime.jpg", block=12, crit_turns=2, rage=12),
         ],
         "ult": {
             "id": "rita_ult",
             "name": "Банкет с битой бабушки",
-            "desc": "+16 HP, +12 Щита, +1 ОД, снимает ВСЕ дебаффы (вкл. Депрессию!), 20 (26 по 8-10/10!) ур. сквозь броню и СТАН!",
+            "desc": "+16 HP, +12 Щита, +1 ОД, снимает ВСЕ дебаффы, 20 (26 по 8-10/10!) ур. сквозь броню и СТАН!",
             "art": "/game/assets/cards/card_ult_rita.jpg",
             "required_uses": 3,
             "heal": 16,
             "block": 12,
             "energy": 1,
             "dmg": 20,
-            "dmg_high": 26
-        }
-    }
+            "dmg_high": 26,
+        },
+    },
+    "tanya": {
+        "id": "tanya",
+        "name": "Таня",
+        "title": "Бийская Закалка · 150 см Ярости",
+        "avatar": "/game/assets/chars/tanya.jpg",
+        "cooldown": 6,
+        "initial_cd": 1,
+        "quote": "Ща стулом переебу, и похуй!",
+        "skills": [
+            _sk("tanya_chair_hit", "Удар стулом с порога", "14 урона и снимает до 4 усиления АТК врага", "/game/assets/cards/card_chair.jpg", dmg=14, atk_strip=4),
+            _sk("tanya_fury_boost", "Подгон из Бийска", "+16% Ярости ГГ и +9 Брони", "/game/assets/cards/card_bar.jpg", rage=16, block=9),
+            _sk("tanya_fact_check", "Слив аргументов", "11 урона сквозь броню и Уязвимость врага на 2 хода", "/game/assets/cards/card_fact.jpg", dmg=11, vuln=2),
+            _sk("tanya_stone", "Режим камня", "+14 Брони и 100% Отражение 50% урона на 1 ход", "/game/assets/cards/card_iron_nerves.jpg", block=14, reflect=0.5),
+        ],
+        "ult": {
+            "id": "tanya_ally_ult",
+            "name": "БИЙСКИЙ ВЛЕТ",
+            "desc": "26 урона сквозь броню, +20% Ярости ГГ, +10 Щита и 60% СТАН врага!",
+            "art": "/game/assets/cards/card_leg_queen.jpg",
+            "required_uses": 3,
+            "dmg": 26,
+            "block": 10,
+            "rage": 20,
+            "stun": 0.60,
+        },
+    },
+    "artem": {
+        "id": "artem",
+        "name": "Артём",
+        "title": "Пофигист-Кальянщик",
+        "avatar": "/game/assets/chars/artem_hero.jpg",
+        "cooldown": 6,
+        "initial_cd": 1,
+        "quote": "Похуй, я удар на себя возьму.",
+        "skills": [
+            _sk("artem_shield", "Удар на себя беру", "+14 Брони и +4 шипов отдачи на 1 ход", "/game/assets/cards/card_pen.jpg", block=14, dmg=4),
+            _sk("artem_coals", "Обдув углей", "Наносит 9 урона и вешает +5 стаков Ожога", "/game/assets/cards/card_pepper.jpg", dmg=9, burn=5),
+            _sk("artem_sleep", "Проспал до 12", "Снимает все дебаффы с ГГ и лечит +10 HP", "/game/assets/cards/card_tea.jpg", heal=10, cleanse=True),
+            _sk("artem_zero", "Ноль реакции", "+1 ОД в этот ход и +8 Брони", "/game/assets/cards/card_coffee.jpg", energy=1, block=8),
+        ],
+        "ult": {
+            "id": "artem_ally_ult",
+            "name": "АБСОЛЮТНЫЙ ПОХУИЗМ",
+            "desc": "Полная чистка дебаффов, +24 Щита, +1 ОД и 22 чистого урона!",
+            "art": "/game/assets/cards/card_leg_sisters.jpg",
+            "required_uses": 3,
+            "dmg": 22,
+            "block": 24,
+            "energy": 1,
+            "cleanse": True,
+        },
+    },
+    "jenya": {
+        "id": "jenya",
+        "name": "Женя",
+        "title": "Рыжий Приколист с маршрутки",
+        "avatar": "/game/assets/chars/jenya_hero.jpg",
+        "cooldown": 6,
+        "initial_cd": 1,
+        "quote": "Я рыжий Женёк, я обожаю побеждать!",
+        "skills": [
+            _sk("jenya_win", "Обожаю побеждать!", "+45% к шансу Крита ГГ на 2 хода и +8 урона", "/game/assets/cards/card_fist.jpg", crit_turns=2, dmg=8),
+            _sk("jenya_bus", "Угар в маршрутке", "15 урона с повышенным шансом Крита (+25%)", "/game/assets/cards/card_knife.jpg", dmg=15, crit=0.25),
+            _sk("jenya_plush", "Плюшевый плед ПНД", "Лечит +11 HP и даёт +7 Брони", "/game/assets/cards/card_pelmeni.jpg", heal=11, block=7),
+            _sk("jenya_thief", "Вор у витрины!", "Снимает броню врага, +1 ОД и добор 1 карты", "/game/assets/cards/card_numbers.jpg", energy=1, draw=1, strip=True),
+        ],
+        "ult": {
+            "id": "jenya_ally_ult",
+            "name": "ЭМОЦИОНАЛЬНЫЙ ДЖЕКПОТ",
+            "desc": "32 критических урона сквозь броню, +1 ОД, добор 2 карт и +50% Крита!",
+            "art": "/game/assets/cards/card_leg_vhs.jpg",
+            "required_uses": 3,
+            "dmg": 32,
+            "energy": 1,
+            "draw": 2,
+            "crit_turns": 2,
+        },
+    },
+    "ruslan": {
+        "id": "ruslan",
+        "name": "Руслан",
+        "title": "Дон Жирлионе · Начальник",
+        "avatar": "/game/assets/chars/ruslan_hero.jpg",
+        "cooldown": 6,
+        "initial_cd": 1,
+        "quote": "Выписываю штраф в следующую ЗП.",
+        "skills": [
+            _sk("ruslan_fine", "Выписать штраф", "10 урона и Уязвимость врага (+35% урона) на 2 хода", "/game/assets/cards/card_poop.jpg", dmg=10, vuln=2),
+            _sk("ruslan_energy", "Подгон энергоса", "+1 ОД в этот ход и +7 HP ГГ", "/game/assets/cards/card_coffee.jpg", energy=1, heal=7),
+            _sk("ruslan_roast", "Токсичный подъёб", "Ослабляет врага (-35% АТК на 2 х.) и даёт +10% Ярости", "/game/assets/cards/card_gossip.jpg", weak=2, rage=10),
+            _sk("ruslan_audit", "Внеплановая ревизия", "Снимает щит врага, 12 урона и добор 1 карты", "/game/assets/cards/card_blacklist.jpg", dmg=12, draw=1, strip=True),
+        ],
+        "ult": {
+            "id": "ruslan_ally_ult",
+            "name": "ДОН ЖИРЛИОНЕ: ПОЛНЫЙ УВОЛ",
+            "desc": "Срывает щит, вешает Уязвимость + Слабость (2 х.), +2 ОД и 28 чистого урона!",
+            "art": "/game/assets/cards/card_leg_bat.jpg",
+            "required_uses": 3,
+            "dmg": 28,
+            "energy": 2,
+            "vuln": 2,
+            "weak": 2,
+            "strip": True,
+        },
+    },
 }
-

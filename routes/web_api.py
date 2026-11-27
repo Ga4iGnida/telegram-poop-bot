@@ -40,7 +40,7 @@ from database import (
 
 from routes.api_meta import build_meta_bundle, register_meta_routes
 from routes.api_shop import register_shop_routes
-from db.profiles import award_run_rewards
+from db.profiles import award_run_rewards, unlock_hero
 
 STATIC_GAME_DIR = Path(__file__).parent.parent / "static" / "game"
 _API_RATE_LIMITS: dict[tuple[int, str], collections.deque] = {}
@@ -359,13 +359,25 @@ async def game_score_api(request):
         except Exception as e:
             logging.debug(f"set_game_score error: {e}")
 
+    if mode == "endless":
+        reward_damage = min(damage, max(3000, int(endless_wave or stage) * 4000))
+    else:
+        reward_damage = min(damage, max(2000, int(stage) * 3000))
+    if turns > 300:
+        reward_damage = 0
+
     meta_rewards = award_run_rewards(
         uid,
-        damage=damage,
+        damage=reward_damage,
         mode=mode,
         won=won,
         stage=stage,
         endless_wave=endless_wave,
+        battle_won=bool(body.get("battle_won", False)),
+        enemy_kind=str(body.get("enemy_kind", "")),
+        synergies_triggered=_safe_int(body.get("synergies_triggered"), 0, 10000, 0),
+        summons_spawned=_safe_int(body.get("summons_spawned"), 0, 10000, 0),
+        starter_lv1=bool(body.get("starter_lv1", False)),
     )
     lb_meta = get_game_leaderboard_meta(uid)
     return web.json_response({
@@ -442,6 +454,10 @@ async def game_raid_sync_api(request):
         return web.json_response({"ok": False, "error": "maintenance"}, status=503)
     if not _check_rate_limit(uid, "raid_sync", max_calls=30, window=10.0):
         return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
+    try:
+        unlock_hero(uid, "artem", free=True)
+    except Exception:
+        pass
     if _is_leaderboard_frozen():
         ev = get_raid_event("vlad_husband")
         part = get_raid_participant("vlad_husband", uid, create_if_missing=False)
@@ -458,7 +474,7 @@ async def game_raid_sync_api(request):
     raw_cl = data.get("card_levels")
     safe_cl = None
     if isinstance(raw_cl, dict):
-        safe_cl = {str(k)[:48]: _safe_int(v, 1, 3, 1) for k, v in list(raw_cl.items())[:40]}
+        safe_cl = {str(k)[:48]: _safe_int(v, 1, 10, 1) for k, v in list(raw_cl.items())[:40]}
     raw_ec = data.get("extra_cards")
     safe_ec = [str(x)[:48] for x in raw_ec[:40]] if isinstance(raw_ec, list) else None
     res = sync_raid_damage(
@@ -480,6 +496,8 @@ async def game_raid_sync_api(request):
             damage=max(0, int(res.get("delta", 0))),
             mode="event_active",
             won=bool(data.get("run_finished", False)),
+            battle_won=bool(data.get("run_finished", False) and data.get("run_won", False)),
+            enemy_kind="event",
         )
     return web.json_response({
         "ok": True,
@@ -514,7 +532,7 @@ async def game_raid_roulette_api(request):
     if not _check_rate_limit(uid, "raid_roulette", max_calls=20, window=10.0):
         return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
     raw_cl = data.get("card_levels")
-    safe_cl = {str(k)[:48]: _safe_int(v, 1, 3, 1) for k, v in list(raw_cl.items())[:40]} if isinstance(raw_cl, dict) else None
+    safe_cl = {str(k)[:48]: _safe_int(v, 1, 10, 1) for k, v in list(raw_cl.items())[:40]} if isinstance(raw_cl, dict) else None
     raw_ec = data.get("extra_cards")
     safe_ec = [str(x)[:48] for x in raw_ec[:40]] if isinstance(raw_ec, list) else None
     raw_ss = data.get("seen_story")

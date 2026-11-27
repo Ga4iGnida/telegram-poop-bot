@@ -143,7 +143,7 @@ def _normalize_raid_progress(raw_obj) -> dict:
     for k, v in (raw_obj.get("card_levels") or {}).items():
         if isinstance(k, str) and k:
             try:
-                lvls[k] = max(1, min(3, int(v)))
+                lvls[k] = max(1, min(10, int(v)))
             except Exception:
                 pass
     extra = [str(c) for c in (raw_obj.get("extra_cards") or []) if isinstance(c, str) and c][:40]
@@ -283,7 +283,7 @@ def save_raid_progress_state(
             for k, v in card_levels.items():
                 if isinstance(k, str) and k:
                     try:
-                        nv = max(1, min(3, int(v)))
+                        nv = max(1, min(10, int(v)))
                         merged_lvls[k] = max(merged_lvls.get(k, 1), nv)
                     except Exception:
                         pass

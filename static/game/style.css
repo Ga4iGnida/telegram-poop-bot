@@ -2833,9 +2833,47 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   height: 62px;
 }
 
+/* 7 CARD CATEGORIES (dark text stays readable: tinted parchment + colored pixel border) */
+.play-card.type-attack {
+  border-color: #b8332a;
+  background: linear-gradient(180deg, #f0d2b4 0%, #d19a7a 100%);
+  box-shadow: 4px 4px 0 #000, inset 0 3px 0 #e05d38;
+}
+
+.play-card.type-defense {
+  border-color: #3d6a8f;
+  background: linear-gradient(180deg, #d8e2e6 0%, #a3b8c4 100%);
+  box-shadow: 4px 4px 0 #000, inset 0 3px 0 #7cc9ff;
+}
+
+.play-card.type-toxic {
+  border-color: #3f7a2b;
+  background: linear-gradient(180deg, #dde8c8 0%, #a9c48a 100%);
+  box-shadow: 4px 4px 0 #000, inset 0 3px 0 #8ce856;
+}
+
+.play-card.type-control {
+  border-color: #7a4b9e;
+  background: linear-gradient(180deg, #e6dced 0%, #b9a3cc 100%);
+  box-shadow: 4px 4px 0 #000, inset 0 3px 0 #c278ff;
+}
+
+.play-card.type-tactic {
+  border-color: #2b7f7a;
+  background: linear-gradient(180deg, #d3e7e2 0%, #9dc2ba 100%);
+  box-shadow: 4px 4px 0 #000, inset 0 3px 0 #48e5d0;
+}
+
 .play-card.type-support {
-  border-color: #5fd490;
-  background: linear-gradient(180deg, #e7f6ec 0%, #c9e6d3 100%);
+  border-color: #c9973b;
+  background: linear-gradient(180deg, #f2e4bd 0%, #d4b96e 100%);
+  box-shadow: 4px 4px 0 #000, inset 0 3px 0 #ffd24d;
+}
+
+.play-card.type-summon {
+  border-color: #c47029;
+  background: linear-gradient(180deg, #f4dfae 0%, #dcaa5e 100%);
+  box-shadow: 4px 4px 0 #000, inset 0 3px 0 #ffb347;
 }
 
 .play-card.is-legendary {
@@ -3986,3 +4024,141 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 .ach-card.is-ready { border-color:#ffd24d; box-shadow:0 0 10px rgba(255,210,77,0.28); }
 .ach-card.is-claimed { opacity:0.65; }
 .ach-head, .ach-foot { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+
+.db-loadout-box { background:#161222; border:1px solid #3c3456; border-radius:8px; padding:8px; margin-bottom:8px; font-size:11px; display:flex; flex-direction:column; gap:6px; }
+.loadout-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.loadout-lbl { font-weight:700; color:#ffd24d; min-width:85px; }
+.loadout-chips { display:flex; gap:4px; flex-wrap:wrap; flex:1; }
+.loadout-chip { background:#1e1930; border:1px solid #4a4068; color:#ddd4f5; border-radius:4px; padding:3px 7px; font-size:11px; cursor:pointer; }
+.loadout-chip.is-active { border-color:#53e08a; background:#143822; color:#b8ffd2; font-weight:700; }
+.loadout-chip.is-locked { opacity:0.45; cursor:not-allowed; }
+.loadout-uniques { font-size:10px; }
+
+/* === STAGE 2: SUMMON BAR, SYNERGY, ITEM REWARDS === */
+
+/* Selection must stay visible over type-colored borders (type rules sit later in file) */
+.play-card.selected {
+  border-color: var(--rust-bright);
+  box-shadow: 4px 4px 0 #000, 0 0 0 2px var(--nicotine);
+}
+
+/* Pair synergy highlight: gold neon pulse, no size shift (badge is absolute) */
+.play-card.synergy-active {
+  border-color: #ffd24d;
+  animation: synergy-pulse 0.9s steps(2) infinite;
+}
+
+@keyframes synergy-pulse {
+  0%, 100% { box-shadow: 4px 4px 0 #000, 0 0 0 2px #ffd24d, 0 0 10px rgba(255, 210, 77, 0.55); }
+  50% { box-shadow: 4px 4px 0 #000, 0 0 0 3px #ffd24d, 0 0 20px rgba(255, 210, 77, 0.95); }
+}
+
+.synergy-badge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 6;
+  font-family: var(--font-pixel);
+  font-size: calc(7px * var(--fs) * var(--pixel-adjust));
+  line-height: 1.4;
+  color: #161411;
+  background: #ffd24d;
+  border: 1px solid #161411;
+  padding: 1px 4px;
+  transform: rotate(-3deg);
+  transform-origin: top left;
+  pointer-events: none;
+  animation: preview-pop 0.14s ease-out;
+}
+
+/* Summon bar: compact horizontal row between enemy and hero arenas.
+   Chips are flex-split (no fixed widths — JS fills via innerHTML). */
+.summon-bar {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+  flex-shrink: 0;
+  overflow-x: auto;
+  padding: 1px 0;
+}
+
+.summon-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  height: clamp(44px, calc(48px * var(--fs)), 52px);
+  background: #241c10;
+  border: 2px solid var(--nicotine);
+  box-shadow: 2px 2px 0 #000;
+  padding: 3px 8px;
+  animation: preview-pop 0.14s ease-out;
+}
+
+.summon-chip.is-enemy {
+  background: #2a1414;
+  border-color: #d65549;
+}
+
+.summon-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-compact);
+  font-size: calc(13px * var(--fs));
+  color: #ffe89c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.summon-chip.is-enemy .summon-name {
+  color: #ffd0ca;
+}
+
+.summon-stats {
+  flex-shrink: 0;
+  font-family: var(--font-pixel);
+  font-size: calc(9px * var(--fs) * var(--pixel-adjust));
+  color: var(--paper);
+  background: #161411;
+  border: 1px solid #6b5a3a;
+  padding: 1px 4px;
+}
+
+.summon-tags {
+  flex-shrink: 0;
+  font-size: calc(12px * var(--fs));
+  line-height: 1;
+}
+
+.summon-chip.summon-die {
+  animation: summon-die 0.4s ease-in forwards;
+}
+
+@keyframes summon-die {
+  0% { opacity: 1; }
+  100% { opacity: 0; transform: scale(0.6); filter: grayscale(1); }
+}
+
+/* Item reward choices: same layout as .reward-choice, amber+teal accent */
+.reward-choice.item-choice {
+  border-color: #3fb8a8;
+  background: linear-gradient(135deg, #23343a 0%, #1a221f 100%);
+}
+
+.item-tag {
+  display: inline-block;
+  font-family: var(--font-pixel);
+  font-size: calc(8px * var(--fs) * var(--pixel-adjust));
+  color: #161411;
+  background: #ffd24d;
+  border: 1px solid #3fb8a8;
+  padding: 2px 5px;
+  margin-bottom: 4px;
+}
+
+/* Keep 3 stacked options compact on short mobile viewports */
+.reward-choice.item-choice strong {
+  margin-bottom: 2px;
+}

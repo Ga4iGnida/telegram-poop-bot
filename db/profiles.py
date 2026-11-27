@@ -125,12 +125,35 @@ def _compute_talent_stats(unlocked_nodes: list[str], asc_id: str, asc_nodes: lis
     return totals
 
 
+def _norm_asc_map(raw) -> dict:
+    data = _jloads(raw, {})
+    if not isinstance(data, dict):
+        return {}
+    out = {}
+    for hid, ent in data.items():
+        if not isinstance(ent, dict):
+            continue
+        aid = str(ent.get("id") or "")
+        nodes = ent.get("nodes") if isinstance(ent.get("nodes"), list) else []
+        if aid or nodes:
+            out[str(hid)] = {"id": aid, "nodes": [str(n) for n in nodes]}
+    return out
+
+
+def _asc_entry_cost(entry: dict) -> int:
+    asc = HERO_ASCENDANCIES.get(entry.get("id", ""))
+    if not asc:
+        return 0
+    cost_map = {n["id"]: int(n["cost"]) for n in asc["nodes"]}
+    return sum(cost_map.get(nid, 0) for nid in entry.get("nodes", []))
+
+
 def get_talents_state(user_id: int) -> dict:
     uid = int(user_id)
     prof = get_or_create_meta_profile(uid)
     rows = _db_run(
-        "SELECT unlocked_nodes, ascendancy_id, ascendancy_nodes, reset_count FROM player_talents WHERE user_id=%s;",
-        "SELECT unlocked_nodes, ascendancy_id, ascendancy_nodes, reset_count FROM player_talents WHERE user_id=?;",
+        "SELECT unlocked_nodes, ascendancy_id, ascendancy_nodes, reset_count, ascendancy_map FROM player_talents WHERE user_id=%s;",
+        "SELECT unlocked_nodes, ascendancy_id, ascendancy_nodes, reset_count, ascendancy_map FROM player_talents WHERE user_id=?;",
         (uid,),
         fetch=True,
     )
@@ -140,7 +163,7 @@ def get_talents_state(user_id: int) -> dict:
             "INSERT OR IGNORE INTO player_talents (user_id) VALUES (?);",
             (uid,),
         )
-        unlocked, asc_id, asc_nodes, resets = ["origin"], "", [], 0
+        unlocked, asc_id, asc_nodes, resets, raw_map = ["origin"], "", [], 0, "{}"
     else:
         unlocked = _jloads(rows[0][0], ["origin"])
         if "origin" not in unlocked:
@@ -148,20 +171,37 @@ def get_talents_state(user_id: int) -> dict:
         asc_id = rows[0][1] or ""
         asc_nodes = _jloads(rows[0][2], [])
         resets = max(0, int(rows[0][3] or 0))
+        raw_map = rows[0][4]
+
+    asc_map = _norm_asc_map(raw_map)
+    # Legacy rows: one global ascension -> migrate under the active hero.
+    if not asc_map and asc_id in HERO_ASCENDANCIES:
+        hero_id = prof["active_hero"] or "tanya"
+        asc_map = {hero_id: {"id": asc_id, "nodes": [str(n) for n in asc_nodes]}}
+        try:
+            _db_run(
+                "UPDATE player_talents SET ascendancy_map=%s, updated_at=CURRENT_TIMESTAMP WHERE user_id=%s;",
+                "UPDATE player_talents SET ascendancy_map=?, updated_at=CURRENT_TIMESTAMP WHERE user_id=?;",
+                (json.dumps(asc_map, ensure_ascii=False), uid),
+            )
+        except Exception:
+            pass
+    active_hero = prof["active_hero"] or "tanya"
+    active_entry = asc_map.get(active_hero) or {"id": "", "nodes": []}
+    asc_id = active_entry["id"]
+    asc_nodes = list(active_entry["nodes"])
 
     sp_bonus = max(0, int(prof["stats"].get("skill_points_bonus", 0)))
     sp_total = max(0, prof["level"] - 1) + sp_bonus
     sp_spent = max(0, len([n for n in unlocked if n != "origin"]))
     ap_total = min(8, prof["ascendancy_points_bonus"] + (2 if prof["level"] >= 35 else 0))
-    ap_spent = 0
-    if asc_id in HERO_ASCENDANCIES:
-        cost_map = {n["id"]: int(n["cost"]) for n in HERO_ASCENDANCIES[asc_id]["nodes"]}
-        ap_spent = sum(cost_map.get(nid, 0) for nid in asc_nodes)
+    ap_spent = sum(_asc_entry_cost(entry) for entry in asc_map.values())
 
     return {
         "unlocked_nodes": unlocked,
         "ascendancy_id": asc_id,
         "ascendancy_nodes": asc_nodes,
+        "ascendancy_map": asc_map,
         "reset_count": resets,
         "reset_cost": skill_reset_cost(resets),
         "skill_points_total": sp_total,
@@ -200,23 +240,29 @@ def unlock_ascendancy_node(user_id: int, asc_id: str, node_id: str) -> dict:
     asc = HERO_ASCENDANCIES.get(asc_id)
     if not asc:
         return {"ok": False, "error": "Восхождение не найдено"}
+    hero_id = asc.get("hero_id") or asc.get("hero") or ""
     st = get_talents_state(uid)
-    if st["ascendancy_id"] and st["ascendancy_id"] != asc_id:
-        return {"ok": False, "error": "Уже выбрано другое Восхождение (сбросьте дерево)"}
+    asc_map = st["ascendancy_map"]
+    entry = asc_map.get(hero_id) or {"id": "", "nodes": []}
+    cur_nodes = list(entry.get("nodes") or [])
+    if entry.get("id") and entry["id"] != asc_id and cur_nodes:
+        return {"ok": False, "error": "Сначала сбросьте Восхождение этого героя"}
     target = next((n for n in asc["nodes"] if n["id"] == node_id), None)
     if not target:
         return {"ok": False, "error": "Узел Восхождения не найден"}
-    if node_id in st["ascendancy_nodes"]:
+    if node_id in cur_nodes:
         return {"ok": False, "error": "Уже открыто"}
-    if target["requires"] and not any(req in st["ascendancy_nodes"] for req in target["requires"]):
+    if target["requires"] and not any(req in cur_nodes for req in target["requires"]):
         return {"ok": False, "error": "Откройте предыдущий узел Восхождения"}
     if st["ascendancy_points_avail"] < int(target["cost"]):
         return {"ok": False, "error": "Недостаточно очков Восхождения"}
-    new_asc_nodes = st["ascendancy_nodes"] + [node_id]
+    asc_map[hero_id] = {"id": asc_id, "nodes": cur_nodes + [node_id]}
+    prof = get_or_create_meta_profile(uid)
+    active = asc_map.get(prof["active_hero"] or "tanya") or {"id": "", "nodes": []}
     _db_run(
-        "UPDATE player_talents SET ascendancy_id=%s, ascendancy_nodes=%s, updated_at=CURRENT_TIMESTAMP WHERE user_id=%s;",
-        "UPDATE player_talents SET ascendancy_id=?, ascendancy_nodes=?, updated_at=CURRENT_TIMESTAMP WHERE user_id=?;",
-        (asc_id, json.dumps(new_asc_nodes), uid),
+        "UPDATE player_talents SET ascendancy_map=%s, ascendancy_id=%s, ascendancy_nodes=%s, updated_at=CURRENT_TIMESTAMP WHERE user_id=%s;",
+        "UPDATE player_talents SET ascendancy_map=?, ascendancy_id=?, ascendancy_nodes=?, updated_at=CURRENT_TIMESTAMP WHERE user_id=?;",
+        (json.dumps(asc_map, ensure_ascii=False), active["id"], json.dumps(active["nodes"], ensure_ascii=False), uid),
     )
     return {"ok": True, "talents": get_talents_state(uid)}
 
@@ -235,23 +281,23 @@ def reset_talents(user_id: int) -> dict:
         (new_bal, uid),
     )
     _db_run(
-        "UPDATE player_talents SET unlocked_nodes=%s, ascendancy_id='', ascendancy_nodes='[]', reset_count=%s, updated_at=CURRENT_TIMESTAMP WHERE user_id=%s;",
-        "UPDATE player_talents SET unlocked_nodes=?, ascendancy_id='', ascendancy_nodes='[]', reset_count=?, updated_at=CURRENT_TIMESTAMP WHERE user_id=?;",
+        "UPDATE player_talents SET unlocked_nodes=%s, ascendancy_id='', ascendancy_nodes='[]', ascendancy_map='{}', reset_count=%s, updated_at=CURRENT_TIMESTAMP WHERE user_id=%s;",
+        "UPDATE player_talents SET unlocked_nodes=?, ascendancy_id='', ascendancy_nodes='[]', ascendancy_map='{}', reset_count=?, updated_at=CURRENT_TIMESTAMP WHERE user_id=?;",
         ('["origin"]', st["reset_count"] + 1, uid),
     )
     return {"ok": True, "tugriki": new_bal, "talents": get_talents_state(uid)}
 
 
-def unlock_hero(user_id: int, hero_id: str) -> dict:
+def unlock_hero(user_id: int, hero_id: str, *, free: bool = False) -> dict:
     uid = int(user_id)
     if hero_id not in _VALID_HERO_IDS:
         return {"ok": False, "error": "Неизвестный герой"}
     prof = get_or_create_meta_profile(uid)
     if hero_id in prof["unlocked_heroes"]:
         return {"ok": False, "error": "Герой уже открыт"}
-    if prof["tugriki"] < HERO_UNLOCK_COST:
+    if not free and prof["tugriki"] < HERO_UNLOCK_COST:
         return {"ok": False, "error": f"Нужно {HERO_UNLOCK_COST} Тугриков"}
-    new_bal = prof["tugriki"] - HERO_UNLOCK_COST
+    new_bal = prof["tugriki"] if free else prof["tugriki"] - HERO_UNLOCK_COST
     new_heroes = prof["unlocked_heroes"] + [hero_id]
     _save_meta_fields(
         uid, prof["xp"], prof["level"], new_bal, new_heroes, prof["story_cleared_tanya"],
@@ -296,7 +342,13 @@ def award_run_rewards(
     stage: int = 0,
     endless_wave: int = 0,
     is_starter_lv1: bool = False,
+    battle_won: bool = False,
+    enemy_kind: str = "",
+    synergies_triggered: int = 0,
+    summons_spawned: int = 0,
+    starter_lv1: bool = False,
 ) -> dict:
+    damage = min(max(0, int(damage)), 100000)
     uid = int(user_id)
     prof = get_or_create_meta_profile(uid)
     talents = get_talents_state(uid)
@@ -305,10 +357,11 @@ def award_run_rewards(
     base_xp = damage_to_xp(damage, mode)
     gained_xp = int(round(base_xp * (1.0 + float(t_stats.get("xp_pct", 0.0)))))
 
+    from game_data.story import STORY_TUGRIKI_BY_STAGE
     from game_data.skills_tree import MODE_COEFFICIENTS
     coef = float(MODE_COEFFICIENTS.get(mode, 1.0))
     if mode == "story":
-        raw_tug = max(15, int(stage) * 30 + (180 if won else 0))
+        raw_tug = int(STORY_TUGRIKI_BY_STAGE.get(max(1, int(stage)), 80)) if won else 0
     elif mode == "endless":
         raw_tug = max(20, int(endless_wave or stage) * 28)
     elif mode in ("event_active", "event_archive"):
@@ -337,23 +390,40 @@ def award_run_rewards(
     if mode == "event_active":
         stats["sonya_runs"] = int(stats.get("sonya_runs", 0)) + 1
 
-    cleared_tanya = prof["story_cleared_tanya"] or (mode == "story" and won)
+    cleared_tanya = prof["story_cleared_tanya"] or (mode == "story" and won and int(stage) >= 8)
     ap_bonus = prof["ascendancy_points_bonus"]
     if cleared_tanya and ap_bonus < 2:
         ap_bonus = 2
 
-    new_bal = prof["tugriki"] + gained_tugriki
+    first_clear_bonus = 0
+    if mode == "story" and won and int(stage) >= 8 and not prof["story_cleared_tanya"]:
+        first_clear_bonus = 600
+
+    new_bal = prof["tugriki"] + gained_tugriki + first_clear_bonus
     _save_meta_fields(
         uid, xp, lv, new_bal, prof["unlocked_heroes"], cleared_tanya,
         prof["selected_cosmetics"], prof["owned_cosmetics"], stats, ap_bonus,
     )
 
     from .achievements import sync_achievement_metrics
+    from .allies import award_ally_xp
+    ally_xp = 0
+    if battle_won and enemy_kind == "creep":
+        ally_xp = 5
+    elif battle_won and enemy_kind == "boss":
+        ally_xp = 20
+    elif battle_won and mode in ("event_active", "event_archive"):
+        ally_xp = 30
+    award_ally_xp(uid, prof.get("active_allies", []), ally_xp)
     inc = {"total_damage": max(0, int(damage))}
     mx = {"max_endless_wave": int(stats.get("max_endless_wave", 0))}
+    if synergies_triggered:
+        inc["synergies_triggered"] = synergies_triggered
+    if summons_spawned:
+        inc["summons_spawned"] = summons_spawned
     if mode == "story" and won:
         inc["story_wins"] = 1
-        if is_starter_lv1:
+        if starter_lv1 or is_starter_lv1:
             inc["starter_lv1_story_win"] = 1
     if mode == "event_active":
         inc["sonya_runs"] = 1
@@ -417,8 +487,8 @@ def admin_meta_action(user_id: int, action: str) -> str:
     if action == "reset_tree":
         get_talents_state(uid)
         _db_run(
-            "UPDATE player_talents SET unlocked_nodes=%s, ascendancy_id='', ascendancy_nodes='[]', reset_count=0, updated_at=CURRENT_TIMESTAMP WHERE user_id=%s;",
-            "UPDATE player_talents SET unlocked_nodes=?, ascendancy_id='', ascendancy_nodes='[]', reset_count=0, updated_at=CURRENT_TIMESTAMP WHERE user_id=?;",
+            "UPDATE player_talents SET unlocked_nodes=%s, ascendancy_id='', ascendancy_nodes='[]', ascendancy_map='{}', reset_count=0, updated_at=CURRENT_TIMESTAMP WHERE user_id=%s;",
+            "UPDATE player_talents SET unlocked_nodes=?, ascendancy_id='', ascendancy_nodes='[]', ascendancy_map='{}', reset_count=0, updated_at=CURRENT_TIMESTAMP WHERE user_id=?;",
             ('["origin"]', uid),
         )
         return "Дерево и Восхождение сброшены (счётчик сбросов = 0)"

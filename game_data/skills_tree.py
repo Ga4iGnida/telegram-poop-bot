@@ -14,9 +14,9 @@ HERO_ROSTER_META = [
     {"id": "tanya", "name": "Таня", "role": "Физ. урон / Стул / Ярость", "starter": True, "price": 0, "avatar": "/game/assets/chars/tanya.jpg"},
     {"id": "rita", "name": "Рита", "role": "Вампиризм / Тёмный урон", "starter": False, "price": HERO_UNLOCK_COST, "avatar": "/game/assets/chars/rita.jpg"},
     {"id": "liza", "name": "Лиза", "role": "Токсик / Яд / Снятие щитов", "starter": False, "price": HERO_UNLOCK_COST, "avatar": "/game/assets/chars/liza.jpg"},
-    {"id": "artem", "name": "Артём", "role": "Похуизм / Стойкость / Контр", "starter": False, "price": HERO_UNLOCK_COST, "avatar": "/game/assets/chars/tanya.jpg"},
-    {"id": "jenya", "name": "Женя", "role": "Крит / Эмоциональный риск", "starter": False, "price": HERO_UNLOCK_COST, "avatar": "/game/assets/chars/tanya.jpg"},
-    {"id": "ruslan", "name": "Руслан", "role": "Штрафы / ОД и КД / +1 Лега", "starter": False, "price": HERO_UNLOCK_COST, "avatar": "/game/assets/chars/tanya.jpg"},
+    {"id": "artem", "name": "Артём", "role": "Похуизм / Стойкость / Контр", "starter": False, "price": HERO_UNLOCK_COST, "avatar": "/game/assets/chars/artem_hero.jpg"},
+    {"id": "jenya", "name": "Женя", "role": "Крит / Эмоциональный риск", "starter": False, "price": HERO_UNLOCK_COST, "avatar": "/game/assets/chars/jenya_hero.jpg"},
+    {"id": "ruslan", "name": "Руслан", "role": "Штрафы / ОД и КД / +1 Лега", "starter": False, "price": HERO_UNLOCK_COST, "avatar": "/game/assets/chars/ruslan_hero.jpg"},
 ]
 
 

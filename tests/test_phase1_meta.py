@@ -126,6 +126,25 @@ def test_daily_shop_and_genshin_pity_and_max_card_refund(isolated_db):
     assert database.get_or_create_meta_profile(uid)["tugriki"] == bal_before + 15
 
 
+def test_story_reward_table_and_first_clear(isolated_db):
+    uid = 777006
+    database.award_run_rewards(uid, damage=500, mode="story", won=True, stage=1)
+    prof = database.get_or_create_meta_profile(uid)
+    assert prof["tugriki"] == 80, "Stage 1 win must pay 80 Tugriki"
+    assert prof["stats"]["story_wins"] == 1
+
+    database.award_run_rewards(uid, damage=500, mode="story", won=True, stage=2)
+    assert database.get_or_create_meta_profile(uid)["tugriki"] == 175, "Stage 2 must add 95"
+
+    database.award_run_rewards(uid, damage=500, mode="story", won=True, stage=8)
+    prof = database.get_or_create_meta_profile(uid)
+    assert prof["tugriki"] == 175 + 240 + 600, "First stage-8 clear must add +600"
+    assert prof["story_cleared_tanya"]
+
+    database.award_run_rewards(uid, damage=500, mode="story", won=True, stage=8)
+    assert database.get_or_create_meta_profile(uid)["tugriki"] == 175 + 240 + 600 + 240, "No second first-clear bonus"
+
+
 def test_achievements_claim(isolated_db):
     uid = 777003
     database.award_run_rewards(uid, damage=6000, mode="story", won=True, stage=8, is_starter_lv1=True)
@@ -163,6 +182,40 @@ async def test_phase1_http_endpoints(isolated_db):
         assert r3.status == 200
         d3 = await r3.json()
         assert d3["ok"] and "jenya" in d3["profile"]["unlocked_heroes"]
+
+
+def test_per_hero_ascendancy_map(isolated_db):
+    uid = 777006
+    database.admin_update_meta(uid, "ascendancy_points_bonus", 8)
+    database.add_tugriki(uid, 200)
+    r1 = database.unlock_ascendancy_node(uid, "tanya_bouncer", "tanya_bouncer_1")
+    assert r1["ok"], r1
+    r2 = database.unlock_ascendancy_node(uid, "artem_wholesale_mgr", "artem_wholesale_mgr_1")
+    assert r2["ok"], r2
+    tl = database.get_talents_state(uid)
+    assert set(tl["ascendancy_map"]) == {"tanya", "artem"}
+    assert tl["ascendancy_points_spent"] == 2
+    # One ascension per hero: a different Tanya ascension cannot coexist with allocated nodes
+    bad = database.unlock_ascendancy_node(uid, "tanya_psych", "tanya_psych_1")
+    assert not bad["ok"], "Second ascension for the same hero must be rejected"
+    assert database.reset_talents(uid)["ok"]
+    assert database.get_talents_state(uid)["ascendancy_map"] == {}
+
+
+def test_ascendancy_stats_follow_active_hero(isolated_db):
+    uid = 777007
+    database.admin_update_meta(uid, "ascendancy_points_bonus", 8)
+    database.unlock_hero(uid, "jenya", free=True)
+    r = database.unlock_ascendancy_node(uid, "jenya_altruist", "jenya_altruist_1")
+    assert r["ok"], r
+    assert database.get_or_create_meta_profile(uid)["active_hero"] == "tanya"
+    stats = database.get_talents_state(uid)["computed_stats"]
+    assert "crit" not in stats, "Jenya ascendancy stat leaked onto Tanya"
+
+    from db.allies import set_active_loadout
+    assert set_active_loadout(uid, "jenya", ["liza", "rita"])["ok"]
+    stats = database.get_talents_state(uid)["computed_stats"]
+    assert stats.get("crit") == 0.12
 
 
 def test_admin_meta_controls(isolated_db):

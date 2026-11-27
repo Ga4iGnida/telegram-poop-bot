@@ -1,6 +1,18 @@
 // Module: deck.js
+function findCardDef(cardId) {
+  if (CONFIG && CONFIG.cards && CONFIG.cards[cardId]) return CONFIG.cards[cardId];
+  if (CONFIG && CONFIG.heroes) {
+    for (const h of Object.values(CONFIG.heroes)) {
+      const uc = (h.unique_cards || []).find((x) => x.id === cardId);
+      if (uc) return uc;
+    }
+  }
+  return null;
+}
+
 function getCardView(cardId, explicitLvl = null) {
-  const card = CONFIG.cards[cardId];
+  const card = findCardDef(cardId);
+  if (!card) return { id: cardId, name: cardId, cost: 1, type: "attack", lvl: 1, stats: {}, short_desc: "", desc: "", displayName: cardId };
   const lvl = explicitLvl || getCardLevel(cardId);
   const st = (card.levels && card.levels[Math.max(0, Math.min(card.levels.length - 1, lvl - 1))]) || {};
   return {
@@ -13,6 +25,31 @@ function getCardView(cardId, explicitLvl = null) {
   };
 }
 
+function getActiveHeroId(mode = "story") {
+  let hid = (META && META.profile && META.profile.active_hero) || "tanya";
+  if (mode === "story" && META && META.profile && !META.profile.story_cleared_tanya) hid = "tanya";
+  return (CONFIG && CONFIG.heroes && CONFIG.heroes[hid]) ? hid : "tanya";
+}
+
+function getActiveHeroObj(mode = "story") {
+  const hid = getActiveHeroId(mode);
+  return (CONFIG && CONFIG.heroes && CONFIG.heroes[hid]) || CONFIG.hero;
+}
+
+function getActiveAllies(heroId = null) {
+  const hid = heroId || getActiveHeroId("endless");
+  const raw = (META && META.profile && META.profile.active_allies) || ["liza", "rita"];
+  const allIds = Object.keys((CONFIG && CONFIG.allies) || { liza: 1, rita: 1 });
+  const res = [];
+  raw.forEach((aid) => {
+    if (allIds.includes(aid) && aid !== hid && !res.includes(aid) && res.length < 2) res.push(aid);
+  });
+  allIds.forEach((aid) => {
+    if (aid !== hid && !res.includes(aid) && res.length < 2) res.push(aid);
+  });
+  return res;
+}
+
 let SERVER_SAVED_RUN = null;
 
 function getRunSaveKey() {
@@ -20,34 +57,66 @@ function getRunSaveKey() {
   return `tanya_saved_run_${uid}`;
 }
 
-function saveRunProgress() {
+function getRaidSaveKey() {
+  const uid = (PLAYER && PLAYER.user_id) ? PLAYER.user_id : "guest";
+  return `tanya_raid_saved_run_${uid}`;
+}
+
+// Пул рейда считается за сутки UTC+7 — тот же день, что в db/events.py.
+function raidDayKey() {
+  return new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+}
+
+function buildRunSavePayload() {
+  return {
+    v: 1,
+    mode: state.mode || "story",
+    endlessWave: state.endlessWave || 1,
+    stageIndex: state.stageIndex || 0,
+    waveIndex: state.waveIndex || 0,
+    score: state.score || 0,
+    totalTurns: state.totalTurns || 0,
+    totalDamage: state.totalDamage || 0,
+    deck: state.deck || [],
+    cardLevels: state.cardLevels || {},
+    hero: state.hero,
+    allies: state.allies,
+    boss: state.boss,
+    drawPile: state.drawPile || [],
+    hand: state.hand || [],
+    discardPile: state.discardPile || [],
+    lockedCardIdx: state.lockedCardIdx ?? -1,
+    battleTurn: state.battleTurn || 1,
+    pendingReward: state.pendingReward || null,
+    heroId: state.heroId || "tanya",
+    activeAllies: state.activeAllies || [],
+    items: state.items || [],
+    summons: state.summons || [],
+    enemySummons: state.enemySummons || [],
+    lastPlayedCardId: state.lastPlayedCardId || null,
+    cardCooldowns: state.cardCooldowns || {},
+    costMods: state.costMods || {},
+    itemRerollUsed: !!state._itemRerollUsed,
+    synergiesTriggered: state.synergiesTriggered || 0,
+    ts: Date.now()
+  };
+}
+
+function saveRunProgress(localOnly) {
   if (!state || !state.hero || state.hero.hp <= 0) return;
   if (state.mode === "raid") {
-    syncRaidToServer(false);
+    // Отдельный ключ: серверный сейв истории не должен затирать рейд на загрузке.
+    try {
+      const payload = buildRunSavePayload();
+      if (state.raid) payload.raid = { ...state.raid, eventId: RAID_STATE ? RAID_STATE.event_id : null };
+      payload.dayKey = raidDayKey();
+      localStorage.setItem(getRaidSaveKey(), JSON.stringify(payload));
+    } catch (_) {}
+    if (localOnly !== true) syncRaidToServer(false);
     return;
   }
   try {
-    const payload = {
-      v: 1,
-      mode: state.mode || "story",
-      endlessWave: state.endlessWave || 1,
-      stageIndex: state.stageIndex || 0,
-      waveIndex: state.waveIndex || 0,
-      score: state.score || 0,
-      totalTurns: state.totalTurns || 0,
-      totalDamage: state.totalDamage || 0,
-      deck: state.deck || [],
-      cardLevels: state.cardLevels || {},
-      hero: state.hero,
-      allies: state.allies,
-      boss: state.boss,
-      drawPile: state.drawPile || [],
-      hand: state.hand || [],
-      discardPile: state.discardPile || [],
-      lockedCardIdx: state.lockedCardIdx ?? -1,
-      battleTurn: state.battleTurn || 1,
-      pendingReward: state.pendingReward || null
-    };
+    const payload = buildRunSavePayload();
     SERVER_SAVED_RUN = payload;
     localStorage.setItem(getRunSaveKey(), JSON.stringify(payload));
     if (TOKEN && typeof fetch === "function") {
@@ -76,10 +145,23 @@ function loadSavedRun() {
   }
 }
 
+function loadRaidSavedRun() {
+  try {
+    const raw = localStorage.getItem(getRaidSaveKey());
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || !data.hero || data.hero.hp <= 0 || !data.boss || !data.raid) return null;
+    return data;
+  } catch (_) {
+    return null;
+  }
+}
+
 function clearSavedRun() {
   SERVER_SAVED_RUN = null;
   try {
     localStorage.removeItem(getRunSaveKey());
+    localStorage.removeItem(getRaidSaveKey());
   } catch (_) {}
   if (TOKEN && typeof fetch === "function") {
     try {
@@ -98,6 +180,15 @@ function updateContinueButton() {
   const btn = $("btn-continue-run");
   const lbl = $("btn-continue-label");
   if (!btn) return;
+  const raidSaved = loadRaidSavedRun();
+  if (raidSaved && RAID_STATE && RAID_STATE.active) {
+    btn.classList.remove("hidden");
+    if (lbl) {
+      const hpTxt = `${raidSaved.hero.hp}/${raidSaved.hero.maxHp} HP`;
+      lbl.textContent = `ПРОДОЛЖИТЬ (РЕЙД · КЕНТОВ ${raidSaved.raid.kentsKilled || 0} · ${hpTxt})`;
+    }
+    return;
+  }
   const saved = loadSavedRun();
   if (!saved) {
     btn.classList.add("hidden");
@@ -112,24 +203,81 @@ function updateContinueButton() {
   }
 }
 
-function resumeSavedRun() {
-  const saved = loadSavedRun();
-  if (!saved) return;
+function applySavedRunState(saved) {
   state = {
     ...saved,
     busy: false
   };
+  state.heroId = state.heroId || "tanya";
+  state.activeAllies = state.activeAllies || [];
+  state.items = state.items || [];
+  state.summons = state.summons || [];
+  state.enemySummons = state.enemySummons || [];
+  state.lastPlayedCardId = state.lastPlayedCardId || null;
+  state.cardCooldowns = state.cardCooldowns || {};
+  state.costMods = state.costMods || {};
+  state._itemRerollUsed = !!saved.itemRerollUsed;
+  state.synergiesTriggered = state.synergiesTriggered || 0;
+  // renderBattle сбрасывает суммонов при смене ссылки на босса — после релоада сохраняем их.
+  state._summonBossRef = state.boss;
   selectedHandIdx = null;
   previewingUlt = false;
   dealAnimationNeeded = false;
+}
+
+function showResumedBattle() {
   if (state.pendingReward) {
     openRewardScreen(state.pendingReward, state.pendingReward.earned || 0);
-  } else {
-    sortHandCards();
-    showScreen("battle");
-    renderBattle();
-    logMsg("Прогресс забега восстановлен!");
+    return;
   }
+  sortHandCards();
+  showScreen("battle");
+  try { if (typeof renderSummons === "function") renderSummons(); } catch (_) {}
+  renderBattle();
+  logMsg("Прогресс забега восстановлен!");
+}
+
+async function resumeSavedRun() {
+  const raidSaved = loadRaidSavedRun();
+  if (raidSaved) {
+    applySavedRunState(raidSaved);
+    state.raid.bonuses = state.raid.bonuses || {};
+    await refreshRaidStateFromServer();
+    if (!RAID_STATE || RAID_STATE.active === false || (RAID_STATE.current_hp ?? 1) <= 0
+      || RAID_STATE.event_id !== raidSaved.raid.eventId) {
+      clearSavedRun();
+      return;
+    }
+    // Пул идёт за сутки UTC+7: вчерашний урон сервер не зачтёт (max(0, run_damage - prev_daily)).
+    if (raidSaved.dayKey !== raidDayKey()) state.raid.runDamage = 0;
+    if (state.boss && !state.boss.isKent) {
+      const srvHp = Math.max(0, RAID_STATE.current_hp ?? state.boss.hp);
+      state.boss.hp = Math.min(state.boss.hp, srvHp);
+    }
+    syncBossRaidPhaseUI();
+    startRaidFeedPolling();
+    const missingSpins = Math.max(0, (state.raid.kentsKilled || 0) - (state.raid.rouletteHistory || []).length);
+    if (missingSpins > 0) {
+      state.busy = true;
+      renderBattle();
+      openRaidRoulette({
+        catchupLeft: missingSpins,
+        catchupTotal: missingSpins,
+        onDone: () => {
+          state.busy = false;
+          state.hero.energy = state.hero.maxEnergy + (state.raid.bonuses.energy || 0);
+          state.hero.block = state.raid.bonuses.turn_block || 0;
+          renderBattle();
+        }
+      });
+    }
+    showResumedBattle();
+    return;
+  }
+  const saved = loadSavedRun();
+  if (!saved) return;
+  applySavedRunState(saved);
+  showResumedBattle();
 }
 
 function getDefaultStarterDeck() {
@@ -144,7 +292,12 @@ function getDefaultStarterDeck() {
 }
 
 function getDefaultStarterDeckObj() {
-  return { cards: getDefaultStarterDeck(), legendary: null };
+  return { cards: getDefaultStarterDeck(), legendary: null, extraLegendary: null };
+}
+
+function getExtraLegendarySlots() {
+  const h = getActiveHeroObj("endless") || {};
+  return (h.extra_legendary_slots || 0) >= 1 ? 1 : 0;
 }
 
 function getDeckSaveKey() {
@@ -152,42 +305,43 @@ function getDeckSaveKey() {
   return `tanya_custom_deck_${uid}`;
 }
 
+// META.cards = { cardId: level }; starters are inserted into player_cards by the server.
+// META missing → only starter cards are considered owned.
+function isCardOwned(cardId) {
+  if (META && META.cards) return Object.prototype.hasOwnProperty.call(META.cards, cardId);
+  if (!CONFIG || !CONFIG.cards) return false;
+  return !!(CONFIG.cards[cardId] && CONFIG.cards[cardId].starter);
+}
+
 function normalizeCustomDeck(rawObj) {
   const fallback = getDefaultStarterDeckObj();
   if (!CONFIG || !CONFIG.cards || !rawObj) return fallback;
+  const cards = [];
+  const legs = [];
+  const takeLeg = (cid) => {
+    if (!cid || legs.includes(cid) || legs.length >= 1 + getExtraLegendarySlots()) return;
+    const c = CONFIG.cards[cid];
+    if (!c || c.rarity !== "legendary" || !isCardOwned(cid)) return;
+    legs.push(cid);
+  };
+  const takeCard = (cid) => {
+    const c = CONFIG.cards[cid];
+    if (!c) return;
+    if (c.rarity === "legendary") return takeLeg(cid);
+    if (cards.length >= 10 || !isCardOwned(cid)) return;
+    if (cards.filter((x) => x === cid).length >= 2) return;
+    cards.push(cid);
+  };
   if (Array.isArray(rawObj)) {
-    const cards = [];
-    let legendary = null;
-    for (const cid of rawObj) {
-      const c = CONFIG.cards[cid];
-      if (!c) return fallback;
-      if (c.rarity === "legendary") {
-        if (legendary) return fallback;
-        legendary = cid;
-      } else {
-        cards.push(cid);
-      }
-    }
-    if (cards.length !== 10) return fallback;
-    return { cards, legendary };
+    rawObj.forEach(takeCard);
+  } else if (typeof rawObj === "object" && Array.isArray(rawObj.cards)) {
+    takeLeg(rawObj.legendary);
+    takeLeg(rawObj.extraLegendary);
+    rawObj.cards.forEach(takeCard);
+  } else {
+    return fallback;
   }
-  if (typeof rawObj === "object" && Array.isArray(rawObj.cards)) {
-    const cards = [];
-    for (const cid of rawObj.cards) {
-      const c = CONFIG.cards[cid];
-      if (!c || c.rarity === "legendary") return fallback;
-      cards.push(cid);
-    }
-    if (cards.length !== 10) return fallback;
-    let legendary = null;
-    if (rawObj.legendary) {
-      const lc = CONFIG.cards[rawObj.legendary];
-      if (!lc || lc.rarity !== "legendary") return fallback;
-      legendary = rawObj.legendary;
-    }
-    return { cards, legendary };
-  }
-  return fallback;
+  return { cards, legendary: legs[0] || null, extraLegendary: legs[1] || null };
 }
 
 function loadCustomDeck() {
@@ -205,13 +359,15 @@ function loadCustomDeck() {
 function getStartingDeckList(forceTut = false) {
   if (forceTut) return getDefaultStarterDeck();
   const d = loadCustomDeck();
-  return d.legendary ? [...d.cards, d.legendary] : d.cards.slice();
+  const legs = [d.legendary, d.extraLegendary].filter(Boolean);
+  return [...d.cards, ...legs];
 }
 
 function saveCustomDeck(deckObj) {
   const payload = {
     cards: Array.isArray(deckObj.cards) ? deckObj.cards.slice() : [],
-    legendary: deckObj.legendary || null
+    legendary: deckObj.legendary || null,
+    extraLegendary: deckObj.extraLegendary || null
   };
   try {
     localStorage.setItem(getDeckSaveKey(), JSON.stringify(payload));
@@ -232,9 +388,12 @@ function updateDeckButtonLabel() {
   const lbl = $("btn-deck-label");
   if (!lbl || !CONFIG) return;
   const deck = loadCustomDeck();
-  lbl.textContent = deck.legendary
-    ? `КОЛОДА (${deck.cards.length}/10 + ЛЕГ)`
-    : `КОЛОДА (${deck.cards.length}/10)`;
+  const legCount = (deck.legendary ? 1 : 0) + (deck.extraLegendary ? 1 : 0);
+  lbl.textContent = legCount === 2
+    ? `КОЛОДА (${deck.cards.length}/10 +2 ЛЕГ)`
+    : legCount === 1
+      ? `КОЛОДА (${deck.cards.length}/10 + ЛЕГ)`
+      : `КОЛОДА (${deck.cards.length}/10)`;
 }
 
 let workingDeck = null;
@@ -256,8 +415,8 @@ function loadDeckPresets() {
       .filter((p) => p && typeof p.name === "string" && p.name.trim() && Array.isArray(p.cards) && p.cards.length === 10)
       .slice(0, 5)
       .map((p) => {
-        const norm = normalizeCustomDeck({ cards: p.cards, legendary: p.legendary || null });
-        return { name: p.name.trim().slice(0, 20), cards: norm.cards, legendary: norm.legendary };
+        const norm = normalizeCustomDeck({ cards: p.cards, legendary: p.legendary || null, extraLegendary: p.extraLegendary || null });
+        return { name: p.name.trim().slice(0, 20), cards: norm.cards, legendary: norm.legendary, extraLegendary: norm.extraLegendary };
       });
   } catch (_) {
     return [];
@@ -283,10 +442,73 @@ function showDeckPresetHint(msg) {
 
 function isSameDeckObj(a, b) {
   if (!a || !b || (a.legendary || null) !== (b.legendary || null)) return false;
+  if ((a.extraLegendary || null) !== (b.extraLegendary || null)) return false;
   if (!Array.isArray(a.cards) || !Array.isArray(b.cards) || a.cards.length !== b.cards.length) return false;
   const sa = a.cards.slice().sort().join(",");
   const sb = b.cards.slice().sort().join(",");
   return sa === sb;
+}
+
+function renderDeckLoadoutBox() {
+  const box = $("db-loadout-box");
+  if (!box || !CONFIG || !CONFIG.heroes) return;
+  const unlocked = new Set((META && META.profile && META.profile.unlocked_heroes) || ["tanya"]);
+  const activeHero = getActiveHeroId("endless");
+  const activeAllies = getActiveAllies(activeHero);
+  const alliesMeta = (META && META.allies) || {};
+  const heroObj = CONFIG.heroes[activeHero] || CONFIG.hero;
+  const uNames = (heroObj.unique_cards || []).map((c) => c.name).join(", ");
+
+  let html = `<div class="loadout-row"><span class="loadout-lbl">ГГ:</span><div class="loadout-chips">`;
+  Object.values(CONFIG.heroes).forEach((h) => {
+    const isUnl = unlocked.has(h.id);
+    const isAct = h.id === activeHero;
+    html += `<button type="button" class="loadout-chip ${isAct ? "is-active" : ""} ${!isUnl ? "is-locked" : ""}" data-lhero="${h.id}" ${!isUnl ? "disabled" : ""}>${escHtml(h.name)}${!isUnl ? " (Замок)" : ""}</button>`;
+  });
+  html += `</div></div><div class="loadout-row"><span class="loadout-lbl">Напарники (2):</span><div class="loadout-chips">`;
+  Object.values(CONFIG.allies || {}).forEach((al) => {
+    if (al.id === activeHero) return;
+    const isSel = activeAllies.includes(al.id);
+    const alLv = (alliesMeta[al.id] && alliesMeta[al.id].level) || 1;
+    html += `<button type="button" class="loadout-chip ${isSel ? "is-active" : ""}" data-lally="${al.id}">${escHtml(al.name)} (Ур.${alLv})</button>`;
+  });
+  html += `</div></div><div class="muted loadout-uniques">Уник. карты ГГ: <b>${escHtml(uNames || "—")}</b> · Пассивка: ${escHtml((heroObj.passive && heroObj.passive.desc) || "")}</div>`;
+  box.innerHTML = html;
+
+  const saveLoadout = async (newHero, newAllies) => {
+    if (!META || !META.profile) return;
+    const res = await metaApiPost("/api/game/meta/loadout", { hero_id: newHero, allies: newAllies });
+    if (res && res.ok) {
+      META.profile = res.profile;
+      META.allies = res.allies || META.allies;
+      renderDeckBuilder();
+    }
+  };
+  if (typeof box.querySelectorAll === "function") {
+    box.querySelectorAll("[data-lhero]").forEach((b) => {
+      b.onclick = () => {
+        sfx("click");
+        const nh = b.dataset.lhero;
+        const na = getActiveAllies(nh);
+        saveLoadout(nh, na);
+      };
+    });
+    box.querySelectorAll("[data-lally]").forEach((b) => {
+      b.onclick = () => {
+        sfx("click");
+        const aid = b.dataset.lally;
+        let na = activeAllies.slice();
+        if (na.includes(aid)) {
+          if (na.length <= 1) return;
+          na = na.filter((x) => x !== aid);
+        } else {
+          if (na.length >= 2) na.shift();
+          na.push(aid);
+        }
+        saveLoadout(activeHero, na);
+      };
+    });
+  }
 }
 
 function renderDeckPresets() {
@@ -310,10 +532,10 @@ function renderDeckPresets() {
     const loadBtn = document.createElement("button");
     loadBtn.type = "button";
     loadBtn.className = "db-preset-load";
-    loadBtn.textContent = p.legendary ? `${p.name} [+ЛЕГ]` : p.name;
+    loadBtn.textContent = p.extraLegendary ? `${p.name} [+2]` : p.legendary ? `${p.name} [+ЛЕГ]` : p.name;
     loadBtn.onclick = () => {
       sfx("cardSelect");
-      workingDeck = { cards: p.cards.slice(), legendary: p.legendary || null };
+      workingDeck = { cards: p.cards.slice(), legendary: p.legendary || null, extraLegendary: p.extraLegendary || null };
       saveCustomDeck(workingDeck);
       renderDeckBuilder();
       showDeckPresetHint(`Колода «${p.name}» выбрана!`);
@@ -351,10 +573,12 @@ function saveCurrentDeckAsPreset() {
   }
   const presets = loadDeckPresets();
   const existingIdx = presets.findIndex((p) => p.name.toLowerCase() === rawName.toLowerCase());
+  const norm = normalizeCustomDeck(workingDeck);
   const entry = {
     name: rawName,
-    cards: workingDeck.cards.slice(),
-    legendary: workingDeck.legendary || null
+    cards: norm.cards,
+    legendary: norm.legendary,
+    extraLegendary: norm.extraLegendary
   };
   if (existingIdx >= 0) {
     presets[existingIdx] = entry;
@@ -378,16 +602,26 @@ function matchesDeckFilter(card, filterKey) {
   if (filterKey === "all") return true;
   if (filterKey === "legendary") return isLeg;
   if (isLeg) return false;
-  if (filterKey === "support") return card.type === "support" || card.type === "heal";
-  return card.type === filterKey;
+  const types = {
+    attack: ["attack"],
+    defense: ["defense"],
+    toxic: ["toxic", "debuff"],
+    control: ["control"],
+    tactic: ["tactic"],
+    support: ["support", "heal"],
+    summon: ["summon"]
+  };
+  const list = types[filterKey];
+  return list ? list.includes(card.type) : card.type === filterKey;
 }
 
 function renderDeckBuilder() {
   if (!CONFIG || !CONFIG.cards) return;
   if (!workingDeck || !Array.isArray(workingDeck.cards)) {
     const loaded = loadCustomDeck();
-    workingDeck = { cards: loaded.cards.slice(), legendary: loaded.legendary || null };
+    workingDeck = { cards: loaded.cards.slice(), legendary: loaded.legendary || null, extraLegendary: loaded.extraLegendary || null };
   }
+  if (workingDeck.extraLegendary && !getExtraLegendarySlots()) workingDeck.extraLegendary = null;
   const list = $("deckbuilder-list");
   if (!list) return;
   list.innerHTML = "";
@@ -404,7 +638,10 @@ function renderDeckBuilder() {
   });
 
   if ($("db-count-badge")) $("db-count-badge").textContent = `Обычные: ${workingDeck.cards.length} / 10`;
-  if ($("db-leg-badge")) $("db-leg-badge").textContent = `Легенда: ${workingDeck.legendary ? 1 : 0} / 1`;
+  const legMax = 1 + getExtraLegendarySlots();
+  const legCount = (workingDeck.legendary ? 1 : 0) + (workingDeck.extraLegendary ? 1 : 0);
+  if ($("db-leg-badge")) $("db-leg-badge").textContent = `Легенда: ${legCount} / ${legMax}`;
+  renderDeckLoadoutBox();
   renderDeckPresets();
 
   const allCards = Object.values(CONFIG.cards).slice().sort((a, b) => {
@@ -412,12 +649,12 @@ function renderDeckBuilder() {
     const bl = b.rarity === "legendary" ? 0 : 1;
     if (al !== bl) return al - bl;
     return (a.cost || 0) - (b.cost || 0);
-  }).filter((c) => matchesDeckFilter(c, dbFilter));
+  }).filter((c) => matchesDeckFilter(c, dbFilter) && isCardOwned(c.id));
 
   allCards.forEach((c) => {
     const isLeg = c.rarity === "legendary";
     const pickedCount = isLeg
-      ? (workingDeck.legendary === c.id ? 1 : 0)
+      ? ((workingDeck.legendary === c.id || workingDeck.extraLegendary === c.id) ? 1 : 0)
       : workingDeck.cards.filter((id) => id === c.id).length;
 
     const wrap = document.createElement("div");
@@ -451,8 +688,18 @@ function renderDeckBuilder() {
 
       const toggleLeg = () => {
         if (workingDeck.legendary === c.id) {
-          workingDeck.legendary = null;
+          workingDeck.legendary = workingDeck.extraLegendary || null;
+          workingDeck.extraLegendary = null;
           sfx("cardCancel");
+        } else if (workingDeck.extraLegendary === c.id) {
+          workingDeck.extraLegendary = null;
+          sfx("cardCancel");
+        } else if (!workingDeck.legendary) {
+          workingDeck.legendary = c.id;
+          sfx("cardSelect");
+        } else if (getExtraLegendarySlots() && !workingDeck.extraLegendary) {
+          workingDeck.extraLegendary = c.id;
+          sfx("cardSelect");
         } else {
           workingDeck.legendary = c.id;
           sfx("cardSelect");
@@ -490,7 +737,7 @@ function renderDeckBuilder() {
       addBtn.type = "button";
       addBtn.className = "db-step-btn";
       addBtn.textContent = "+";
-      addBtn.disabled = workingDeck.cards.length >= 10;
+      addBtn.disabled = workingDeck.cards.length >= 10 || pickedCount >= 2;
       ctrls.appendChild(subBtn);
       ctrls.appendChild(countPill);
       ctrls.appendChild(addBtn);
@@ -502,6 +749,11 @@ function renderDeckBuilder() {
       const addCopy = () => {
         if (workingDeck.cards.length >= 10) {
           sfx("cardCancel");
+          return;
+        }
+        if (workingDeck.cards.filter((id) => id === c.id).length >= 2) {
+          sfx("cardCancel");
+          showDeckPresetHint("Максимум 2 копии");
           return;
         }
         workingDeck.cards.push(c.id);

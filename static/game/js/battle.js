@@ -1,4 +1,21 @@
 // Module: battle.js
+function T(key) {
+  return Number(((META && META.talents && META.talents.computed_stats) || {})[key] || 0);
+}
+
+function maxDebuffTurns(n) {
+  const cap = T("max_debuff_turns");
+  return cap > 0 ? Math.min(n, cap) : n;
+}
+
+function debuffDur(n) {
+  return n > 0 ? n + Math.round(T("debuff_duration")) : n;
+}
+
+function cardStunChance(base) {
+  return Math.min(0.95, (Number(base) || 0) + T("stun_bonus"));
+}
+
 function cycleHandSort() {
   const order = ["none", "cost_desc", "cost_asc", "type"];
   const nextIdx = (order.indexOf(uiPrefs.handSort) + 1) % order.length;
@@ -11,6 +28,7 @@ function cycleHandSort() {
 }
 
 function drawCards(count) {
+  const drawn = [];
   for (let i = 0; i < count; i++) {
     if (state.hand.length >= 6) break;
     if (state.drawPile.length === 0) {
@@ -18,9 +36,12 @@ function drawCards(count) {
       state.drawPile = shuffle(state.discardPile);
       state.discardPile = [];
     }
-    state.hand.push(state.drawPile.pop());
+    const cid = state.drawPile.pop();
+    state.hand.push(cid);
+    drawn.push(cid);
   }
   sortHandCards();
+  return drawn;
 }
 
 function pickNextBossMove() {
@@ -57,6 +78,9 @@ function getHeroCritChance(extraCrit = 0, isPreview = false) {
   if (state && state.mode === "raid" && state.raid && state.raid.bonuses && state.raid.bonuses.crit) {
     chance += state.raid.bonuses.crit;
   }
+  chance += getItemEffect("crit_bonus");
+  chance += T("crit");
+  if (state && (state.heroId || "tanya") === "jenya") chance += 0.15;
   chance += extraCrit;
   return Math.max(0.02, Math.min(1.0, chance));
 }
@@ -78,26 +102,32 @@ function getHeroDmgMultiplier(isPreview = true) {
   return mult;
 }
 
+// Card category ("type") -> category synergy bucket. Old type aliases kept for safety.
+const SYNERGY_CAT_MAP = { toxic: "toxic", attack: "attack", defense: "guard", guard: "guard", debuff: "toxic", heal: "support", skill: "tactic" };
+
 function getCardSynergyCategory(cardId) {
-  if (cardId === "balms_6" || cardId === "tarelochnitsa" || cardId === "poop_stamp" || cardId === "pepper_spray" || cardId === "blacklist_ban" || cardId === "toxic_gossip" || cardId === "leg_venereal_storm") return "toxic";
-  if (cardId === "chair_pgvgv" || cardId === "fact" || cardId === "threat_contract" || cardId === "biysk_bar" || cardId === "nokia_3310" || cardId === "kitchen_knife" || cardId === "biysk_fist" || cardId === "leg_biysk_queen" || cardId === "leg_grandma_bat") return "attack";
-  if (cardId === "idi_v_pen" || cardId === "steal_plates" || cardId === "true_crime" || cardId === "upsell_inflave" || cardId === "pohui" || cardId === "support_tea" || cardId === "support_makeup" || cardId === "support_pep_talk" || cardId === "pelmeni_night" || cardId === "iron_nerves" || cardId === "energy_coffee" || cardId === "cassette_rewind" || cardId === "leg_iron_sisterhood" || cardId === "leg_vhs_glitch") return "guard";
-  return null;
+  const def = (typeof findCardDef === "function") ? findCardDef(cardId) : ((CONFIG && CONFIG.cards && CONFIG.cards[cardId]) || null);
+  const type = def && def.type;
+  if (!type) return null;
+  return SYNERGY_CAT_MAP[type] || type;
 }
 
 function triggerSynergyCategory(cat) {
   if (!cat || !state || !state.hero || !state.boss) return;
+  const key = SYNERGY_CAT_MAP[cat] || cat;
+  // Triple bonus exists only for the three OG buckets; other categories count nothing.
+  if (key !== "toxic" && key !== "attack" && key !== "guard") return;
   const h = state.hero;
   const b = state.boss;
   if (!h.synergy) h.synergy = { toxic: 0, attack: 0, guard: 0 };
-  h.synergy[cat] = (h.synergy[cat] || 0) + 1;
-  if (h.synergy[cat] < 3) return;
-  h.synergy[cat] = 0;
+  h.synergy[key] = (h.synergy[key] || 0) + 1;
+  if (h.synergy[key] < 3) return;
+  h.synergy[key] = 0;
 
-  if (cat === "toxic") {
+  if (key === "toxic") {
     if (b.hp > 0) {
       const extraP = 5;
-      b.poison += extraP;
+      applyBossPoison(extraP);
       b.weakTurns = Math.max(b.weakTurns, 1);
       const sd = dealDamageToBoss(6, { pierce: true, direct: false, applyDepression: false });
       spawnFloat("boss-float-layer", `СУПЕР-ЯД +${extraP}!`, "crit");
@@ -106,7 +136,7 @@ function triggerSynergyCategory(cat) {
       sfx("poison");
       logMsg(`СИНЕРГИЯ «ЯДОВИТЫЙ КОКТЕЙЛЬ»! +${extraP} Яда, -${sd} HP сквозь броню и -35% АТК врага!`);
     }
-  } else if (cat === "attack") {
+  } else if (key === "attack") {
     h.berserkReady = true;
     h.rage = Math.min(100, h.rage + 10);
     spawnFloat("hero-float-layer", "НАТИСК +30%!", "crit");
@@ -114,7 +144,7 @@ function triggerSynergyCategory(cat) {
     flashScreenOverlay("anime-speedlines", 460);
     sfx("energy");
     logMsg("СИНЕРГИЯ «БИЙСКИЙ НАТИСК»! Следующая атака: +30% урона, +20% Крита и +10% Ярости!");
-  } else if (cat === "guard") {
+  } else if (key === "guard") {
     addHeroBlock(8);
     h.energy += 1;
     spawnFloat("hero-float-layer", "+1 ОД ОБОРОНА!", "shield");
@@ -122,6 +152,326 @@ function triggerSynergyCategory(cat) {
     sfx("energy");
     logMsg("СИНЕРГИЯ «ГЛУХАЯ ОБОРОНА»! +8 Брони и +1 ОД!");
   }
+}
+
+// --- Pair synergies (spec 5.4) ---
+
+function getSynergyPair(cardA, cardB) {
+  if (!cardA || !cardB || cardA === cardB) return null;
+  const list = (CONFIG && Array.isArray(CONFIG.synergies)) ? CONFIG.synergies : [];
+  return list.find((s) => (s.a === cardA && s.b === cardB) || (s.a === cardB && s.b === cardA)) || null;
+}
+
+// --- Items / relics (run-scoped passives, spec 6.1) ---
+
+function getItemEffect(key) {
+  const items = (CONFIG && Array.isArray(CONFIG.items)) ? CONFIG.items : [];
+  const owned = (state && Array.isArray(state.items)) ? state.items : [];
+  let total = 0;
+  let obj = null;
+  owned.forEach((entry) => {
+    if (!entry) return;
+    const def = (typeof entry === "string") ? items.find((it) => it && it.id === entry) : entry;
+    if (!def) return;
+    const eff = def.effects || def.bonus || def.stats || def;
+    const val = eff ? eff[key] : undefined;
+    if (typeof val === "number") total += val;
+    else if (val && typeof val === "object") obj = obj || val;
+  });
+  if (obj) return obj;
+  const itemPower = T("item_power_pct");
+  if (!itemPower || !total) return total;
+  const scaled = total * (1 + itemPower);
+  return Math.abs(total) >= 1 ? Math.round(scaled) : scaled;
+}
+
+function reduceCooldownMap(ids, n) {
+  if (!n || !state || !state.cardCooldowns) return;
+  (ids || []).forEach((cid) => {
+    const cur = state.cardCooldowns[cid];
+    if (!cur || cur <= 0) return;
+    const next = cur - n;
+    if (next <= 0) delete state.cardCooldowns[cid];
+    else state.cardCooldowns[cid] = next;
+  });
+}
+
+function reduceHandCooldowns(n) { reduceCooldownMap(state && state.hand, n); }
+
+function reduceAllCardCooldowns(n) {
+  reduceCooldownMap(state && state.cardCooldowns ? Object.keys(state.cardCooldowns) : [], n);
+}
+
+function reduceAllyCooldowns(n) {
+  if (!n || !state || !state.allies) return;
+  Object.values(state.allies).forEach((al) => {
+    if (al.cd > 0) al.cd = Math.max(0, al.cd - n);
+  });
+}
+
+// --- Summons (spec 5.5) ---
+
+function ensureSummons() {
+  if (!state) return [];
+  if (!Array.isArray(state.summons)) state.summons = [];
+  return state.summons;
+}
+
+function summonTagVal(s, tag) {
+  const t = s && s.tags;
+  if (!t) return 0;
+  if (Array.isArray(t)) return t.includes(tag) ? 1 : 0;
+  if (typeof t === "string") return t === tag ? 1 : 0;
+  const v = t[tag];
+  return (typeof v === "number") ? v : (v ? 1 : 0);
+}
+
+// Для массивов тегов сила эффекта лежит в поле value (напр. Укурок: ["poison"], value 2).
+function summonTagAmount(s, tag) {
+  return summonTagVal(s, tag) ? (Number(s && s.value) || 1) : 0;
+}
+
+function spawnSummon(def) {
+  if (!state || !def) return null;
+  const src = (typeof def === "string")
+    ? ((CONFIG && CONFIG.summons && CONFIG.summons[def]) || { id: def, name: def, atk: 0, hp: 1 })
+    : def;
+  const list = ensureSummons();
+  state.summonsSpawned = (state.summonsSpawned || 0) + 1;
+  const statsItem = getItemEffect("summon_stats");
+  const bAtk = (statsItem && typeof statsItem === "object") ? (Number(statsItem.atk) || 0) : (Number(statsItem) || 0);
+  const bHp = (statsItem && typeof statsItem === "object") ? (Number(statsItem.hp) || 0) : (Number(statsItem) || 0);
+  const atk = Math.round((Number(src.atk) || 0) * (1 + T("summon_atk_pct")));
+  const hp = Math.round((Number(src.hp) || 0) * (1 + T("summon_hp_pct")));
+  const armor = Math.round(T("summon_armor"));
+  const copy = list.find((s) => s.id === src.id);
+  if (copy) {
+    copy.atk += atk;
+    copy.hp += hp;
+    copy.max_hp += hp;
+    copy.armor = (copy.armor || 0) + armor;
+    logMsg(`${copy.name} усилен копией: ${copy.atk}/${copy.hp}.`);
+  } else {
+    if (list.length >= 2) list.shift()._dead = true;
+    list.push({
+      id: src.id,
+      name: src.name || src.id,
+      atk: atk + bAtk,
+      hp: hp + bHp,
+      max_hp: hp + bHp,
+      armor,
+      tags: src.tags || null,
+      deathrattle_dmg: Number(src.deathrattle_dmg) || 0,
+      value: src.value || 0
+    });
+  }
+  renderSummons();
+  return list.find((s) => s.id === src.id) || null;
+}
+
+function summonDeath(s) {
+  if (!s || s._dead) return;
+  s._dead = true;
+  if (s.deathrattle_dmg > 0 && state.boss && state.boss.hp > 0) {
+    const dealt = dealDamageToBoss(s.deathrattle_dmg, { pierce: true, direct: false, canCrit: false });
+    logMsg(`${s.name} погиб — предсмертный залп -${dealt} HP!`);
+  }
+  const energy = getItemEffect("summon_death_energy");
+  if (energy > 0 && state.hero) {
+    state.hero.energy += energy;
+    logMsg(`«Мегафон начальника»: +${energy} ОД за смерть суммона.`);
+  }
+  const list = ensureSummons();
+  const idx = list.indexOf(s);
+  if (idx >= 0) list.splice(idx, 1);
+  renderSummons();
+}
+
+function attackWithSummons(immediate = false) {  if (!state || !state.boss) return;
+  if (immediate && T("summon_double_first") > 0 && ensureSummons().length) {
+    attackWithSummons(false);
+  }
+  ensureSummons().slice().forEach((s) => {
+    if (s.hp <= 0) return;
+    let dealt = 0;
+    if (s.atk > 0) dealt = dealDamageToBoss(s.atk, { pierce: !!summonTagVal(s, "pierce"), direct: false, canCrit: false });
+    const poison = summonTagAmount(s, "poison") + (Number(T("summon_poison")) || 0);
+    if (poison) applyBossPoison(poison);
+    const burn = summonTagAmount(s, "burn");
+    if (burn) state.boss.burn = (state.boss.burn || 0) + burn;
+    const heal = summonTagAmount(s, "heal");
+    if (heal) healHero(heal);
+    const blk = summonTagAmount(s, "block") || summonTagAmount(s, "heal_block");
+    if (blk) addHeroBlock(blk);
+    let stolen = 0;
+    if (summonTagVal(s, "steal_shield")) {
+      stolen = Math.min(state.boss.block || 0, Number(s.value) || 1);
+      if (stolen > 0) { state.boss.block -= stolen; addHeroBlock(stolen); }
+    }
+    logMsg(`${s.name} атакует${dealt ? ` (-${dealt} HP)` : ""}${poison ? `, +${poison} Яд` : ""}${burn ? `, +${burn} Ожог` : ""}${stolen ? `, крадёт ${stolen} щита` : ""}${immediate ? " (внеочередной удар!)" : ""}.`);
+  });
+}
+
+// --- Enemy summons (spec 5.5: максимум 2 у босса) ---
+
+function ensureEnemySummons() {
+  if (!state) return [];
+  if (!Array.isArray(state.enemySummons)) state.enemySummons = [];
+  return state.enemySummons;
+}
+
+function spawnEnemySummon(def) {
+  if (!state || !def) return null;
+  const src = (typeof def === "string")
+    ? ((CONFIG && CONFIG.summons && CONFIG.summons[def]) || { id: def, name: def, atk: 0, hp: 1 })
+    : def;
+  const list = ensureEnemySummons();
+  const atk = Number(src.atk) || 0;
+  const hp = Number(src.hp) || 0;
+  const copy = list.find((s) => s.id === src.id);
+  if (copy) {
+    copy.atk += atk;
+    copy.hp += hp;
+    copy.max_hp += hp;
+    logMsg(`${copy.name} усилен подкреплением: ${copy.atk}/${copy.hp}.`);
+  } else {
+    if (list.length >= 2) list.shift();
+    list.push({
+      id: src.id,
+      name: src.name || src.id,
+      atk,
+      hp,
+      max_hp: hp,
+      tags: src.tags || null,
+      value: src.value || 0,
+      deathrattle_dmg: Number(src.deathrattle_dmg) || 0
+    });
+    logMsg(`${src.name || src.id} вступает в бой!`);
+  }
+  renderSummons();
+  return list.find((s) => s.id === src.id) || null;
+}
+
+function attackWithEnemySummons() {
+  if (!state || !state.boss) return;
+  const h = state.hero;
+  ensureEnemySummons().slice().forEach((s) => {
+    if (s.hp <= 0 || h.hp <= 0) return;
+    const dealt = dealDamageToHero(s.atk);
+    const poison = summonTagAmount(s, "poison");
+    if (poison) tryArtemCounter(() => { h.poison += poison; });
+    const burn = summonTagAmount(s, "burn");
+    if (burn) tryArtemCounter(() => { h.burn = Math.max(h.burn || 0, burn); });
+    logMsg(`${s.name} бьёт по герою${dealt ? ` (-${dealt} HP)` : ""}${poison ? `, +${poison} Яд` : ""}${burn ? `, +${burn} Жар` : ""}.`);
+  });
+}
+
+function renderSummons() {
+  const bar = $("summon-bar");
+  if (!bar) return;
+  const player = (state && Array.isArray(state.summons)) ? state.summons : [];
+  const enemies = (state && Array.isArray(state.enemySummons)) ? state.enemySummons : [];
+  bar.classList.toggle("hidden", player.length === 0 && enemies.length === 0);
+  const chip = (s, enemy) => {
+    const tags = [];
+    if (summonTagVal(s, "taunt")) tags.push("Таунт");
+    if (summonTagVal(s, "poison")) tags.push(`Яд+${summonTagAmount(s, "poison")}`);
+    if (summonTagVal(s, "burn")) tags.push(`Ожог+${summonTagAmount(s, "burn")}`);
+    if (!enemy) {
+      if (summonTagVal(s, "heal")) tags.push(`Хил+${summonTagAmount(s, "heal")}`);
+      if (summonTagVal(s, "pierce")) tags.push("Пробой");
+      if (summonTagVal(s, "steal_shield")) tags.push("Кража щита");
+    }
+    return `<div class="summon-chip${enemy ? " is-enemy" : ""}"><span class="summon-name">${escHtml(s.name)}</span><span class="summon-stats">${s.atk}/${Math.max(0, s.hp)}</span><span class="summon-tags">${tags.join(" · ")}</span></div>`;
+  };
+  bar.innerHTML = player.map((s) => chip(s, false)).join("") + enemies.map((s) => chip(s, true)).join("");
+}
+
+// Generic pair-synergy bonus applier (keys from CONFIG.synergies[].bonus).
+function applySynergyBonus(bonus) {
+  if (!bonus || typeof bonus !== "object" || !state || !state.hero || !state.boss) return "";
+  state.synergiesTriggered = (state.synergiesTriggered || 0) + 1;
+  const h = state.hero;
+  const b = state.boss;
+  const parts = [];
+  const refund = T("synergy_refund_energy");
+  if (refund > 0 && !state._synergyRefundUsed) {
+    state._synergyRefundUsed = true;
+    h.energy += refund;
+    parts.push(`+${refund} ОД`);
+  }
+  const synMul = 1 + T("synergy_dmg_pct");
+  const num = (v) => Math.round((typeof v === "number" ? v : (v ? 1 : 0)) * synMul);
+  if (bonus.dmg_mult) {
+    const totalDmg = (state._dmgTally && state._dmgTally.total) || 0;
+    const extra = Math.round(totalDmg * (Number(bonus.dmg_mult) - 1) * synMul);
+    if (extra > 0) {
+      const dealt = dealDamageToBoss(extra, { pierce: !!bonus.pierce, direct: true });
+      parts.push(`+${dealt} ур.`);
+    }
+  }
+  if (typeof bonus.pierce === "number" && bonus.pierce > 0) {
+    const dealt = dealDamageToBoss(num(bonus.pierce), { pierce: true, direct: true });
+    parts.push(`пробой -${dealt}`);
+  } else if (bonus.pierce === true) {
+    // «Бьёт сквозь всю броню»: добиваем ровно то, что съел щит.
+    const absorbed = (state._dmgTally && state._dmgTally.blocked) || 0;
+    if (absorbed > 0) {
+      const dealt = dealDamageToBoss(absorbed, { pierce: true, direct: true });
+      parts.push(`пробой щита -${dealt}`);
+    }
+  }
+  if (bonus.vuln) { b.vulnTurns = Math.max(b.vulnTurns || 0, debuffDur(num(bonus.vuln) || 2)); parts.push("Уязвимость"); }
+  if (bonus.poison) { applyBossPoison(num(bonus.poison)); parts.push(`+${num(bonus.poison)} Яд`); }
+  if (bonus.burn) { b.burn = (b.burn || 0) + num(bonus.burn); parts.push(`+${num(bonus.burn)} Ожог`); }
+  if (bonus.energy) { h.energy += num(bonus.energy); parts.push(`+${num(bonus.energy)} ОД`); }
+  if (bonus.draw) { drawCards(num(bonus.draw)); parts.push(`+${num(bonus.draw)} карт`); }
+  if (bonus.cd_reduce) { reduceHandCooldowns(num(bonus.cd_reduce)); parts.push(`КД в руке -${num(bonus.cd_reduce)}`); }
+  if (bonus.cd_reduce_all) { reduceAllCardCooldowns(num(bonus.cd_reduce_all)); parts.push(`КД карт -${num(bonus.cd_reduce_all)}`); }
+  if (bonus.ally_cd_reduce) { reduceAllyCooldowns(num(bonus.ally_cd_reduce)); parts.push(`КД подруг -${num(bonus.ally_cd_reduce)}`); }
+  if (bonus.detonate_dots) {
+    b.block = 0;
+    const v = Number(bonus.detonate_dots) || 0;
+    const dmg = v > 0 && v <= 4 ? v * ((b.poison || 0) + (b.burn || 0)) : v;
+    if (dmg > 0) {
+      const dealt = dealDamageToBoss(dmg, { pierce: true, direct: true });
+      parts.push(`взрыв дотов -${dealt}`);
+    }
+  }
+  if (bonus.summon_attack) { attackWithSummons(true); parts.push("суммоны бьют"); }
+  if (bonus.summon_buff) {
+    const buff = bonus.summon_buff;
+    const bAtk = (buff && typeof buff === "object") ? (Number(buff.atk) || 0) : num(buff);
+    const bHp = (buff && typeof buff === "object") ? (Number(buff.hp) || 0) : num(buff);
+    ensureSummons().forEach((s) => { s.atk += bAtk; s.hp += bHp; s.max_hp += bHp; });
+    parts.push(`суммоны +${bAtk}/+${bHp}`);
+  }
+  if (bonus.stun) {
+    const chance = Math.min(0.95, (Number(bonus.stun) >= 1 ? 1 : Number(bonus.stun) || 0) + T("stun_bonus"));
+    if (Math.random() < chance && tryStunBoss(b, "СТАН!")) parts.push("СТАН");
+  }
+  if (bonus.penalty) {
+    const fine = applyFine(num(bonus.penalty));
+    b.penalty = (b.penalty || 0) + fine;
+    parts.push(`+${fine} Штраф`);
+  }
+  if (bonus.atk_strip) { b.atkBonus = Math.max(0, (b.atkBonus || 0) - num(bonus.atk_strip)); parts.push(`-${num(bonus.atk_strip)} АТК`); }
+  if (bonus.shield_steal) {
+    const steal = Math.min(b.block || 0, num(bonus.shield_steal));
+    if (steal > 0) { b.block -= steal; addHeroBlock(steal); parts.push(`украдено ${steal} щита`); }
+  }
+  if (bonus.heal) { parts.push(`+${healHero(num(bonus.heal))} HP`); }
+  if (bonus.block) { addHeroBlock(num(bonus.block)); parts.push(`+${num(bonus.block)} Щит`); }
+  if (bonus.rage) { h.rage = Math.min(100, (h.rage || 0) + num(bonus.rage)); parts.push(`+${num(bonus.rage)}% Яр.`); }
+  if (bonus.tick_dots) {
+    const n = Math.max(1, Math.round(num(bonus.tick_dots)));
+    for (let i = 0; i < n; i++) {
+      const dot = Math.round(((b.poison || 0) + (b.burn || 0)) * (1 + T("poison_pct")));
+      if (dot > 0) dealDamageToBoss(dot, { pierce: true, direct: false });
+    }
+    parts.push(`тик дотов x${n}`);
+  }
+  return parts.join(" · ");
 }
 
 function grantBossShield(b, amount) {
@@ -146,6 +496,7 @@ function maybeTriggerPhase2(b) {
   if (p2.extra_move && !(b.moves || []).some((m) => m.id === p2.extra_move.id)) {
     b.moves.push({ ...p2.extra_move });
   }
+  if (p2.summon) spawnEnemySummon(p2.summon);
 
   sfx("bossBuff");
   playAnimeFX("boss_charge", "boss-float-layer", { label: `ФАЗА 2: ${p2.title || "ЯРОСТЬ"}!`, color: "#ff4733" });
@@ -157,15 +508,110 @@ function maybeTriggerPhase2(b) {
 
 let activeAttackLabel = "";
 
+// «Строгий учёт»: любое наложение Штрафа добавляет bonus_fine стаков.
+function applyFine(n) {
+  return (Number(n) || 0) + Math.round(T("bonus_fine"));
+}
+
+// «Спокойствие Артёма»: снятие или блок дебаффа даёт броню.
+function grantCleanseBlock() {
+  const amount = T("cleanse_block");
+  if (amount > 0) addHeroBlock(amount);
+}
+
+// Снимает ровно один дебафф ГГ: Яд → Ожог → Уязвимость → Депрессия → Лечение → Налог.
+function cleanseOneDebuff(h) {
+  const keys = ["poison", "burn", "vulnerableTurns", "depressionTurns", "healCut", "cardTax"];
+  for (const k of keys) {
+    if (!h[k]) continue;
+    h[k] = (k === "healCut") ? false : 0;
+    grantCleanseBlock();
+    return true;
+  }
+  return false;
+}
+
+function applyBossPoison(stacks) {
+  const hid = (state && state.heroId) || "tanya";
+  const b = state.boss;
+  b.poison += Math.max(0, stacks) + (hid === "liza" ? 2 : 0) + getItemEffect("poison_bonus") + T("bonus_poison");
+  const instant = T("poison_instant_tick");
+  if (instant > 0 && b.poison > 0) {
+    // direct:false — тик не должен повторно триггерить on-hit эффекты (и сам себя).
+    dealDamageToBoss(Math.max(1, Math.round(b.poison * instant)), { pierce: true, direct: false, canCrit: false });
+  }
+}
+
+function tryArtemCounter(applyDebuffFn) {
+  if (state && state.hero && state.hero.debuffImmuneTurns > 0) {
+    spawnFloat("hero-float-layer", "ИММУНИТЕТ", "shield");
+    return;
+  }
+  if (Math.random() < Math.min(1, T("debuff_resist"))) {
+    spawnFloat("hero-float-layer", "СОПРОТИВЛЕНИЕ", "shield");
+    grantCleanseBlock();
+    return;
+  }
+  const hid = (state && state.heroId) || "tanya";
+  if (hid === "ruslan") {
+    // «Вайб Дона»: любой дебафф всё равно вешается, но босс получает Штраф.
+    applyDebuffFn();
+    state.boss.penalty = (state.boss.penalty || 0) + applyFine(3);
+    logMsg("Руслан: «ШТРАФ +3».");
+    return;
+  }
+  const pohuiChance = T("pohui_guarantee") > 0 ? 1 : 0.5;
+  if (hid === "artem" && Math.random() < pohuiChance) {
+    addHeroBlock(6);
+    dealDamageToBoss(4, { pierce: true, direct: false, applyDepression: false, canCrit: false });
+    const pBurn = T("pohui_burn");
+    if (pBurn > 0) state.boss.burn = (state.boss.burn || 0) + pBurn;
+    spawnFloat("hero-float-layer", "ПОХУИЗМ: +6 БРОНИ!", "crit");
+    logMsg("Артём: «Феноменальный похуизм!» — дебафф отражён, +6 Брони и 4 урона.");
+    return;
+  }
+  applyDebuffFn();
+}
+
 function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepression = true, canCrit = direct, extraCrit = 0 } = {}) {
   const b = state.boss;
   const h = state.hero;
+  const hid = (state && state.heroId) || "tanya";
+  if (direct && rawDmg > 0) {
+    const tauntIdx = ensureEnemySummons().findIndex((s) => s.hp > 0 && summonTagVal(s, "taunt"));
+    if (tauntIdx >= 0) {
+      const t = ensureEnemySummons()[tauntIdx];
+      const dealt = Math.min(t.hp, Math.max(1, Math.round(rawDmg)));
+      t.hp -= dealt;
+      spawnFloat("boss-float-layer", `-${dealt} → ${t.name}`, "dmg");
+      logMsg(`Удар принял таунт ${t.name}: -${dealt} HP${t.hp <= 0 ? " — повержен!" : "."}`);
+      if (t.hp <= 0) {
+        ensureEnemySummons().splice(tauntIdx, 1);
+        renderSummons();
+      }
+      return 0;
+    }
+  }
+  const critMult = (hid === "jenya" ? 1.75 : 1.55) + getItemEffect("crit_dmg_bonus") + T("crit_dmg");
   let dmg = rawDmg;
   if (state.mode === "raid" && state.raid) {
     const bonusPct = ((state.raid.bonuses && state.raid.bonuses.dmg_pct) || 0) + ((state.raid.allyIdleDmgPct || 0) / 100);
     if (bonusPct > 0) {
       dmg = Math.round(dmg * (1 + bonusPct));
     }
+  }
+  if (direct) {
+    const talentAtk = T("atk_pct") + T("combo_atk_pct") * Math.max(0, (h.combo || 0) - 1);
+    if (talentAtk) dmg = Math.round(dmg * (1 + talentAtk));
+  }
+  if (direct && b.stunned && T("stunned_bonus_dmg")) {
+    dmg = Math.round(dmg * (1 + T("stunned_bonus_dmg")));
+  }
+  if (direct && !(b.block > 0) && T("strip_bonus_dmg")) {
+    dmg = Math.round(dmg * (1 + T("strip_bonus_dmg")));
+  }
+  if (direct && h.hp <= h.maxHp * 0.6 && T("low_hp_atk_pct")) {
+    dmg = Math.round(dmg * (1 + T("low_hp_atk_pct")));
   }
   if (direct && h.combo > 1) {
     dmg = Math.round(dmg * (1 + Math.min(0.20, (h.combo - 1) * 0.05)));
@@ -174,14 +620,20 @@ function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepressi
     dmg = Math.round(dmg * 1.30);
   }
   if (applyDepression && h.depressionTurns > 0) dmg = Math.round(dmg * 0.75);
-  if (b.vulnTurns > 0) dmg = Math.round(dmg * 1.35);
+  if (b.vulnTurns > 0) dmg = Math.round(dmg * (1.35 + T("vuln_bonus_dmg")));
+  const bossDebuffed = (b.poison || 0) > 0 || (b.burn || 0) > 0 || (b.weakTurns || 0) > 0 || (b.vulnTurns || 0) > 0 || (b.depressionTurns || 0) > 0 || (b.penalty || 0) > 0;
+  if (bossDebuffed && T("debuff_dmg_pct")) dmg = Math.round(dmg * (1 + T("debuff_dmg_pct")));
   if (direct && b.evadeTurns > 0) dmg = Math.round(dmg * 0.6);
 
   let isCrit = false;
   if (canCrit && (!tutActive || (h.critNextBonus || 0) >= 1)) {
     isCrit = Math.random() < getHeroCritChance(extraCrit, false);
     h.critNextBonus = 0;
-    if (isCrit) dmg = Math.round(dmg * 1.55);
+    if (isCrit) {
+      dmg = Math.round(dmg * critMult);
+      const critHeal = getItemEffect("crit_heal") + T("crit_heal");
+      if (critHeal > 0) healHero(critHeal);
+    }
   }
   if (direct && h.berserkReady) {
     h.berserkReady = false;
@@ -192,21 +644,34 @@ function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepressi
   }
   dmg = Math.max(1, dmg);
 
+  if (direct && T("shield_bash_pct")) {
+    dmg += Math.round(h.block * T("shield_bash_pct"));
+  }
+
   const wasBlock = b.block;
   let actualDmg = dmg;
   if (!pierce && b.block > 0) {
-    const absorbed = Math.min(b.block, dmg);
+    const armorPen = Math.max(0, Math.min(1, T("armor_pen")));
+    const absorbed = Math.min(Math.floor(b.block * (1 - armorPen)), dmg);
     b.block -= absorbed;
     actualDmg -= absorbed;
+    if (state._dmgTally) state._dmgTally.blocked = (state._dmgTally.blocked || 0) + absorbed;
   }
   applyBossDamageAndSync(b, actualDmg, { isCrit, isUlt: activeAttackLabel === "УЛЬТА", cardName: activeAttackLabel });
+  state._lastHitCrit = isCrit;
+  if (state._dmgTally) state._dmgTally.total += actualDmg;
+  const tLifesteal = T("lifesteal");
+  if (direct && actualDmg > 0 && tLifesteal > 0) healHero(tLifesteal);
   if (direct && state.mode === "raid" && state.raid && state.raid.bonuses) {
     if (state.raid.bonuses.lifesteal > 0) {
       h.hp = Math.min(h.maxHp, h.hp + state.raid.bonuses.lifesteal);
     }
     if (state.raid.bonuses.on_hit_poison > 0) {
-      b.poison = (b.poison || 0) + state.raid.bonuses.on_hit_poison;
+      applyBossPoison(state.raid.bonuses.on_hit_poison);
     }
+  }
+  if (direct && hid === "rita" && (b.poison > 0 || b.burn > 0 || b.weakTurns > 0 || b.vulnTurns > 0 || b.depressionTurns > 0)) {
+    healHero(2);
   }
 
   const floatLabel = actualDmg > 0 ? (isCrit ? `-${actualDmg} КРИТ!` : `-${actualDmg}`) : "БЛОК!";
@@ -215,7 +680,7 @@ function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepressi
   triggerAnim($("hero-portrait-box"), "anime-hero-dash");
   shakeBoss();
   if (isCrit || actualDmg >= 18) {
-    playAnimeFX("heavy", "boss-float-layer", { label: isCrit ? "КРИТ x1.55!" : "МОЩНО!", color: isCrit ? "#ffcf5c" : "#ff4733" });
+    playAnimeFX("heavy", "boss-float-layer", { label: isCrit ? `КРИТ x${critMult}!` : "МОЩНО!", color: isCrit ? "#ffcf5c" : "#ff4733" });
     if (isCrit) sfx("heavyHit");
   } else if (actualDmg > 0) {
     playAnimeFX("slash", "boss-float-layer");
@@ -225,11 +690,20 @@ function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepressi
     const shatterBonus = (b.phase2 && b.id === "nikita") ? 14 : 4;
     applyBossDamageAndSync(b, shatterBonus, { cardName: "Пробитие щита" });
     h.rage = Math.min(100, h.rage + 10);
+    const stripE = T("strip_energy");
+    if (stripE > 0 && !state._stripEnergyUsed) {
+      state._stripEnergyUsed = true;
+      h.energy += stripE;
+      spawnFloat("hero-float-layer", `+${stripE} ОД`, "shield");
+    }
     spawnFloat("boss-float-layer", `ПРОБИТ ЩИТ -${shatterBonus}!`, "crit");
     playAnimeFX("heavy", "boss-float-layer", { label: "ЩИТ СЛОМАН!", color: "#ffcf5c" });
     flashScreenOverlay("anime-impact-flash", 220);
     sfx("heavyHit");
     logMsg(`Щит ${b.name} пробит! +${shatterBonus} ур. от осколков и +10% Ярости!`);
+  }
+  if (hid === "tanya" && (isCrit || (wasBlock > 0 && b.block === 0))) {
+    h.rage = Math.min(100, (h.rage || 0) + 6);
   }
 
   const p1Thorn = (b.block > 0) ? getBossMechVal(b, "p1_thorn_stamp") : 0;
@@ -263,8 +737,10 @@ function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepressi
       spawnFloat("boss-float-layer", "+1 АТК!", "crit");
     } else if (b.mechanic.id === "poison_on_hit" && h.block === 0 && !b.poisonOnHitUsed) {
       b.poisonOnHitUsed = true;
-      h.poison += (b.mechanic.val || 1);
-      spawnFloat("hero-float-layer", `+${b.mechanic.val || 1} ЯД`, "dmg");
+      tryArtemCounter(() => {
+        h.poison += (b.mechanic.val || 1);
+        spawnFloat("hero-float-layer", `+${b.mechanic.val || 1} ЯД`, "dmg");
+      });
     }
   }
 
@@ -278,13 +754,53 @@ function dealDamageToHero(rawDmg, { pierceHalf = false } = {}) {
   const phasePierce = !!(b.phase2 && b.phase2Cfg && b.phase2Cfg.pierce_all && b.weakTurns === 0);
   pierceHalf = pierceHalf || phasePierce;
   let dmg = rawDmg + (b.atkBonus || 0) + (b.tempAtkBonus || 0);
+  if ((b.penalty || 0) > 0) dmg = Math.round(dmg * 0.85);
   if (b.weakTurns > 0) dmg = Math.round(dmg * 0.65);
   if (h.vulnerableTurns > 0) dmg = Math.round(dmg * 1.25);
   dmg = Math.max(0, dmg);
 
+  // Уклонение (карта «Уволиться по-тихому»)
+  if (h.evadeTurns > 0 && dmg > 0 && Math.random() < 0.70) {
+    spawnFloat("hero-float-layer", "УКЛОН!", "shield");
+    playAnimeFX("parry", "hero-float-layer", { label: "70% УКЛОН!", color: "#7cc9ff" });
+    logMsg(`${b.name} промахнулся — уклонение!`);
+    return 0;
+  }
+
+  // Пассивное уклонение Жени («Плюшевый капюшон»)
+  if (dmg > 0 && T("evade_chance") > 0 && Math.random() < T("evade_chance")) {
+    spawnFloat("hero-float-layer", "УКЛОН!", "shield");
+    logMsg(`${b.name} промахнулся — уклонение!`);
+    return 0;
+  }
+
+  // Таунт-суммон принимает прямой удар на себя (излишек сгорает)
+  const taunt = ensureSummons().find((s) => s.hp > 0 && summonTagVal(s, "taunt"));
+  if (taunt && dmg > 0) {
+    const armorAbs = Math.min(taunt.armor || 0, dmg);
+    taunt.armor = (taunt.armor || 0) - armorAbs;
+    taunt.hp -= (dmg - armorAbs);
+    spawnFloat("hero-float-layer", `-${dmg} → ${taunt.name}`, "dmg");
+    logMsg(`${b.name} бьёт по таунту: ${taunt.name} получает ${dmg} ур. (${Math.max(0, taunt.hp)} HP).`);
+    const ret = Number(taunt.value) || 0;
+    if (ret > 0 && state.boss.hp > 0) {
+      dealDamageToBoss(ret, { pierce: false, direct: false, canCrit: false });
+      spawnFloat("boss-float-layer", `-${ret} ОТДАЧА`, "dmg");
+    }
+    if (taunt.hp <= 0) summonDeath(taunt);
+    renderSummons();
+    return 0;
+  }
+
   let shieldKeep = (b.mechanic && b.mechanic.id === "pierce_30") ? 0.70 : (b.mechanic && b.mechanic.id === "pierce_25") ? 0.75 : 1.0;
   const p5Pierce = getBossMechVal(b, "p5_pierce_35");
   if (p5Pierce) shieldKeep = Math.min(shieldKeep, 1 - Number(p5Pierce));
+  const firstHitReduce = T("first_hit_reduce");
+  if (firstHitReduce > 0 && !state._firstHitUsed && dmg > 0) {
+    state._firstHitUsed = true;
+    dmg = Math.round(dmg * Math.max(0, 1 - firstHitReduce));
+    spawnFloat("hero-float-layer", "ПЕРВЫЙ УДАР -" + Math.round(firstHitReduce * 100) + "%", "shield");
+  }
   const effectiveBlock = pierceHalf ? Math.floor(Math.floor(h.block / 2) * shieldKeep) : Math.floor(h.block * shieldKeep);
   const blocked = Math.min(effectiveBlock, dmg);
   h.block = Math.max(0, h.block - blocked);
@@ -294,7 +810,7 @@ function dealDamageToHero(rawDmg, { pierceHalf = false } = {}) {
   triggerAnim($("boss-portrait-box"), "anime-boss-pounce");
 
   if (hpLost > 0) {
-    h.rage = Math.min(100, h.rage + Math.min(25, Math.ceil(hpLost * 1.2)));
+    h.rage = Math.min(100, h.rage + Math.round(Math.min(25, Math.ceil(hpLost * 1.2)) * (1 + T("rage_mult"))));
     if (b.mechanic && b.mechanic.id === "rage_drain_hit" && h.rage > 0) {
       const dr = Math.min(h.rage, b.mechanic.val || 8);
       h.rage -= dr;
@@ -321,6 +837,18 @@ function dealDamageToHero(rawDmg, { pierceHalf = false } = {}) {
     dealDamageToBoss(refl, { pierce: true, direct: false });
   }
 
+  // Предмет «Кассовый щит»: шипы, пока есть броня
+  const itemThorns = getItemEffect("thorns_while_block");
+  if (itemThorns > 0 && dmg > 0 && h.block > 0 && state.boss.hp > 0) {
+    dealDamageToBoss(itemThorns, { pierce: true, direct: false, canCrit: false });
+  }
+
+  // Талант «Ответный шип»: урон атакующему при получении удара
+  const talentThorns = T("thorns");
+  if (talentThorns > 0 && dmg > 0 && state.boss.hp > 0) {
+    dealDamageToBoss(Math.round(talentThorns), { pierce: true, direct: false, canCrit: false });
+  }
+
   // Пассивка Лизы «Лиза, не плакать» (<26 HP один раз за бой)
   if (h.hp > 0 && h.hp <= 26 && !h.passiveUsed) {
     h.passiveUsed = true;
@@ -335,6 +863,8 @@ function dealDamageToHero(rawDmg, { pierceHalf = false } = {}) {
 }
 
 function addHeroBlock(amount) {
+  const mul = 1 + T("block_pct") + T("block_mult");
+  amount = Math.max(0, Math.round(amount * mul));
   state.hero.block += amount;
   spawnFloat("hero-float-layer", `+${amount} ЩИТ`, "shield");
   triggerAnim($("hero-portrait-box"), "flash-shield");
@@ -349,7 +879,12 @@ function healHero(amount) {
     actual = Math.max(1, Math.floor(actual * (1 - (state.boss.mechanic.val || 0.3))));
   }
   h.healCut = false;
+  actual = Math.round(actual * (1 + T("heal_pct")));
+  const hpBefore = h.hp;
   h.hp = Math.min(h.maxHp, h.hp + actual);
+  const overheal = actual - (h.hp - hpBefore);
+  const overhealPct = T("overheal_to_block");
+  if (overhealPct > 0 && overheal > 0) addHeroBlock(Math.round(overheal * overhealPct));
   spawnFloat("hero-float-layer", `+${actual} HP`, "heal");
   triggerAnim($("hero-portrait-box"), "flash-heal");
   playAnimeFX("heal", "hero-float-layer");
@@ -358,7 +893,9 @@ function healHero(amount) {
 }
 
 function getCardCost(card) {
-  return card.cost + (state.hero.cardTax || 0);
+  const base = card.cost + (state.hero.cardTax || 0) - (((state.costMods || {})[card.id]) || 0);
+  const discount = (T("cost2_discount") && !state.cost2DiscountUsed && base >= 2) ? 1 : 0;
+  return Math.max(0, base - discount);
 }
 
 function playHandCard(idx) {
@@ -384,9 +921,17 @@ function playHandCard(idx) {
 
   state.hero.energy -= cost;
   state.hero.cardTax = 0;
+  if (T("cost2_discount") && card.cost >= 2) state.cost2DiscountUsed = true;
   if (card.cooldown > 0) {
     if (!state.cardCooldowns) state.cardCooldowns = {};
-    state.cardCooldowns[cardId] = card.cooldown;
+    const cdCut = (card.cooldown >= 3 ? getItemEffect("cd_reduce_high") + Math.round(T("card_max_cd_reduce")) : 0)
+      + (card.rarity === "legendary" ? Math.round(T("leg_cd_reduce")) : 0);
+    state.cardCooldowns[cardId] = Math.max(1, card.cooldown - cdCut);
+  }
+  const startCdReduce = Math.round(T("start_cd_reduce"));
+  if (startCdReduce > 0 && state.cardCooldowns) {
+    const cdIds = Object.keys(state.cardCooldowns);
+    if (cdIds.length) reduceCooldownMap([cdIds[Math.floor(Math.random() * cdIds.length)]], startCdReduce);
   }
   state.hand.splice(idx, 1);
   if (state.lockedCardIdx > idx) state.lockedCardIdx--;
@@ -401,6 +946,8 @@ function playHandCard(idx) {
   h.combo = (h.combo || 0) + 1;
   let msg = "";
   activeAttackLabel = card.name;
+  const activePair = getSynergyPair(state.lastPlayedCardId, cardId);
+  state._dmgTally = { total: 0 };
 
   switch (cardId) {
     case "chair_pgvgv": {
@@ -408,7 +955,7 @@ function playHandCard(idx) {
       h.rage = Math.min(100, h.rage + (st.rage ?? 15));
       sfx("heavyHit");
       playAnimeFX("heavy", "boss-float-layer", { label: "ХРЯСЬ!" });
-      if (Math.random() < (st.stun ?? 0.25) && tryStunBoss(b, "СТАН!")) {
+      if (Math.random() < cardStunChance(st.stun ?? 0.25) && tryStunBoss(b, "СТАН!")) {
         spawnFloat("boss-float-layer", "СТАН!", "crit");
         msg = `${card.displayName}! -${dealt} HP + ${b.name} ОГЛУШЁН!`;
       } else {
@@ -445,7 +992,7 @@ function playHandCard(idx) {
       break;
     }
     case "tarelochnitsa": {
-      const w = st.weak ?? 2;
+      const w = debuffDur(st.weak ?? 2);
       b.weakTurns = Math.max(b.weakTurns, w);
       const dealt = dealDamageToBoss(st.dmg ?? 4, { pierce: true, direct: true });
       sfx("debuff");
@@ -467,7 +1014,7 @@ function playHandCard(idx) {
     }
     case "balms_6": {
       const p = st.poison ?? 5;
-      b.poison += p;
+      applyBossPoison(p);
       spawnFloat("boss-float-layer", `ЯД +${p}`, "dmg");
       sfx("poison");
       playAnimeFX("poison", "boss-float-layer", { label: `+${p} ЯД!`, color: "#a4ff54" });
@@ -523,7 +1070,7 @@ function playHandCard(idx) {
     }
     case "poop_stamp": {
       if ((st.dmg ?? 0) > 0) dealDamageToBoss(st.dmg, { pierce: true, direct: true });
-      const vl = st.vuln ?? 2;
+      const vl = debuffDur(st.vuln ?? 2);
       const dr = st.draw ?? 1;
       b.vulnTurns = Math.max(b.vulnTurns, vl);
       drawCards(dr);
@@ -538,6 +1085,8 @@ function playHandCard(idx) {
       const blk = st.block ?? 15;
       const dr = st.draw ?? 1;
       addHeroBlock(blk);
+      // Карта чистит дебаффы инлайном, не через cleanseOneDebuff — броня за снятие выдаётся тут же.
+      if (h.poison || h.burn || h.vulnerableTurns || h.depressionTurns || h.healCut) grantCleanseBlock();
       h.poison = 0;
       h.burn = 0;
       h.vulnerableTurns = 0;
@@ -583,8 +1132,8 @@ function playHandCard(idx) {
     case "pepper_spray": {
       const dealt = dealDamageToBoss(st.dmg ?? 5, { pierce: true });
       const p = st.poison ?? 4;
-      const w = st.weak ?? 1;
-      b.poison += p;
+      const w = debuffDur(st.weak ?? 1);
+      applyBossPoison(p);
       b.weakTurns = Math.max(b.weakTurns, w);
       sfx("poison");
       playAnimeFX("poison", "boss-float-layer", { label: `+${p} ЯД!`, color: "#a4ff54" });
@@ -596,7 +1145,7 @@ function playHandCard(idx) {
       h.rage = Math.min(100, h.rage + (st.rage ?? 14));
       sfx("heavyHit");
       playAnimeFX("heavy", "boss-float-layer", { label: "КИРПИЧ!" });
-      if (Math.random() < (st.stun ?? 0.3) && tryStunBoss(b, "СТАН!")) {
+      if (Math.random() < cardStunChance(st.stun ?? 0.3) && tryStunBoss(b, "СТАН!")) {
         msg = `${card.displayName}: -${dealt} HP и СТАН!`;
       } else {
         msg = `${card.displayName}: -${dealt} HP!`;
@@ -668,10 +1217,10 @@ function playHandCard(idx) {
     }
     case "toxic_gossip": {
       const dealt = dealDamageToBoss(st.dmg ?? 4, { pierce: true });
-      const vl = st.vuln ?? 2;
+      const vl = debuffDur(st.vuln ?? 2);
       const p = st.poison ?? 4;
       b.vulnTurns = Math.max(b.vulnTurns, vl);
-      b.poison += p;
+      applyBossPoison(p);
       sfx("poison");
       playAnimeFX("poison", "boss-float-layer", { label: "СЛИВ!", color: "#a4ff54" });
       msg = `${card.displayName}: -${dealt} HP, Уязвимость и +${p} Яда!`;
@@ -690,9 +1239,9 @@ function playHandCard(idx) {
     }
     case "leg_venereal_storm": {
       const dealt = dealDamageToBoss(st.dmg ?? 16, { pierce: true });
-      b.poison += (st.poison ?? 10);
-      b.weakTurns = Math.max(b.weakTurns, st.weak ?? 2);
-      b.vulnTurns = Math.max(b.vulnTurns, st.vuln ?? 2);
+      applyBossPoison(st.poison ?? 10);
+      b.weakTurns = Math.max(b.weakTurns, debuffDur(st.weak ?? 2));
+      b.vulnTurns = Math.max(b.vulnTurns, debuffDur(st.vuln ?? 2));
       sfx("poison");
       playAnimeFX("poison", "boss-float-layer", { label: "БУКЕТ x10!", color: "#a4ff54" });
       flashScreenOverlay("anime-speedlines", 520);
@@ -738,9 +1287,112 @@ function playHandCard(idx) {
       msg = `ЛЕГЕНДА «${card.name}»! +${eGain} ОД, +${dr} карты, +20% Крита и +20% Ярости!`;
       break;
     }
+    case "u_ruslan_exam": {
+      const drawnIds = drawCards(st.draw ?? 2);
+      if (!state.costMods) state.costMods = {};
+      drawnIds.forEach((cid) => { state.costMods[cid] = 1; });
+      if (st.ally_cd_reduce) reduceAllyCooldowns(st.ally_cd_reduce);
+      dealAnimationNeeded = true;
+      msg = `${card.displayName}: +${drawnIds.length} карты (дешевле на 1 ОД) и КД напарников -${st.ally_cd_reduce ?? 1}!`;
+      break;
+    }
+    default: {
+      // Data-driven effect resolver for hero uniques and the new card pool.
+      const parts = [];
+      if (st.strip_all_shield) { b.block = 0; parts.push("щит снят"); }
+      let dmg = st.dmg || 0;
+      if (st.shield_to_dmg_pct) dmg += Math.round((h.block || 0) * st.shield_to_dmg_pct);
+      if (st.dmg_per_played) dmg += Math.round(st.dmg_per_played * Math.max(0, (h.combo || 0) - 1));
+      if (st.dmg_from_dots) dmg += (b.poison || 0) + (b.burn || 0);
+      const extraCrit = (st.crit || 0) + ((st.crit_if_no_shield && b.block <= 0) ? 1 : 0);
+      let mainDealt = 0;
+      if (st.hits) {
+        const hits = Math.max(1, Math.round(st.hits));
+        for (let i = 0; i < hits; i++) {
+          mainDealt += dealDamageToBoss(Math.max(1, Math.round(dmg)), { pierce: !!st.pierce, extraCrit });
+        }
+        parts.push(`${hits}×${Math.max(1, Math.round(dmg))} = -${mainDealt} HP`);
+      } else if (dmg) {
+        mainDealt = dealDamageToBoss(dmg, { pierce: !!st.pierce, extraCrit });
+        parts.push(`-${mainDealt} HP`);
+      }
+      if (activePair && st.repeat_if_synergy && mainDealt > 0) {
+        const frac = Number(st.repeat_if_synergy) > 0 ? Math.min(1, Number(st.repeat_if_synergy)) : 0.5;
+        const rep = dealDamageToBoss(Math.max(1, Math.round(mainDealt * frac)), { pierce: !!st.pierce, direct: true });
+        parts.push(`повтор синергии -${rep}`);
+      }
+      if (st.block) { addHeroBlock(st.block); parts.push(`+${st.block} Щит`); }
+      if (st.heal) { const hl = healHero(st.heal); parts.push(`+${hl} HP`); }
+      if (st.energy) { h.energy += st.energy; parts.push(`+${st.energy} ОД`); }
+      if (st.draw) { drawCards(st.draw); parts.push(`+${st.draw} карт`); }
+      if (st.draw_if_poisoned && b.poison > 0) { drawCards(st.draw_if_poisoned); parts.push(`+${st.draw_if_poisoned} карт (яд)`); }
+      if (st.rage) { h.rage = Math.min(100, (h.rage || 0) + st.rage); parts.push(`+${st.rage}% Ярость`); }
+      if (st.cleanse) { h.poison = 0; h.burn = 0; h.vulnerableTurns = 0; h.depressionTurns = 0; h.healCut = false; parts.push("чистка"); }
+      if (st.cleanse_one) { if (cleanseOneDebuff(h)) parts.push("снят 1 дебафф"); }
+      if (st.crit_turns) { h.critBuffTurns = Math.max(h.critBuffTurns || 0, st.crit_turns); parts.push(`+Крит ${st.crit_turns} х.`); }
+      if (st.guaranteed_crit) { h.critNextBonus = Math.max(h.critNextBonus || 0, 1.0); parts.push("100% КРИТ"); }
+      if (st.poison) { applyBossPoison(st.poison); parts.push(`+${st.poison} Яд`); }
+      if (st.burn) { b.burn = (b.burn || 0) + st.burn; parts.push(`+${st.burn} Ожог`); }
+      if (st.burn_double) { b.burn = (b.burn || 0) * 2; parts.push("Ожог x2"); }
+      if (st.tick_dots) {
+        const n = Math.max(1, Math.round(st.tick_dots));
+        for (let i = 0; i < n; i++) {
+          const dot = Math.round(((b.poison || 0) + (b.burn || 0)) * (1 + T("poison_pct")));
+          if (dot > 0) dealDamageToBoss(dot, { pierce: true, direct: false });
+        }
+        parts.push(`тик дотов x${n}`);
+      }
+      if (st.weak) { b.weakTurns = Math.max(b.weakTurns || 0, debuffDur(st.weak)); parts.push("Слабость"); }
+      if (st.vuln) { b.vulnTurns = Math.max(b.vulnTurns || 0, debuffDur(st.vuln)); parts.push("Уязвимость"); }
+      if (st.atk_strip) { b.atkBonus = Math.max(0, (b.atkBonus || 0) - st.atk_strip); parts.push(`-${st.atk_strip} АТК`); }
+      if (st.atk_strip_total) { b.atkBonus = 0; parts.push("АТК врага обнулена"); }
+      if (st.energy_if_debuff && ((b.poison || 0) > 0 || (b.burn || 0) > 0 || (b.vulnTurns || 0) > 0 || (b.weakTurns || 0) > 0 || (b.depressionTurns || 0) > 0 || (b.penalty || 0) > 0)) {
+        h.energy += st.energy_if_debuff; parts.push(`+${st.energy_if_debuff} ОД (дебафф)`);
+      }
+      if (st.penalty) { const fine = applyFine(st.penalty); b.penalty = (b.penalty || 0) + fine; parts.push(`+${fine} Штраф`); }
+      if (st.stun) {
+        const chance = Number(st.stun) >= 1 ? 1 : cardStunChance(st.stun);
+        if (Math.random() < chance && tryStunBoss(b, "СТАН!")) parts.push("СТАН");
+      }
+      if (st.shield_steal) {
+        const steal = Math.min(b.block || 0, Math.round(st.shield_steal));
+        if (steal > 0) { b.block -= steal; addHeroBlock(steal); parts.push(`украдено ${steal} щита`); }
+      }
+      if (st.cd_reduce) { reduceHandCooldowns(st.cd_reduce); parts.push(`КД в руке -${st.cd_reduce}`); }
+      if (st.cd_reduce_all) { reduceAllCardCooldowns(st.cd_reduce_all); parts.push(`КД карт -${st.cd_reduce_all}`); }
+      if (st.ally_cd_reduce) { reduceAllyCooldowns(st.ally_cd_reduce); parts.push(`КД подруг -${st.ally_cd_reduce}`); }
+      if (st.energy_next) { h.bonusEnergyNext = (h.bonusEnergyNext || 0) + st.energy_next; parts.push(`+${st.energy_next} ОД след. ход`); }
+      if (st.block_retain) { h.blockRetainNext = 1; parts.push("броня не сгорает"); }
+      if (st.debuff_immune) { h.debuffImmuneTurns = Math.max(h.debuffImmuneTurns || 0, st.debuff_immune); parts.push(`иммунитет ${st.debuff_immune} х.`); }
+      if (st.evade) { h.evadeTurns = Math.max(h.evadeTurns || 0, st.evade); parts.push(`уклонение ${st.evade} х.`); }
+      if (st.summon) { spawnSummon(st.summon); parts.push("призыв"); }
+      if (st.summon_buff) {
+        const buff = st.summon_buff;
+        const bAtk = (buff && typeof buff === "object") ? (Number(buff.atk) || 0) : Math.round(buff);
+        const bHp = (buff && typeof buff === "object") ? (Number(buff.hp) || 0) : Math.round(buff);
+        ensureSummons().forEach((s) => { s.atk += bAtk; s.hp += bHp; s.max_hp += bHp; });
+        parts.push(`суммоны +${bAtk}/+${bHp}`);
+      }
+      if (st.summon_attack) { attackWithSummons(true); parts.push("суммоны бьют"); }
+      if (st.heal_summons) {
+        const v = Math.round(st.heal_summons);
+        ensureSummons().forEach((s) => { s.hp = Math.min(s.max_hp, s.hp + v); });
+        parts.push(`суммоны +${v} HP`);
+      }
+      if (st.self_dmg) { h.hp = Math.max(0, h.hp - st.self_dmg); parts.push(`-${st.self_dmg} HP себе`); }
+      sfx("hit");
+      msg = `${card.displayName}: ${parts.join(", ")}`;
+      break;
+    }
   }
 
   logMsg(msg);
+  if (activePair) {
+    const bonusLog = applySynergyBonus(activePair.bonus);
+    playAnimeFX("energy", "hero-float-layer", { label: "СИНЕРГИЯ!", color: "#ffd24d" });
+    sfx("energy");
+    logMsg(`СИНЕРГИЯ «${activePair.name}»!${bonusLog ? ` ${bonusLog}` : ""}`);
+  }
   if (b.hp > 0 && b.mechanic && b.mechanic.id === "gossip_vuln" && h.combo === (b.mechanic.val || 3)) {
     h.vulnerableTurns = Math.max(h.vulnerableTurns, 1);
     spawnFloat("hero-float-layer", "СПЛЕТНИ!", "dmg");
@@ -754,10 +1406,12 @@ function playHandCard(idx) {
     logMsg("Владосос заметил серию из 3+ карт: Уязвимость и Налог +1 ОД!");
   }
   triggerSynergyCategory(getCardSynergyCategory(cardId));
+  state.lastPlayedCardId = cardId;
+  state._dmgTally = null;
   activeAttackLabel = "";
-  const rageMult = (state.mode === "raid" && state.raid && state.raid.bonuses && state.raid.bonuses.rage_mult) || 0;
-  if (rageMult > 0 && h.rage > prevRage) {
-    h.rage = Math.min(100, h.rage + Math.round((h.rage - prevRage) * rageMult));
+  const rageMult = ((state.mode === "raid" && state.raid && state.raid.bonuses && state.raid.bonuses.rage_mult) || 0) + T("rage_mult");
+  if (rageMult !== 0 && h.rage > prevRage) {
+    h.rage = Math.max(0, Math.min(100, h.rage + Math.round((h.rage - prevRage) * rageMult)));
   }
   if (!checkBattleOutcome()) {
     renderBattle();
@@ -767,13 +1421,19 @@ function playHandCard(idx) {
 }
 
 function getUltInfo() {
+  const hid = (state && state.heroId) || "tanya";
+  if (CONFIG && CONFIG.heroes && CONFIG.heroes[hid] && CONFIG.heroes[hid].ult) {
+    return CONFIG.heroes[hid].ult;
+  }
   return (CONFIG && CONFIG.hero && CONFIG.hero.ult) || {
-    name: "БИЙСКИЙ РАЗНОС",
-    dmg: 28,
-    dmg_high: 38,
-    block: 12,
-    desc: "28 чистого урона сквозь броню (38 по бывшим 8-10/10!), +12 Щита и 100% СТАН на 1 ход.",
-    flavor: "При 100% Ярости Бийска бывшим не поможет даже броня."
+    name: "БИЙСКИЙ РАЗНОС: 4 УДАРА СТУЛОМ",
+    hits: 4,
+    dmg: 9,
+    dmg_high: 12,
+    block: 10,
+    effect_chance: 0.33,
+    desc: "4 удара стулом по 9 ур. (12 по 8-10/10!).",
+    flavor: "При 100% Ярости Бийска в ход идёт проверенный стул из ПГВГВ."
   };
 }
 
@@ -788,6 +1448,15 @@ function isSecretRitaReady() {
   return Boolean(state && state.mode === "raid" && state.raid && state.boss && !state.boss.isKent && (state.raid.ritaUses || 0) >= 5);
 }
 
+function ultHasStun(ult) {
+  return !!(ult && (Number(ult.stun) > 0 || (ult.hits && ult.hits > 1)));
+}
+
+function getActiveHeroName() {
+  const hid = (state && state.heroId) || "tanya";
+  return (CONFIG && CONFIG.heroes && CONFIG.heroes[hid] && CONFIG.heroes[hid].name) || "Герой";
+}
+
 function renderUltPreview() {
   const ult = getUltInfo();
   const rage = state.hero.rage;
@@ -797,15 +1466,19 @@ function renderUltPreview() {
   if (ritaMode) {
     const su = CONFIG.raid_event.secret_ult;
     $("preview-title").innerHTML = `${ico("crown", "px-ico-sm")} ${escHtml(su.name)} (${rage}% / 100%)`;
-    $("preview-desc").textContent = `Ульта Тани заменена! ${su.desc}`;
+    $("preview-desc").textContent = `Ульта героя (${getActiveHeroName()}) заменена! ${su.desc}`;
     $("preview-flavor").textContent = su.subtitle;
   } else {
-    const expectedDmg = state.boss && state.boss.rating >= 8 ? ult.dmg_high : ult.dmg;
+    const hits = ult.hits || 1;
+    const perHit = state.boss && state.boss.rating >= 8 ? (ult.dmg_high || ult.dmg || 0) : (ult.dmg || 0);
+    const expectedDmg = hits * perHit;
     const raidNote = (state.mode === "raid" && state.raid && !state.boss.isKent)
       ? ` [Рита: ${state.raid.ritaUses || 0}/5 до Страпоннессы]`
       : "";
+    const stunTxt = ultHasStun(ult) ? ", СТАН (1 ход)" : "";
+    const blkTxt = ult.block ? `, +${ult.block} Щита` : "";
     $("preview-title").innerHTML = `${ico("rage", "px-ico-sm")} ${escHtml(ult.name)} (${rage}% / 100%)`;
-    $("preview-desc").textContent = `Сейчас по боссу: ${expectedDmg} ур. сквозь броню, +${ult.block} Щита, СТАН (1 ход). ${ult.desc}${raidNote}`;
+    $("preview-desc").textContent = `Сейчас по боссу: ${expectedDmg} ур. сквозь броню${blkTxt}${stunTxt}. ${ult.desc}${raidNote}`;
     $("preview-flavor").textContent = ult.flavor;
   }
   const playBtn = $("btn-play-selected");
@@ -821,7 +1494,9 @@ function showUltFx(dealt) {
   const fxDesc = $("ult-fx-desc");
   if (fxDesc) {
     const ult = getUltInfo();
-    fxDesc.textContent = `-${dealt} ур. сквозь броню · +${ult.block} Щит · СТАН (1 ход)`;
+    const stunTxt = ultHasStun(ult) ? " · СТАН (1 ход)" : "";
+    const blkTxt = ult.block ? ` · +${ult.block} Щит` : "";
+    fxDesc.textContent = `-${dealt} ур. сквозь броню${blkTxt}${stunTxt}`;
   }
   overlay.classList.remove("hidden");
   triggerAnim(overlay, "ult-overlay");
@@ -848,7 +1523,7 @@ function triggerUlt() {
   if (state.mode === "raid" && state.raid && !state.boss.isKent && (state.raid.ritaUses || 0) >= 5) {
     const su = CONFIG.raid_event.secret_ult;
     state.raid.ritaUses = 0;
-    const mult = (1 + ((state.raid.bonuses && state.raid.bonuses.ult_mult) || 0)) * (state.boss.phaseNum === 5 ? 1.25 : 1);
+    const mult = (1 + ((state.raid.bonuses && state.raid.bonuses.ult_mult) || 0)) * (state.boss.phaseNum === 5 ? 1.25 : 1) * (1 + T("atk_pct") + T("combo_atk_pct") * Math.max(0, (state.hero.combo || 0) - 1));
     activeAttackLabel = "УЛЬТА";
     const dealt = dealDamageToBoss(Math.round(su.dmg * mult), { pierce: true, direct: false, applyDepression: false });
     activeAttackLabel = "";
@@ -867,27 +1542,114 @@ function triggerUlt() {
     }
     return;
   }
+  const hid = state.heroId || "tanya";
   const isHighScum = !state.boss.isCreep && state.boss.rating >= 8;
-  const dmgBase = isHighScum ? ult.dmg_high : ult.dmg;
-  const ultMult = (state.mode === "raid" && state.raid && state.raid.bonuses)
+  const dmgBase = (isHighScum && ult.dmg_high) ? ult.dmg_high : (ult.dmg != null ? ult.dmg : 28);
+  const tStats = (META && META.talents && META.talents.computed_stats) || {};
+  const raidMult = (state.mode === "raid" && state.raid && state.raid.bonuses)
     ? ((1 + (state.raid.bonuses.ult_mult || 0)) * (state.boss.phaseNum === 5 ? 1.25 : 1))
     : 1;
-  const dmg = Math.round(dmgBase * ultMult);
+  const ultMult = raidMult * (1 + (tStats.ult_mult || 0)) * (1 + T("atk_pct") + T("combo_atk_pct") * Math.max(0, (state.hero.combo || 0) - 1));
+  let dealtTotal = 0;
+  let extraLog = "";
   activeAttackLabel = "УЛЬТА";
-  const dealt = dealDamageToBoss(dmg, { pierce: true, direct: false, applyDepression: false });
+
+  if (ult.hits && ult.hits > 1) {
+    // Tanya reworked 4-hit chair ultimate (33% random effect per hit)
+    const perHit = Math.max(1, Math.round(dmgBase * ultMult));
+    const chance = T("ult_debuff_chance") || ult.effect_chance || 0.33;
+    const fxPool = ["stun", "burn", "vuln", "shred"];
+    const applied = [];
+    let ultCrit = false;
+    for (let i = 0; i < ult.hits; i++) {
+      dealtTotal += dealDamageToBoss(perHit, { pierce: true, direct: false, applyDepression: false });
+      if (state._lastHitCrit) ultCrit = true;
+      if (Math.random() < chance) {
+        const pick = fxPool[Math.floor(Math.random() * fxPool.length)];
+        if (pick === "stun" && tryStunBoss(state.boss, "СТАН!")) applied.push("Стан");
+        else if (pick === "burn") { state.boss.burn = (state.boss.burn || 0) + 4; applied.push("Ожог+4"); }
+        else if (pick === "vuln") { state.boss.vulnTurns = Math.max(state.boss.vulnTurns || 0, debuffDur(2)); applied.push("Уязв."); }
+        else { state.boss.block = Math.floor((state.boss.block || 0) * 0.5); state.boss.atkBonus = Math.max(-4, (state.boss.atkBonus || 0) - 3); applied.push("Раскол"); }
+      }
+    }
+    if (ultCrit && T("ult_bonus_hit_on_crit") > 0) {
+      dealtTotal += dealDamageToBoss(perHit, { pierce: true, direct: false, applyDepression: false });
+      applied.push("5-й удар");
+    }
+    extraLog = applied.length ? ` · Эффекты: ${applied.join(", ")}` : "";
+  } else {
+    let dmg = Math.round(dmgBase * ultMult);
+    if (ult.crit && ult.crit >= 1.0) dmg = Math.round(dmg * 1.75);
+    dealtTotal = dealDamageToBoss(dmg, { pierce: true, direct: false, applyDepression: false });
+    if (ult.poison) applyBossPoison(ult.poison);
+    if (ult.weak) state.boss.weakTurns = Math.max(state.boss.weakTurns || 0, debuffDur(ult.weak));
+    if (ult.vuln) state.boss.vulnTurns = Math.max(state.boss.vulnTurns || 0, debuffDur(ult.vuln));
+    if (hid === "artem") {
+      state.hero.poison = 0; state.hero.burn = 0; state.hero.vulnerableTurns = 0; state.hero.depressionTurns = 0; state.hero.cardTax = 0;
+    }
+    if (hid === "jenya") drawCards(1);
+    if (hid === "ruslan") {
+      const ultFine = ult.penalty ? applyFine(ult.penalty) : 0;
+      state.boss.penalty = (state.boss.penalty || 0) + ultFine;
+      state.boss.block = 0;
+      state.boss.atkBonus = 0;
+      if (ult.cd_reduce_all) reduceAllCardCooldowns(ult.cd_reduce_all);
+      if (ult.ally_cd_reduce) {
+        Object.keys(state.allies || {}).forEach((aid) => {
+          const al = state.allies[aid];
+          if (al && al.cd > 0) al.cd = Math.max(0, al.cd - ult.ally_cd_reduce);
+        });
+      }
+      if (ult.summon) spawnSummon(ult.summon);
+      extraLog = ` · +${ultFine} Штраф, баффы/щиты сняты, КД карт/напарников -${ult.cd_reduce_all || 0}${ult.summon ? `, призыв «${ult.summon.name}»` : ""}`;
+    }
+    if (hid === "rita") {
+      tryStunBoss(state.boss, "СТАН!");
+      const sov = $("secret-ult-overlay");
+      if (sov) { sov.classList.remove("hidden"); setTimeout(() => sov.classList.add("hidden"), 2200); }
+    }
+  }
   activeAttackLabel = "";
-  addHeroBlock(ult.block);
-  const stunned = tryStunBoss(state.boss, "СТАН!");
-  showUltFx(dealt);
-  playAnimeFX("heavy", "boss-float-layer", { label: "РАЗНОС!" });
-  spawnFloat("boss-float-layer", `-${dealt} РАЗНОС!`, "crit");
-  if (stunned) spawnFloat("boss-float-layer", "СТАН!", "crit");
+  if (T("cleanse_on_ult") > 0) {
+    state.hero.poison = 0;
+    state.hero.burn = 0;
+    state.hero.vulnerableTurns = 0;
+    state.hero.depressionTurns = 0;
+    state.hero.healCut = false;
+  }
+  if (T("rage_mult") !== 0 && state.hero.rage > 0) {
+    state.hero.rage = Math.max(0, Math.min(100, Math.round(state.hero.rage * (1 + T("rage_mult")))));
+  }
+  if (ult.block) addHeroBlock(ult.block);
+  showUltFx(dealtTotal);
+  playAnimeFX("heavy", "boss-float-layer", { label: "УЛЬТА!" });
+  spawnFloat("boss-float-layer", `-${dealtTotal} УЛЬТА!`, "crit");
   sfx("ult");
-  logMsg(`УЛЬТА «БИЙСКИЙ РАЗНОС»! -${dealt} чистого урона, +${ult.block} Брони${stunned ? " и СТАН" : " (АНТИ-СТАН)"}!`);
+  logMsg(`УЛЬТА «${ult.name}»! -${dealtTotal} ур.${ult.block ? `, +${ult.block} Щит` : ""}${extraLog}!`);
+  const ultRefund = T("ult_refund_energy");
+  if (ultRefund > 0) state.hero.energy += ultRefund;
   if (!checkBattleOutcome(1150)) {
     renderBattle();
     saveRunProgress();
   }
+}
+
+function getAllyEffectiveKit(allyId) {
+  const ally = (CONFIG && CONFIG.allies && CONFIG.allies[allyId]) || {};
+  const metaAlly = (META && META.allies && META.allies[allyId]) || { level: 1 };
+  const lv = Math.max(1, Math.min(10, metaAlly.level || 1));
+  const unlockedCount = Math.min((ally.skills || []).length, Math.min(4, lv));
+  const skillLv = (idx) => {
+    // Lv 1: S1=1; Lv 2: S1=2,S2=1; Lv 3: S2=2,S3=1; Lv 4: S3=2,S4=1; Lv 5: S4=2
+    if (idx === 0) return lv >= 9 ? 4 : lv >= 6 ? 3 : lv >= 2 ? 2 : 1;
+    if (idx === 1) return lv >= 9 ? 4 : lv >= 6 ? 3 : lv >= 3 ? 2 : 1;
+    if (idx === 2) return lv >= 10 ? 4 : lv >= 7 ? 3 : lv >= 4 ? 2 : 1;
+    return lv >= 10 ? 4 : lv >= 7 ? 3 : lv >= 5 ? 2 : 1;
+  };
+  const ultUnlocked = lv >= 5;
+  const ultLv = lv >= 10 ? 3 : lv >= 8 ? 2 : ultUnlocked ? 1 : 0;
+  const cdRed = lv >= 8 ? 1 : 0;
+  return { lv, unlockedCount, skillLv, ultUnlocked, ultLv, cdRed };
 }
 
 function openAllyModal(allyId) {
@@ -896,21 +1658,22 @@ function openAllyModal(allyId) {
   if (!al) return;
   if (al.cd > 0 && !al.ultReady) return;
   const ally = CONFIG.allies[allyId];
-  const usesTxt = al.ultReady ? "УЛЬТА ГОТОВА!" : `Заряд Ульты: ${al.uses || 0}/3`;
+  const kit = getAllyEffectiveKit(allyId);
+  const usesTxt = al.ultReady ? "УЛЬТА ГОТОВА!" : `Ур.${kit.lv} · Заряд: ${al.uses || 0}/3`;
   $("modal-ally-title").textContent = `${ally.name} · ${usesTxt}`;
   $("modal-ally-quote").textContent = ally.quote;
 
   const container = $("modal-ally-skills");
   container.innerHTML = "";
 
-  if (al.ultReady && ally.ult) {
+  if (al.ultReady && ally.ult && kit.ultUnlocked) {
     const u = ally.ult;
     const ubtn = document.createElement("button");
     ubtn.className = "ally-skill-choice ally-ult-choice";
     ubtn.innerHTML = `
       <img class="ally-skill-art" src="${u.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="${escHtml(u.name)}" />
       <div class="ally-skill-text">
-        <div class="ally-ult-tag">УЛЬТА ПОДРУГИ · 1 РАЗ</div>
+        <div class="ally-ult-tag">УЛЬТА НАПАРНИКА (Ур.${kit.ultLv}) · 1 РАЗ</div>
         <strong>${escHtml(u.name)}</strong>
         <span>${escHtml(u.desc)}</span>
       </div>
@@ -919,7 +1682,8 @@ function openAllyModal(allyId) {
     container.appendChild(ubtn);
   }
 
-  ally.skills.forEach((sk) => {
+  (ally.skills || []).slice(0, kit.unlockedCount).forEach((sk, idx) => {
+    const slv = kit.skillLv(idx);
     const btn = document.createElement("button");
     btn.className = "ally-skill-choice";
     btn.disabled = al.cd > 0;
@@ -927,7 +1691,7 @@ function openAllyModal(allyId) {
     btn.innerHTML = `
       <img class="ally-skill-art" src="${sk.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="${escHtml(sk.name)}" />
       <div class="ally-skill-text">
-        <strong>${escHtml(sk.name)}${cdSuffix}</strong>
+        <strong>${escHtml(sk.name)} [Ур.${slv}]${cdSuffix}</strong>
         <span>${escHtml(sk.desc)}</span>
       </div>
     `;
@@ -943,8 +1707,8 @@ function executeAllySkill(allyId, skillId) {
   $("modal-ally").classList.add("hidden");
   previewingUlt = false;
   if (state.mode === "raid" && state.raid) {
-    if (allyId === "liza") state.raid.lizaUsedThisTurn = true;
-    if (allyId === "rita") state.raid.ritaUsedThisTurn = true;
+    if (!state.raid.allyUsedThisTurn) state.raid.allyUsedThisTurn = {};
+    state.raid.allyUsedThisTurn[allyId] = true;
     if ((state.raid.allyIdleDmgPct || 0) > 0) {
       state.raid.allyIdleDmgPct = 0;
       spawnFloat("hero-float-layer", "БОНУС ПОДРУГ СБРОШЕН!", "dmg");
@@ -968,30 +1732,35 @@ function executeAllySkill(allyId, skillId) {
 
   if (skillId === "liza_ult") {
     const u = ally.ult;
+    const lizaKit = getAllyEffectiveKit("liza");
+    const uScale = 1 + ((lizaKit.ultLv || 1) - 1) * 0.25;
+    const lizaLv = (META && META.allies && META.allies.liza && META.allies.liza.level) || 1;
     al.ultReady = false;
-    h.depressionTurns = Math.max(h.depressionTurns, u.depression_turns || 3);
-    const dealt = dealDamageToBoss(u.poison_instant || 20, { pierce: true, direct: false, applyDepression: false });
-    const stacks = u.poison_stacks || 6;
-    b.poison += stacks;
+    const depressed = lizaLv < 6;
+    if (depressed) h.depressionTurns = Math.max(h.depressionTurns, 1);
+    const dealt = dealDamageToBoss(Math.round((u.poison_instant || 20) * uScale), { pierce: true, direct: false, applyDepression: false });
+    const stacks = Math.round((u.poison_stacks || 6) * uScale);
+    applyBossPoison(stacks);
     spawnFloat("boss-float-layer", `БУКЕТ -${dealt} / +${stacks} ЯД`, "crit");
-    spawnFloat("hero-float-layer", "ДЕПРЕССИЯ -25%", "dmg");
+    if (depressed) spawnFloat("hero-float-layer", "ДЕПРЕССИЯ -25%", "dmg");
     sfx("allyUlt");
     sfx("poison");
     playAnimeFX("poison", "boss-float-layer", { label: "БУКЕТ!", color: "#a4ff54" });
     playAnimeFX("debuff", "boss-float-layer");
     flashScreenOverlay("anime-speedlines", 380);
     cutinTitle = `УЛЬТА · ${u.name}`;
-    cutinEffect = `Венерический букет: -${dealt} ядом + ${stacks} Яда! Тане депрессия -25% (3 х.)`;
-    msg = `УЛЬТА ЛИЗЫ «${u.name}»! Боссу -${dealt} ядом и +${stacks} Яда, Таня в депрессии (-25% ур., 3 х.)!`;
+    cutinEffect = `Венерический букет: -${dealt} ядом + ${stacks} Яда!${depressed ? " Таня в депрессии (-25%, 1 х.)" : " Депрессия снята (Ур. 6+)!"}`;
+    msg = `УЛЬТА ЛИЗЫ «${u.name}»! Боссу -${dealt} ядом и +${stacks} Яда${depressed ? ", Таня в депрессии (-25% ур., 1 х.)!" : " — депрессия снята напарником Ур. 6+!"}`;
     triggerSynergyCategory("toxic");
   } else if (skillId === "rita_ult") {
     if (state.mode === "raid" && state.raid) {
       state.raid.ritaUses = (state.raid.ritaUses || 0) + 1;
     }
     const u = ally.ult;
+    const uScale = 1 + ((getAllyEffectiveKit("rita").ultLv || 1) - 1) * 0.25;
     al.ultReady = false;
-    const healed = healHero(u.heal || 16);
-    const blk = u.block || 12;
+    const healed = healHero(Math.round((u.heal || 16) * uScale));
+    const blk = Math.round((u.block || 12) * uScale);
     addHeroBlock(blk);
     h.energy += (u.energy || 1);
     h.poison = 0;
@@ -1000,7 +1769,7 @@ function executeAllySkill(allyId, skillId) {
     h.depressionTurns = 0;
     h.healCut = false;
     h.cardTax = 0;
-    const dmg = (!b.isCreep && b.rating >= 8) ? (u.dmg_high || 26) : (u.dmg || 20);
+    const dmg = Math.round(((!b.isCreep && b.rating >= 8) ? (u.dmg_high || 26) : (u.dmg || 20)) * uScale);
     const dealt = dealDamageToBoss(dmg, { pierce: true, direct: false, applyDepression: false });
     const stunned = tryStunBoss(b, "СТАН!");
     spawnFloat("boss-float-layer", `-${dealt} БИТА!`, "crit");
@@ -1012,7 +1781,8 @@ function executeAllySkill(allyId, skillId) {
     msg = `УЛЬТА РИТЫ «${u.name}»! +${healed} HP, +${blk} Щит, +1 ОД, чистка дебаффов, -${dealt} HP${stunned ? " и СТАН!" : " (АНТИ-СТАН)!"}`;
   } else {
     const cdRed = (state.mode === "raid" && state.raid && state.raid.bonuses) ? (state.raid.bonuses.ally_cd_reduce || 0) : 0;
-    al.cd = Math.max(1, ally.cooldown - cdRed);
+    const kitLv = getAllyEffectiveKit(allyId);
+    al.cd = Math.max(1, ally.cooldown - cdRed - kitLv.cdRed);
     if (state.mode === "raid" && state.raid && allyId === "rita") {
       state.raid.ritaUses = (state.raid.ritaUses || 0) + 1;
     }
@@ -1069,6 +1839,39 @@ function executeAllySkill(allyId, skillId) {
       cutinTitle = "Домашняя карбонара";
       cutinEffect = `+${healed} HP и сняла все дебаффы!${ultNote}`;
       msg = `Рита отобрала кириешки и принесла карбонару! +${healed} HP и чистка дебаффов!${ultNote}`;
+    } else {
+      // Generic data-driven resolver for all 6 allies' new skills & team ults
+      const kit = getAllyEffectiveKit(allyId);
+      const isUlt = ally.ult && skillId === ally.ult.id;
+      const obj = isUlt ? ally.ult : sk;
+      const idx = (ally.skills || []).findIndex((x) => x.id === skillId);
+      const scale = isUlt ? (1 + (kit.ultLv - 1) * 0.25) : (1 + ((idx >= 0 ? kit.skillLv(idx) : 1) - 1) * 0.20);
+      if (isUlt) al.ultReady = false;
+      const parts = [];
+      if (obj.strip) { b.block = 0; b.atkBonus = 0; parts.push("снят щит"); }
+      if (obj.atk_strip) { b.atkBonus = Math.max(-5, (b.atkBonus || 0) - obj.atk_strip); parts.push(`-${obj.atk_strip} АТК`); }
+      if (obj.cleanse) { h.poison = 0; h.burn = 0; h.vulnerableTurns = 0; h.depressionTurns = 0; h.healCut = false; parts.push("чистка"); }
+      if (obj.cleanse_one) { if (cleanseOneDebuff(h)) parts.push("снят 1 дебафф"); }
+      if (obj.block) { const bl = Math.round(obj.block * scale); addHeroBlock(bl); parts.push(`+${bl} Щит`); }
+      if (obj.heal) { const hl = healHero(Math.round(obj.heal * scale)); parts.push(`+${hl} HP`); }
+      if (obj.energy) { h.energy += obj.energy; parts.push(`+${obj.energy} ОД`); }
+      if (obj.draw) { drawCards(obj.draw); parts.push(`+${obj.draw} карт`); }
+      if (obj.rage) { const rg = Math.round(obj.rage * scale); h.rage = Math.min(100, h.rage + rg); parts.push(`+${rg}% Ярость`); }
+      if (obj.crit_turns) { h.critBuffTurns = Math.max(h.critBuffTurns || 0, obj.crit_turns); parts.push("+Крит"); }
+      if (obj.reflect) { h.reflectTurns = Math.max(h.reflectTurns || 0, 1); parts.push("Отражение"); }
+      if (obj.poison) { const ps = Math.round(obj.poison * scale); applyBossPoison(ps); parts.push(`+${ps} Яд`); }
+      if (obj.burn) { const br = Math.round(obj.burn * scale); b.burn = (b.burn || 0) + br; parts.push(`+${br} Ожог`); }
+      if (obj.weak) { b.weakTurns = Math.max(b.weakTurns || 0, obj.weak); parts.push("Слабость"); }
+      if (obj.vuln) { b.vulnTurns = Math.max(b.vulnTurns || 0, obj.vuln); parts.push("Уязвимость"); }
+      if (obj.dmg) {
+        const d = dealDamageToBoss(Math.round(obj.dmg * scale), { pierce: true, direct: false, applyDepression: false });
+        parts.push(`-${d} ур.`);
+      }
+      if (obj.stun && Math.random() < obj.stun && tryStunBoss(b, "СТАН!")) parts.push("СТАН");
+      sfx("ally", allyId);
+      cutinTitle = obj.name || ally.name;
+      cutinEffect = `${parts.join(", ")}${isUlt ? "" : ultNote}`;
+      msg = `${ally.name}: «${cutinTitle}» (${cutinEffect})`;
     }
   }
 
@@ -1097,6 +1900,10 @@ async function endTurn() {
 
     state.discardPile.push(...state.hand);
     state.hand = [];
+    state.costMods = {};
+    state.cost2DiscountUsed = false;
+    state._stripEnergyUsed = false;
+    state._synergyRefundUsed = false;
     state.lockedCardIdx = -1;
     selectedHandIdx = null;
     previewingUlt = false;
@@ -1122,12 +1929,46 @@ async function endTurn() {
     }
 
     if (b.poison > 0) {
-      const pdmg = b.poison;
+      const pdmg = Math.max(1, Math.round(b.poison * (1 + T("poison_pct"))));
       applyBossDamageAndSync(b, pdmg, { cardName: "Яд" });
       spawnFloat("boss-float-layer", `-${pdmg} ЯД`, "dmg");
       playAnimeFX("poison", "boss-float-layer");
       sfx("poison");
-      b.poison = Math.max(0, b.poison - 1);
+      if (!T("poison_no_decay")) b.poison = Math.max(0, b.poison - 1);
+      if (checkBattleOutcome()) {
+        finished = true;
+        return;
+      }
+    }
+
+    if (b.burn > 0) {
+      const bdmg = Math.max(1, Math.round(b.burn * (1 + T("poison_pct"))));
+      applyBossDamageAndSync(b, bdmg, { cardName: "Ожог" });
+      spawnFloat("boss-float-layer", `-${bdmg} ОЖОГ`, "dmg");
+      playAnimeFX("poison", "boss-float-layer", { label: "ОЖОГ!", color: "#ff7a2b" });
+      if (!getItemEffect("burn_persist")) b.burn = Math.max(0, b.burn - 1);
+      if (checkBattleOutcome()) {
+        finished = true;
+        return;
+      }
+    }
+
+    // Суммоны бьют в конце хода игрока (до хода босса)
+    if (ensureSummons().length) {
+      attackWithSummons(false);
+      renderSummons();
+      if (checkBattleOutcome()) {
+        finished = true;
+        return;
+      }
+    }
+
+    // Ядовитый Дым'Ок: дополнительный тик Яда в начале хода врага
+    const poisonStartTick = T("poison_start_tick");
+    if (poisonStartTick > 0 && b.poison > 0) {
+      const pstDmg = Math.max(1, Math.round(b.poison * poisonStartTick));
+      applyBossDamageAndSync(b, pstDmg, { cardName: "Яд" });
+      spawnFloat("boss-float-layer", `-${pstDmg} ЯД (тик)`, "dmg");
       if (checkBattleOutcome()) {
         finished = true;
         return;
@@ -1183,7 +2024,7 @@ async function endTurn() {
         case "attack_tax":
           sfx("debuff");
           dealDamageToHero(m.dmg);
-          h.cardTax = m.tax || 1;
+          tryArtemCounter(() => { h.cardTax = m.tax || 1; });
           break;
         case "drain":
           sfx("bossBuff");
@@ -1196,21 +2037,21 @@ async function endTurn() {
           sfx("poison");
           playAnimeFX("poison", "hero-float-layer", { label: "ЯД!", color: "#a4ff54" });
           dealDamageToHero(m.dmg);
-          h.poison += m.poison;
-          if (m.id === "chips" || m.id === "crunch_mic") h.healCut = true;
+          tryArtemCounter(() => { h.poison += m.poison; });
+          if (m.id === "chips" || m.id === "crunch_mic") tryArtemCounter(() => { h.healCut = true; });
           break;
         case "burn":
           grantBossShield(b, m.block || 0);
           playAnimeFX("boss_charge", "boss-float-layer", { label: "ЖАР!", color: "#ff7a2b" });
           dealDamageToHero(m.dmg);
-          h.burn = Math.max(h.burn, m.burn);
+          tryArtemCounter(() => { h.burn = Math.max(h.burn, m.burn); });
           break;
         case "poison_burn":
           sfx("poison");
           playAnimeFX("poison", "hero-float-layer", { label: "ЯД + ЖАР!", color: "#a4ff54" });
           dealDamageToHero(m.dmg);
-          h.poison += (m.poison || 0);
-          h.burn = Math.max(h.burn, m.burn || 0);
+          tryArtemCounter(() => { h.poison += (m.poison || 0); });
+          tryArtemCounter(() => { h.burn = Math.max(h.burn, m.burn || 0); });
           break;
         case "lock":
           sfx("debuff");
@@ -1223,8 +2064,9 @@ async function endTurn() {
           playAnimeFX("debuff", "hero-float-layer", { label: "ЗАМОК + КД!" });
           dealDamageToHero(m.dmg);
           didLockAttack = true;
-          if (state.allies && state.allies.liza) state.allies.liza.cd += 1;
-          if (state.allies && state.allies.rita) state.allies.rita.cd += 1;
+          if (state.allies) {
+            Object.values(state.allies).forEach((al) => { al.cd += 1; });
+          }
           break;
         case "steal_block_hit": {
           const stolen = Math.floor((h.block || 0) * 0.5);
@@ -1250,7 +2092,7 @@ async function endTurn() {
         case "steal_card":
           dealDamageToHero(m.dmg);
           b.hp = Math.min(b.max_hp, b.hp + 10);
-          h.handPenaltyNext = 1;
+          tryArtemCounter(() => { h.handPenaltyNext = 1; });
           playAnimeFX("debuff", "hero-float-layer", { label: "-1 КАРТА!" });
           spawnFloat("boss-float-layer", "+10 HP", "heal");
           break;
@@ -1258,13 +2100,13 @@ async function endTurn() {
         case "debuff_vuln":
           playAnimeFX("debuff", "hero-float-layer", { label: "УЯЗВИМОСТЬ!" });
           dealDamageToHero(m.dmg);
-          h.vulnerableTurns = Math.max(h.vulnerableTurns, m.vuln || 2);
+          tryArtemCounter(() => { h.vulnerableTurns = Math.max(h.vulnerableTurns, maxDebuffTurns(m.vuln || 2)); });
           break;
         case "debuff_depress":
           sfx("debuff");
           playAnimeFX("debuff", "hero-float-layer", { label: "ДЕПРЕССИЯ!" });
           dealDamageToHero(m.dmg);
-          h.depressionTurns = Math.max(h.depressionTurns, 2);
+          tryArtemCounter(() => { h.depressionTurns = Math.max(h.depressionTurns, maxDebuffTurns(2)); });
           break;
         case "heavy":
           playAnimeFX("boss_charge", "boss-float-layer", { label: "МОЩНЫЙ!" });
@@ -1274,13 +2116,23 @@ async function endTurn() {
         case "attack_energy_drain":
           playAnimeFX("debuff", "hero-float-layer", { label: "-1 ОД!" });
           dealDamageToHero(m.dmg);
-          h.energyPenaltyNext = m.drain || 1;
+          tryArtemCounter(() => { h.energyPenaltyNext = m.drain || 1; });
           break;
         case "buff_cheat":
           grantBossShield(b, m.block || 0);
           playAnimeFX("boss_charge", "boss-float-layer", { label: "ЧИТЫ!", color: "#ff2a6d" });
           dealDamageToHero(m.dmg, { pierceHalf: true });
           break;
+      }
+
+      // «Штраф»: босс теряет HP за каждое действие с уроном/баффом/бронёй (раз за ход, стаки не спадают)
+      if ((m.dmg || 0) > 0 || (m.block || 0) > 0 || (m.atk_up || 0) > 0) {
+        const pen = Number(b.penalty) || 0;
+        if (pen > 0 && b.hp > 0) {
+          dealDamageToBoss(pen, { pierce: true, direct: false, applyDepression: false, canCrit: false });
+          spawnFloat("boss-float-layer", `-${pen} ШТРАФ`, "dmg");
+          logMsg(`ШТРАФ: -${pen} HP ${b.name}!`);
+        }
       }
 
       if (b.phase2 && b.phase2Cfg && b.hp > 0) {
@@ -1302,7 +2154,7 @@ async function endTurn() {
             grantBossShield(b, stolen);
             bossMsg += ` (+${stolen} щита украдено!)`;
           } else {
-            h.vulnerableTurns = Math.max(h.vulnerableTurns, 2);
+            tryArtemCounter(() => { h.vulnerableTurns = Math.max(h.vulnerableTurns, maxDebuffTurns(2)); });
           }
         }
         if (p2.passive_burn > 0 && b.block > 0) {
@@ -1316,6 +2168,9 @@ async function endTurn() {
         }
         if (p2.auto_evade && state.battleTurn % 2 === 0) {
           b.evadeTurns = Math.max(b.evadeTurns, 1);
+        }
+        if (p2.summon && p2.summon_every > 0 && state.battleTurn % p2.summon_every === 0) {
+          spawnEnemySummon(p2.summon);
         }
       }
 
@@ -1385,6 +2240,9 @@ async function endTurn() {
     }
     }
 
+    // Призывы босса автоатакуют в конце его хода
+    if (ensureEnemySummons().length) attackWithEnemySummons();
+
     if (checkBattleOutcome()) {
       finished = true;
       return;
@@ -1393,17 +2251,24 @@ async function endTurn() {
     // Новый ход Тани
     state.battleTurn++;
     state.totalTurns++;
-    h.block = (state.mode === "raid" && state.raid && state.raid.bonuses) ? (state.raid.bonuses.turn_block || 0) : 0;
+    if (h.blockRetainNext) {
+      h.blockRetainNext = 0;
+    } else {
+      h.block = ((state.mode === "raid" && state.raid && state.raid.bonuses) ? (state.raid.bonuses.turn_block || 0) : 0) + getItemEffect("block_per_turn");
+    }
+    const rageBlockPct = T("rage_to_block");
+    if (rageBlockPct > 0 && h.rage > 0) h.block += Math.round(h.rage * rageBlockPct);
     h.combo = 0;
+    state.lastPlayedCardId = null;
     const bonusEnergy = (state.mode === "raid" && state.raid && state.raid.bonuses) ? (state.raid.bonuses.energy || 0) : 0;
-    h.energy = Math.max(1, h.maxEnergy + bonusEnergy - h.energyPenaltyNext);
+    h.energy = Math.max(1, h.maxEnergy + bonusEnergy - h.energyPenaltyNext + (h.bonusEnergyNext || 0));
+    h.bonusEnergyNext = 0;
+    if (state.battleTurn % 3 === 0) h.energy += getItemEffect("energy_every_3") + T("every3_energy");
     if (state.mode === "raid" && state.raid) {
-      let idleGain = 0;
-      if (!state.raid.lizaUsedThisTurn) idleGain += 1;
-      if (!state.raid.ritaUsedThisTurn) idleGain += 1;
-      state.raid.allyIdleDmgPct = (state.raid.allyIdleDmgPct || 0) + idleGain;
-      state.raid.lizaUsedThisTurn = false;
-      state.raid.ritaUsedThisTurn = false;
+      const used = state.raid.allyUsedThisTurn || {};
+      const activeIds = state.activeAllies || Object.keys(state.allies || {});
+      state.raid.allyIdleDmgPct = (state.raid.allyIdleDmgPct || 0) + activeIds.filter((aid) => !used[aid]).length;
+      state.raid.allyUsedThisTurn = {};
       if (!b.isKent) {
         state.raid.turnsOnVlad = (state.raid.turnsOnVlad || 0) + 1;
       }
@@ -1441,13 +2306,18 @@ async function endTurn() {
     if (h.vulnerableTurns > 0) h.vulnerableTurns--;
     if (h.depressionTurns > 0) h.depressionTurns--;
     if (h.critBuffTurns > 0) h.critBuffTurns--;
+    if (h.debuffImmuneTurns > 0) h.debuffImmuneTurns--;
+    if (h.evadeTurns > 0) h.evadeTurns--;
 
     if (b.weakTurns > 0) b.weakTurns--;
     if (b.vulnTurns > 0) b.vulnTurns--;
     if (b.evadeTurns > 0) b.evadeTurns--;
 
-    if (state.allies.liza.cd > 0) state.allies.liza.cd--;
-    if (state.allies.rita.cd > 0) state.allies.rita.cd--;
+    if (state.allies) {
+      Object.values(state.allies).forEach((al) => {
+        if (al.cd > 0) al.cd--;
+      });
+    }
     if (state.cardCooldowns) {
       Object.keys(state.cardCooldowns).forEach((cid) => {
         if (state.cardCooldowns[cid] > 0) state.cardCooldowns[cid]--;
@@ -1476,7 +2346,8 @@ async function endTurn() {
       } else {
         state.busy = false;
         renderBattle();
-        if (state.mode !== "raid") saveRunProgress();
+        if (state.mode === "raid") saveRunProgress(true);
+        else saveRunProgress();
         advanceTutorial("end_turn");
         if (endAct === "reward_then_kent" || endAct === "reward_resume_vlad") {
           state.raid.afterRewardTarget = (endAct === "reward_then_kent") ? "kent" : "resume_vlad";
@@ -1568,7 +2439,7 @@ function checkBattleOutcome(victoryDelayMs = 700) {
     window.GameSFX.win();
 
     const progressStage = b.isCreep ? state.stageIndex : state.stageIndex + 1;
-    submitScoreToServer(false, Math.max(1, progressStage));
+    submitScoreToServer(false, Math.max(1, progressStage), true, b.isCreep ? "creep" : "boss");
 
     const isFinalBoss = state.mode !== "endless" && !b.isCreep && state.stageIndex >= CONFIG.bosses.length - 1;
     if (isFinalBoss) {
@@ -1602,77 +2473,9 @@ function openRewardScreen(defeatedEnemy, earned) {
     ? `Урон за рейд: ${(state.raid.runDamage || 0).toLocaleString("ru-RU")} · Кентов: ${state.raid.kentsKilled || 0}`
     : `+${earned} очков · Текущий счёт: ${state.score}`;
 
-  const upgradePool = shuffle(
-    state.deck
-      .filter((cid, i, arr) => arr.indexOf(cid) === i)
-      .map((cid) => CONFIG.cards[cid])
-      .filter((c) => c && c.rarity !== "legendary" && getCardLevel(c.id) < 3)
-  );
-  const newPool = shuffle(
-    Object.values(CONFIG.cards).filter((c) => c.rarity !== "legendary" && !state.deck.includes(c.id))
-  );
-  const options = [];
-  const usedIds = new Set();
-  for (let slot = 0; slot < 2; slot++) {
-    const wantUpgrade = Math.random() < 0.60;
-    const primary = wantUpgrade ? upgradePool : newPool;
-    const fallback = wantUpgrade ? newPool : upgradePool;
-    let pick = primary.find((c) => !usedIds.has(c.id));
-    if (!pick) pick = fallback.find((c) => !usedIds.has(c.id));
-    if (pick) {
-      usedIds.add(pick.id);
-      options.push(pick);
-    }
-  }
-
+  // Награда: 1 из 3 предметов на заход (spec 6.1). Стакаются, пока хватает пула.
+  if (!Array.isArray(state.items)) state.items = [];
   const container = $("reward-options");
-  container.innerHTML = "";
-
-  options.forEach((baseCard) => {
-    const owned = state.deck.includes(baseCard.id);
-    const curLvl = getCardLevel(baseCard.id);
-    const nextLvl = owned ? Math.min(3, curLvl + 1) : 1;
-    const view = getCardView(baseCard.id, nextLvl);
-    const btn = document.createElement("button");
-    btn.className = owned ? "reward-choice reward-upgrade" : "reward-choice";
-    const badgeHtml = owned
-      ? `<div class="reward-upgrade-tag">ПРОКАЧКА · Ур.${curLvl} -> Ур.${nextLvl} (+${nextLvl - 1})</div>`
-      : "";
-    const titleTxt = owned
-      ? `${baseCard.name} +${nextLvl - 1} (${baseCard.cost}`
-      : `+Карта: ${baseCard.name} (${baseCard.cost}`;
-    btn.innerHTML = `
-      <img src="${baseCard.art}" onerror="this.src='/game/assets/card_back.jpg'" />
-      <div>
-        ${badgeHtml}
-        <strong>${escHtml(titleTxt)} ${ico("energy", "px-ico-sm")})</strong>
-        <div class="muted">${escHtml(view.desc)}</div>
-      </div>
-    `;
-    btn.onclick = () => {
-      if (owned) {
-        state.cardLevels[baseCard.id] = nextLvl;
-        window.GameSFX.shield();
-      } else {
-        state.deck.push(baseCard.id);
-        state.cardLevels[baseCard.id] = 1;
-        if (state.mode === "raid") {
-          if (state.raid) {
-            if (!Array.isArray(state.raid.extraCards)) state.raid.extraCards = [];
-            state.raid.extraCards.push(baseCard.id);
-          }
-          if (Array.isArray(state.drawPile)) {
-            const insertIdx = Math.floor(Math.random() * (state.drawPile.length + 1));
-            state.drawPile.splice(insertIdx, 0, baseCard.id);
-          }
-        }
-        window.GameSFX.click();
-      }
-      if (state.mode === "raid") syncRaidToServer(false);
-      advanceAfterReward();
-    };
-    container.appendChild(btn);
-  });
 
   const restHeal = defeatedEnemy.isCreep ? 12 : 22;
   const restBtn = document.createElement("button");
@@ -1689,12 +2492,68 @@ function openRewardScreen(defeatedEnemy, earned) {
     window.GameSFX.heal();
     advanceAfterReward();
   };
-  container.appendChild(restBtn);
+
+  const renderRewardChoices = () => {
+    container.innerHTML = "";
+    const itemPool = shuffle(((CONFIG && Array.isArray(CONFIG.items)) ? CONFIG.items : []).slice());
+    const unownedItems = itemPool.filter((it) => it && !state.items.includes(it.id));
+    const choiceCount = Math.max(3, Math.round(T("item_choices") || 0));
+    const itemOptions = (unownedItems.length >= choiceCount ? unownedItems : itemPool).slice(0, choiceCount);
+    itemOptions.forEach((item) => {
+      const btn = document.createElement("button");
+      btn.className = "reward-choice item-choice";
+      btn.innerHTML = `
+        <div class="item-tag">ПРЕДМЕТ</div>
+        <div>
+          <strong>${escHtml(item.name || item.id)}</strong>
+          <div class="muted">${escHtml(item.desc || "")}</div>
+        </div>
+      `;
+      btn.onclick = () => {
+        state.items.push(item.id);
+        window.GameSFX.shield();
+        if (state.mode === "raid") syncRaidToServer(false);
+        advanceAfterReward();
+      };
+      container.appendChild(btn);
+    });
+    if (T("item_reroll") && !state._itemRerollUsed) {
+      const rerollBtn = document.createElement("button");
+      rerollBtn.className = "reward-choice";
+      rerollBtn.innerHTML = `
+        <div class="item-tag">РЕРОЛЛ</div>
+        <div>
+          <strong>Блат на складе</strong>
+          <div class="muted">Бесплатный реролл предметов (1 раз за забег).</div>
+        </div>
+      `;
+      rerollBtn.onclick = () => {
+        state._itemRerollUsed = true;
+        saveRunProgress();
+        renderRewardChoices();
+      };
+      container.appendChild(rerollBtn);
+    }
+    container.appendChild(restBtn);
+  };
+  renderRewardChoices();
 
   showScreen("reward");
 }
 
-async function submitScoreToServer(won, stageReached) {
+// Достижение «Стартовый забег»: стоковая колода и все напарницы 1-го уровня.
+function isStarterLv1Run() {
+  if (!state || state.mode !== "story") return false;
+  const heroObj = (CONFIG && CONFIG.heroes && CONFIG.heroes[state.heroId]) || {};
+  const uniqueIds = new Set(((heroObj.unique_cards) || []).map((u) => u.id));
+  const deck = (state.deck || []).filter((id) => !uniqueIds.has(id)).sort().join(",");
+  const base = getStartingDeckList(false).slice().sort().join(",");
+  if (base !== deck) return false;
+  const ids = state.activeAllies || Object.keys(state.allies || {});
+  return ids.every((id) => (((META && META.allies && META.allies[id]) || {}).level || 1) === 1);
+}
+
+async function submitScoreToServer(won, stageReached, battleWon = false, enemyKind = "") {
   if (!TOKEN) return null;
   try {
     const resp = await fetch("/api/game/score", {
@@ -1708,7 +2567,12 @@ async function submitScoreToServer(won, stageReached) {
         turns: Math.max(1, state.totalTurns),
         damage: state.totalDamage,
         mode: state.mode || "story",
-        endless_wave: state.endlessWave || 0
+        endless_wave: state.endlessWave || 0,
+        battle_won: battleWon,
+        enemy_kind: enemyKind,
+        synergies_triggered: state.synergiesTriggered || 0,
+        summons_spawned: state.summonsSpawned || 0,
+        starter_lv1: isStarterLv1Run()
       })
     });
     const data = await resp.json();
@@ -1733,7 +2597,7 @@ async function finishRun(won) {
   stopRaidFeedPolling();
   if (state.mode === "raid") {
     const prevTodayBest = (RAID_PARTICIPANT && RAID_PARTICIPANT.today_best_damage) || 0;
-    await syncRaidToServer(true);
+    await syncRaidToServer(true, won);
     const runDmg = state.raid.runDamage || 0;
     const addedToday = Math.max(0, runDmg - prevTodayBest);
     window.GameSFX[won ? "win" : "lose"]();
@@ -1791,6 +2655,14 @@ async function finishRun(won) {
 function renderBattle() {
   const b = state.boss;
   const h = state.hero;
+
+  // Новый босс = новый бой: сбрасываем суммонов и парную синергию хода.
+  if (state._summonBossRef !== state.boss) {
+    state._summonBossRef = state.boss;
+    state.summons = [];
+    state.enemySummons = [];
+    state.lastPlayedCardId = null;
+  }
 
   $("stage-badge").textContent = state.mode === "raid"
     ? (b.isKent ? `КЕНТ ВЛАДОСОСА` : `РЕЙД · ФАЗА ${b.phaseNum || 1}/5`)
@@ -1948,21 +2820,43 @@ function renderBattle() {
   if (h.cardTax > 0) hSt.push(`${ico("energy", "px-ico-sm")} Налог +1 ОД`);
   $("hero-statuses").innerHTML = hSt.map((s) => `<span class="status-chip">${s}</span>`).join("");
 
-  ["liza", "rita"].forEach((id) => {
+  const activeHid = state.heroId || "tanya";
+  const heroObj = (CONFIG && CONFIG.heroes && CONFIG.heroes[activeHid]) || CONFIG.hero;
+  if ($("hero-avatar") && heroObj.avatar) $("hero-avatar").src = heroObj.avatar;
+  if ($("battle-hero-name")) $("battle-hero-name").textContent = heroObj.name || "Таня";
+
+  const slotBtnIds = ["btn-ally-liza", "btn-ally-rita"];
+  const slotTxtIds = ["liza-cd-txt", "rita-cd-txt"];
+  const allyIds = state.activeAllies || Object.keys(state.allies || { liza: 1, rita: 1 });
+  allyIds.slice(0, 2).forEach((id, slotIdx) => {
     const al = state.allies[id];
+    const allyCfg = CONFIG.allies[id];
+    if (!al || !allyCfg) return;
     const cd = al.cd;
     const uses = al.uses || 0;
-    const req = (CONFIG.allies[id].ult && CONFIG.allies[id].ult.required_uses) || 3;
-    const btn = $(`btn-ally-${id}`);
-    const txt = $(`${id}-cd-txt`);
+    const kit = getAllyEffectiveKit(id);
+    const req = (allyCfg.ult && allyCfg.ult.required_uses) || 3;
+    const btn = $(slotBtnIds[slotIdx]);
+    const txt = $(slotTxtIds[slotIdx]);
+    if (!btn || !txt) return;
+    if (typeof btn.querySelector === "function") {
+      const img = btn.querySelector("img");
+      const nameSpan = btn.querySelector(".ally-meta span");
+      if (img && allyCfg.avatar) img.src = allyCfg.avatar;
+      if (nameSpan) nameSpan.textContent = `${allyCfg.name} (${kit.lv})`;
+    }
+    if (btn.dataset) btn.dataset.ally = id;
+    btn.onclick = () => openAllyModal(id);
     btn.disabled = state.busy || (cd > 0 && !al.ultReady);
-    btn.classList.toggle("ally-ult-ready", !!al.ultReady);
-    if (al.ultReady) {
+    btn.classList.toggle("ally-ult-ready", !!(al.ultReady && kit.ultUnlocked));
+    if (al.ultReady && kit.ultUnlocked) {
       txt.textContent = cd > 0 ? "УЛЬТА!" : "УЛЬТА + КД!";
     } else {
       txt.textContent = cd > 0 ? `КД:${cd} (${uses}/${req})` : `Готова ${uses}/${req}`;
     }
   });
+
+  renderSummons();
 
   const handEl = $("hand-cards");
   handEl.innerHTML = "";
@@ -1976,6 +2870,7 @@ function renderBattle() {
     const isLocked = idx === state.lockedCardIdx;
     const cardCd = (state.cardCooldowns && state.cardCooldowns[cid]) || 0;
     const canAfford = h.energy >= cost && cardCd === 0;
+    const pairSyn = getSynergyPair(state.lastPlayedCardId, cid);
     const typeIco = card.type === "attack" ? "sword" : card.type === "defense" ? "shield" : (card.type === "heal" || card.type === "support") ? "hp" : "poison";
     const div = document.createElement("div");
     const lvlCls = card.lvl >= 3 ? "lvl-3" : card.lvl === 2 ? "lvl-2" : "";
@@ -1983,7 +2878,8 @@ function renderBattle() {
     const typeCls = `type-${card.type || "attack"}`;
     const legCls = card.rarity === "legendary" ? "is-legendary" : "";
     const cdCls = cardCd > 0 ? "on-cd" : "";
-    div.className = `play-card ${lvlCls} ${costCls} ${typeCls} ${legCls} ${cdCls} ${shouldDeal ? "deal-in" : ""} ${selectedHandIdx === idx ? "selected" : ""} ${isLocked ? "locked" : ""} ${!canAfford ? "unaffordable" : ""}`;
+    const synCls = pairSyn ? "synergy-active" : "";
+    div.className = `play-card ${lvlCls} ${costCls} ${typeCls} ${legCls} ${cdCls} ${synCls} ${shouldDeal ? "deal-in" : ""} ${selectedHandIdx === idx ? "selected" : ""} ${isLocked ? "locked" : ""} ${!canAfford ? "unaffordable" : ""}`;
     if (shouldDeal) div.style.animationDelay = `${idx * 55}ms`;
     const lvlBadge = card.lvl > 1 ? `<span class="card-lvl-pill">+${card.lvl - 1}</span>` : "";
     div.innerHTML = `
@@ -1994,6 +2890,7 @@ function renderBattle() {
       <img class="card-art" src="${card.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="${card.name}" />
       <div class="card-name">${card.displayName}</div>
       <div class="card-short">${card.short_desc}</div>
+      ${pairSyn ? `<span class="synergy-badge">СИНЕРГИЯ!</span>` : ""}
     `;
     div.onclick = () => {
       if (state.busy) return;
@@ -2037,8 +2934,11 @@ function renderBattle() {
 
 function renderCardPreview(card, cost, isLocked, cardCd = 0) {
   $("card-preview").classList.remove("hidden");
+  const pairSyn = getSynergyPair(state.lastPlayedCardId, card.id);
   $("preview-title").innerHTML = `${escHtml(card.displayName || card.name)} (${cost} ${ico("energy", "px-ico-sm")})`;
-  $("preview-desc").textContent = card.desc;
+  $("preview-desc").textContent = pairSyn
+    ? `${card.desc} · СИНЕРГИЯ «${pairSyn.name}»: ${pairSyn.desc}`
+    : card.desc;
   $("preview-flavor").textContent = card.flavor;
   const playBtn = $("btn-play-selected");
   playBtn.disabled = isLocked || cardCd > 0 || state.hero.energy < cost;
@@ -2134,7 +3034,7 @@ if ($("btn-endless")) $("btn-endless").onclick = () => startNewRun(false, "endle
 if ($("btn-deckbuilder")) $("btn-deckbuilder").onclick = () => {
   window.GameSFX.click();
   const loaded = loadCustomDeck();
-  workingDeck = { cards: loaded.cards.slice(), legendary: loaded.legendary || null };
+  workingDeck = { cards: loaded.cards.slice(), legendary: loaded.legendary || null, extraLegendary: loaded.extraLegendary || null };
   dbFilter = "all";
   renderDeckBuilder();
   showScreen("deckbuilder");

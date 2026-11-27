@@ -170,6 +170,7 @@ _META_TABLES_DDL = [
         unlocked_nodes TEXT DEFAULT '["origin"]',
         ascendancy_id TEXT DEFAULT '',
         ascendancy_nodes TEXT DEFAULT '[]',
+        ascendancy_map TEXT DEFAULT '{}',
         reset_count INTEGER DEFAULT 0,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
@@ -210,6 +211,15 @@ _META_TABLES_DDL = [
         progress INTEGER DEFAULT 0,
         claimed INTEGER DEFAULT 0,
         PRIMARY KEY (user_id, achievement_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS player_decks (
+        user_id BIGINT,
+        slot INTEGER DEFAULT 1,
+        deck_json TEXT DEFAULT '{}',
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, slot)
     )
     """,
 ]
@@ -345,6 +355,7 @@ def init_db():
                     """)
                     for ddl in _META_TABLES_DDL:
                         cur.execute(ddl)
+                    cur.execute("ALTER TABLE player_talents ADD COLUMN IF NOT EXISTS ascendancy_map TEXT DEFAULT '{}';")
                 conn.commit()
             logging.info("🐘 PostgreSQL: таблицы готовы!")
         except Exception as e:
@@ -483,6 +494,9 @@ def init_db():
             """)
             for ddl in _META_TABLES_DDL:
                 conn.execute(ddl)
+            pt_cols = {r[1] for r in conn.execute("PRAGMA table_info(player_talents)").fetchall()}
+            if "ascendancy_map" not in pt_cols:
+                conn.execute("ALTER TABLE player_talents ADD COLUMN ascendancy_map TEXT DEFAULT '{}'")
             conn.commit()
         logging.info("📁 SQLite: таблицы готовы.")
 

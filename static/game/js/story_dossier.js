@@ -223,7 +223,7 @@ function renderTutorialStep() {
   coach.classList.add(`tut-pos-${st.pos === "bottom" ? "bottom" : "top"}`);
 
   const nextBtn = $("btn-tut-next");
-  const canAllySkip = st.id === "call_ally" && state && state.allies.liza.cd > 0 && state.allies.rita.cd > 0;
+  const canAllySkip = st.id === "call_ally" && state && Object.values(state.allies || {}).every((al) => al.cd > 0);
   const showNext = st.mode === "ack" || canAllySkip;
   nextBtn.classList.toggle("hidden", !showNext);
   if (showNext) {

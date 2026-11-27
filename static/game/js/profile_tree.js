@@ -235,14 +235,17 @@ function renderTreeInspector(node, isUnl, isAv, spAvail) {
 function renderProfileAscendancies(body, p, t, mc) {
   const ascs = mc.ascendancies || {};
   const roster = mc.hero_roster || [];
-  const chosenAsc = t.ascendancy_id || "";
-  const unlSet = new Set(t.ascendancy_nodes || []);
+  const ascMap = t.ascendancy_map || {};
   let html = `<div class="muted asc-intro">Доступно очков Восхождения (AP): <b>${t.ascendancy_points_avail || 0}</b> из <b>${t.ascendancy_points_total || 0}</b> (выдаются за вехи Сюжета, Бесконечного, Архива и Ур. 35).</div>`;
 
   roster.forEach((hero) => {
     const heroAscs = Object.values(ascs).filter((a) => a.hero_id === hero.id);
     if (!heroAscs.length) return;
-    html += `<div class="asc-hero-group"><h4>${escHtml(hero.name)} · <span class="muted">${escHtml(hero.role)}</span></h4><div class="asc-pair-grid">`;
+    const entry = ascMap[hero.id] || {};
+    const chosenAsc = entry.id || "";
+    const unlSet = new Set(entry.nodes || []);
+    const activeMark = p.active_hero === hero.id ? ` <span class="meta-chip meta-chip-lv">текущий ГГ</span>` : "";
+    html += `<div class="asc-hero-group"><h4>${escHtml(hero.name)} · <span class="muted">${escHtml(hero.role)}</span>${activeMark}</h4><div class="asc-pair-grid">`;
     heroAscs.forEach((asc) => {
       const lockedOther = chosenAsc && chosenAsc !== asc.id;
       html += `<div class="asc-card ${chosenAsc === asc.id ? "is-active" : ""}">

@@ -78,9 +78,13 @@ for fpath in list((BOT_DIR / "game_data").glob("*.py")) + list((BOT_DIR / "stati
     for banned in ("беко", "beko", "конференц"):
         assert banned not in low, f"Leftover banned word '{banned}' found in {fpath}"
 assert len(cfg["bosses"]) == 8
-assert len(cfg["cards"]) == 30, f"Expected 30 cards, got {len(cfg['cards'])}"
+assert len(cfg["cards"]) == 60, f"Expected 60 cards, got {len(cfg['cards'])}"
 leg_cards = [c for c in cfg["cards"].values() if c.get("rarity") == "legendary"]
-assert len(leg_cards) == 5 and all(c.get("cooldown") == 5 for c in leg_cards), "Expected 5 legendary cards with 5-turn CD"
+assert len(leg_cards) == 10 and all(c.get("cooldown") == 5 for c in leg_cards), "Expected 10 legendary cards with 5-turn CD"
+assert all(len(c["levels"]) == 10 for c in cfg["cards"].values()), "Every card must have 10 levels"
+assert {c["type"] for c in cfg["cards"].values()} == {"attack", "defense", "toxic", "control", "tactic", "support", "summon"}
+assert len(cfg.get("synergies", [])) >= 16
+assert len(cfg.get("items", [])) == 10
 assert [b["rating"] for b in cfg["bosses"]] == [1, 3, 4, 5, 8, 8, 9, 10]
 all_creep_ids = []
 for b in cfg["bosses"]:
@@ -199,6 +203,12 @@ assert.strictEqual(context.window.GameSFX.setMusicVolume(0.6), 0.6);
 for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'battle.js', 'profile_tree.js', 'shop_cases.js', 'boot.js']) { vm.runInNewContext(fs.readFileSync('static/game/js/' + mf, 'utf8'), context); }
 (async () => {
   await listeners['DOMContentLoaded']();
+  // Stage 2: meta profile is absent in the mocked /config; inject it so Liza is Lv.5 (team ult unlocked).
+  vm.runInNewContext(`META = {
+    profile: { active_hero: 'tanya', active_allies: ['liza', 'rita'], unlocked_heroes: ['tanya'], story_cleared_tanya: true },
+    allies: { liza: { level: 5 }, rita: { level: 2 } },
+    talents: { computed_stats: {} }
+  };`, context);
   assert.strictEqual(elements['dossier-list'].children.length, 8);
   assert.strictEqual(elements['story-chronicle-list'].children.length, 10);
 
@@ -226,10 +236,11 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   elements['btn-home'].onclick();
   assert.ok(elements['screen-menu'].classList.contains('active'));
 
-  // Check Deck Builder button opens screen-deckbuilder with all 30 cards
+  // Check Deck Builder button opens screen-deckbuilder with all 60 cards
+  vm.runInNewContext(`META.cards = Object.fromEntries(Object.keys(CONFIG.cards).map((id) => [id, 1]));`, context);
   elements['btn-deckbuilder'].onclick();
   assert.ok(elements['screen-deckbuilder'].classList.contains('active'));
-  assert.strictEqual(elements['deckbuilder-list'].children.length, 30);
+  assert.strictEqual(elements['deckbuilder-list'].children.length, 60);
   elements['btn-home'].onclick();
   assert.ok(elements['screen-menu'].classList.contains('active'));
 
@@ -287,10 +298,217 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   elements['btn-ult'].onclick();
   assert.ok(!elements['card-preview'].classList.contains('hidden'));
   assert.ok(elements['preview-title'].innerHTML.includes('БИЙСКИЙ РАЗНОС'));
-  assert.ok(elements['preview-desc'].textContent.includes('28'));
+  assert.ok(elements['preview-desc'].textContent.includes('36'));
   assert.ok(elements['btn-play-selected'].disabled);
   elements['btn-cancel-selected'].onclick();
   assert.ok(elements['card-preview'].classList.contains('hidden'));
+
+  // Stage 2: unique hero cards resolve through the data-driven default branch
+  vm.runInNewContext('state.hero.energy = 10; state.hand[0] = "u_tanya_chair"; renderBattle();', context);
+  const bossHpBeforeUnique = vm.runInNewContext('state.boss.hp', context);
+  elements['hand-cards'].children[0].onclick();
+  elements['btn-play-selected'].onclick();
+  const bossHpAfterUnique = vm.runInNewContext('state.boss.hp', context);
+  assert.ok(bossHpAfterUnique < bossHpBeforeUnique, 'Expected unique card u_tanya_chair to deal damage');
+  vm.runInNewContext(`state.boss.hp = ${bossHpBeforeUnique}; renderBattle();`, context);
+
+  // Stage 2 self-check: passives and Ruslan's second legendary slot (RNG forced, state restored)
+  const stage2 = vm.runInNewContext(`(() => {
+    const out = {};
+    const saved = {
+      hid: state.heroId, rage: state.hero.rage, block: state.hero.block,
+      bossHp: state.boss.hp, poison: state.boss.poison, vuln: state.boss.vulnTurns,
+      rand: Math.random, hero: META.profile.active_hero
+    };
+    state.boss.hp = 100000; state.boss.block = 0; state.boss.poison = 0; state.boss.vulnTurns = 0;
+    state.heroId = 'tanya'; state.hero.rage = 0;
+    Math.random = () => 0.01;
+    dealDamageToBoss(1, { canCrit: true });
+    out.tanyaRage = state.hero.rage;
+    state.heroId = 'liza';
+    applyBossPoison(3);
+    out.lizaPoison = state.boss.poison;
+    state.heroId = 'artem'; state.hero.block = 0; state.boss.hp = 100;
+    Math.random = () => 0.1;
+    let applied = false;
+    tryArtemCounter(() => { applied = true; });
+    out.artemBlock = state.hero.block;
+    out.artemCounterDmg = 100 - state.boss.hp;
+    out.artemDebuffApplied = applied;
+    Math.random = saved.rand;
+    const ten = Object.keys(CONFIG.cards).filter((id) => CONFIG.cards[id].rarity !== 'legendary').slice(0, 10);
+    META.profile.active_hero = 'ruslan';
+    const two = normalizeCustomDeck({ cards: ten, legendary: 'leg_biysk_queen', extraLegendary: 'leg_vhs_glitch' });
+    META.profile.active_hero = 'tanya';
+    const one = normalizeCustomDeck({ cards: ten, legendary: 'leg_biysk_queen', extraLegendary: 'leg_vhs_glitch' });
+    META.profile.active_hero = saved.hero;
+    out.twoLegs = [two.legendary, two.extraLegendary];
+    out.oneExtra = one.extraLegendary;
+    state.heroId = saved.hid; state.hero.rage = saved.rage; state.hero.block = saved.block;
+    state.boss.hp = saved.bossHp; state.boss.poison = saved.poison; state.boss.vulnTurns = saved.vuln;
+    return out;
+  })()`, context);
+  assert.strictEqual(stage2.tanyaRage, 6, 'Tanya crit must grant +6 rage');
+  assert.strictEqual(stage2.lizaPoison, 5, 'Liza poison application must add +2 stacks');
+  assert.strictEqual(stage2.artemBlock, 6, 'Artem conversion must grant +6 block');
+  assert.strictEqual(stage2.artemCounterDmg, 4, 'Artem conversion must counter for 4');
+  assert.strictEqual(stage2.artemDebuffApplied, false, 'Artem conversion must cancel the debuff');
+  assert.strictEqual(stage2.twoLegs.slice().sort().join(','), 'leg_biysk_queen,leg_vhs_glitch');
+  assert.strictEqual(stage2.oneExtra, null, 'Non-Ruslan hero must drop the second legendary');
+
+  // Stage 3: pair synergy + summon core + boss summons + talent/cost hooks
+  const stage3 = vm.runInNewContext(`(() => {
+    const out = {};
+    const saved = {
+      summons: state.summons, enemySummons: state.enemySummons || [],
+      block: state.hero.block, hp: state.hero.hp, bossHp: state.boss.hp,
+      bossBlock: state.boss.block, bossVuln: state.boss.vulnTurns, bossPoison: state.boss.poison,
+      costMods: state.costMods || {}, stats: (META.talents && META.talents.computed_stats) || {},
+      combo: state.hero.combo, berserk: state.hero.berserkReady
+    };
+    out.synPair = !!getSynergyPair('fact', 'steal_plates');
+    state.summons = []; state.hero.block = 0;
+    applySynergyBonus({ block: 5 });
+    out.synBlock = state.hero.block;
+    spawnSummon({ id: 'tmp_sum', name: 'T', atk: 3, hp: 5, tags: [] });
+    spawnSummon({ id: 'tmp_sum', name: 'T', atk: 3, hp: 5, tags: [] });
+    out.summonCopy = state.summons[0].atk + '/' + state.summons[0].hp;
+
+    state.enemySummons = [];
+    spawnEnemySummon({ id: 'tmp_enemy', name: 'E', atk: 3, hp: 5, tags: ['taunt'] });
+    spawnEnemySummon({ id: 'tmp_enemy', name: 'E', atk: 3, hp: 5, tags: ['taunt'] });
+    out.enemyCopy = state.enemySummons[0].atk + '/' + state.enemySummons[0].hp;
+    state.boss.hp = 1000; state.boss.block = 0;
+    out.tauntRedirect = dealDamageToBoss(10, { direct: true });
+    out.bossHpAfterTaunt = state.boss.hp;
+    state.enemySummons = [];
+    state.hero.block = 0; state.hero.hp = 100;
+    spawnEnemySummon({ id: 'tmp_hitter', name: 'H', atk: 4, hp: 5, tags: [] });
+    attackWithEnemySummons();
+    out.heroAfterEnemyHit = state.hero.hp;
+
+    META.talents.computed_stats = { atk_pct: 0.5 };
+    state.boss.hp = 1000; state.boss.block = 0; state.boss.vulnTurns = 0; state.boss.poison = 0;
+    state.hero.combo = 0; state.hero.berserkReady = false;
+    dealDamageToBoss(10, { direct: true, canCrit: false });
+    out.talentDmg = 1000 - state.boss.hp;
+
+    state.costMods = { chair_pgvgv: 1 };
+    out.discount = getCardCost(CONFIG.cards.chair_pgvgv) === Math.max(0, CONFIG.cards.chair_pgvgv.cost - 1);
+
+    state.summons = saved.summons; state.enemySummons = saved.enemySummons;
+    state.hero.block = saved.block; state.hero.hp = saved.hp;
+    state.boss.hp = saved.bossHp; state.boss.block = saved.bossBlock;
+    state.boss.vulnTurns = saved.bossVuln; state.boss.poison = saved.bossPoison;
+    state.costMods = saved.costMods; META.talents.computed_stats = saved.stats;
+    state.hero.combo = saved.combo; state.hero.berserkReady = saved.berserk;
+    renderSummons();
+    return out;
+  })()`, context);
+  assert.strictEqual(stage3.synPair, true, 'fact + steal_plates synergy must exist');
+  assert.strictEqual(stage3.synBlock, 5, 'Synergy block bonus must apply');
+  assert.strictEqual(stage3.summonCopy, '6/10', 'Same-name summon must upgrade the existing copy');
+  assert.strictEqual(stage3.enemyCopy, '6/10', 'Same-name boss summon must upgrade the existing copy');
+  assert.strictEqual(stage3.tauntRedirect, 0, 'Direct hit must be soaked by taunt');
+  assert.strictEqual(stage3.bossHpAfterTaunt, 1000, 'Taunt must prevent boss damage');
+  assert.strictEqual(stage3.heroAfterEnemyHit, 96, 'Boss summon must auto-hit the hero');
+  assert.strictEqual(stage3.talentDmg, 15, 'Talent atk_pct must scale direct damage');
+  assert.strictEqual(stage3.discount, true, 'u_ruslan_exam cost mod must discount the card');
+
+  // Stage 3b: ascendancy stat hooks (fines, cost discount, poison tick, stun dmg, crit heal)
+  const stage3b = vm.runInNewContext(`(() => {
+    const out = {};
+    const saved = {
+      stats: (META.talents && META.talents.computed_stats) || {},
+      penalty: state.boss.penalty || 0, bossHp: state.boss.hp, bossBlock: state.boss.block,
+      bossPoison: state.boss.poison, stunned: state.boss.stunned, vuln: state.boss.vulnTurns,
+      combo: state.hero.combo, berserk: state.hero.berserkReady, heroHp: state.hero.hp,
+      heroMax: state.hero.maxHp, heroBlock: state.hero.block, hid: state.heroId,
+      discount: state.cost2DiscountUsed, syn: state.synergiesTriggered || 0, tax: state.hero.cardTax || 0,
+      rand: Math.random
+    };
+    state.boss.hp = 100000; state.boss.block = 0; state.boss.poison = 0; state.boss.vulnTurns = 0;
+    state.boss.stunned = false; state.hero.combo = 0; state.hero.berserkReady = false;
+
+    META.talents.computed_stats = { bonus_fine: 2 };
+    state.boss.penalty = 0; state.heroId = 'ruslan';
+    tryArtemCounter(() => {});
+    out.fineCounter = state.boss.penalty;
+    applySynergyBonus({ penalty: 3 });
+    out.fineSynergy = state.boss.penalty;
+
+    META.talents.computed_stats = { cost2_discount: 1 };
+    state.cost2DiscountUsed = false; state.hero.cardTax = 0;
+    out.costFirst = getCardCost({ id: '__probe', cost: 2 });
+    state.cost2DiscountUsed = true;
+    out.costSecond = getCardCost({ id: '__probe', cost: 2 });
+
+    META.talents.computed_stats = { poison_instant_tick: 0.5 };
+    state.heroId = 'tanya'; state.boss.poison = 0; state.boss.hp = 1000;
+    applyBossPoison(10);
+    out.instantDmg = 1000 - state.boss.hp;
+    out.poisonStacks = state.boss.poison;
+
+    META.talents.computed_stats = { stunned_bonus_dmg: 0.3 };
+    state.boss.hp = 1000; state.boss.poison = 0; state.boss.stunned = true;
+    dealDamageToBoss(10, { direct: true, canCrit: false });
+    out.stunDmg = 1000 - state.boss.hp;
+
+    META.talents.computed_stats = { crit_heal: 5 };
+    state.boss.stunned = false; state.boss.hp = 1000;
+    state.hero.hp = 50; state.hero.maxHp = 100; Math.random = () => 0;
+    dealDamageToBoss(10, { direct: true, canCrit: true });
+    out.critHeal = state.hero.hp;
+
+    Math.random = saved.rand;
+    META.talents.computed_stats = saved.stats;
+    state.boss.penalty = saved.penalty; state.boss.hp = saved.bossHp; state.boss.block = saved.bossBlock;
+    state.boss.poison = saved.bossPoison; state.boss.stunned = saved.stunned; state.boss.vulnTurns = saved.vuln;
+    state.hero.combo = saved.combo; state.hero.berserkReady = saved.berserk;
+    state.hero.hp = saved.heroHp; state.hero.maxHp = saved.heroMax; state.hero.block = saved.heroBlock;
+    state.hero.cardTax = saved.tax; state.heroId = saved.hid;
+    state.cost2DiscountUsed = saved.discount; state.synergiesTriggered = saved.syn;
+    return out;
+  })()`, context);
+  assert.strictEqual(stage3b.fineCounter, 5, 'bonus_fine must add +2 to the Ruslan counter fine');
+  assert.strictEqual(stage3b.fineSynergy, 10, 'bonus_fine must add +2 to a synergy fine');
+  assert.strictEqual(stage3b.costFirst, 1, 'cost2_discount must cheapen the first 2+ cost card');
+  assert.strictEqual(stage3b.costSecond, 2, 'cost2_discount must apply only once per turn');
+  assert.strictEqual(stage3b.instantDmg, 5, 'poison_instant_tick must tick 50% on application');
+  assert.strictEqual(stage3b.poisonStacks, 10, 'poison_instant_tick must still add the stacks');
+  assert.strictEqual(stage3b.stunDmg, 13, 'stunned_bonus_dmg must boost damage on a stunned boss');
+  assert.strictEqual(stage3b.critHeal, 55, 'crit_heal must heal on crit');
+
+  // Stage 3c: every3_energy on a real endTurn (whole turn state snapshotted & restored)
+  const every3 = await vm.runInNewContext(`(async () => {
+    const snap = {
+      turn: state.battleTurn, energy: state.hero.energy, hp: state.hero.hp, block: state.hero.block,
+      bossHp: state.boss.hp, hand: state.hand.slice(), draw: state.drawPile.slice(), disc: state.discardPile.slice(),
+      moveIdx: state.boss.moveIndex, nextMove: state.boss.nextMove, stunned: state.boss.stunned,
+      locked: state.lockedCardIdx, cooldowns: JSON.parse(JSON.stringify(state.cardCooldowns || {})),
+      stats: (META.talents && META.talents.computed_stats) || {}, discount: state.cost2DiscountUsed,
+      penaltyNext: state.hero.energyPenaltyNext, bonusNext: state.hero.bonusEnergyNext
+    };
+    META.talents.computed_stats = { every3_energy: 1 };
+    state.battleTurn = 2;
+    state.boss.hp = 100000; state.boss.stunned = true;
+    state.hero.energyPenaltyNext = 0; state.hero.bonusEnergyNext = 0;
+    state.hero.poison = 0; state.hero.burn = 0; state.hero.hp = Math.max(1, state.hero.hp);
+    state.cost2DiscountUsed = true;
+    state.busy = false;
+    await endTurn();
+    const out = { energy: state.hero.energy - state.hero.maxEnergy, discountReset: state.cost2DiscountUsed };
+    state.battleTurn = snap.turn; state.hero.energy = snap.energy; state.hero.hp = snap.hp; state.hero.block = snap.block;
+    state.boss.hp = snap.bossHp; state.hand = snap.hand; state.drawPile = snap.draw; state.discardPile = snap.disc;
+    state.boss.moveIndex = snap.moveIdx; state.boss.nextMove = snap.nextMove; state.boss.stunned = snap.stunned;
+    state.lockedCardIdx = snap.locked; state.cardCooldowns = snap.cooldowns;
+    META.talents.computed_stats = snap.stats;
+    state.cost2DiscountUsed = snap.discount;
+    state.hero.energyPenaltyNext = snap.penaltyNext; state.hero.bonusEnergyNext = snap.bonusNext;
+    return out;
+  })()`, context);
+  assert.strictEqual(every3.energy, 1, 'every3_energy must add +1 on the 3rd turn');
+  assert.strictEqual(every3.discountReset, false, 'cost2_discount flag must reset next turn');
 
   // Clicking on enemy portrait opens inspect modal with trait, mechanic & moves
   elements['boss-portrait-box'].onclick();
@@ -305,7 +523,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   assert.ok(elements['hero-synergies'].innerHTML.includes('ЯД') && elements['hero-synergies'].innerHTML.includes('АТК') && elements['hero-synergies'].innerHTML.includes('ЩИТ'));
 
   elements['btn-ally-rita'].onclick();
-  elements['modal-ally-skills'].children[1].onclick();
+  elements['modal-ally-skills'].children[0].onclick();
 
   // Toggle help button in battle
   elements['btn-help'].onclick();
@@ -354,6 +572,13 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   elements['btn-close-enemy'].onclick();
 
   // 3) On Boss Vanya: test Liza 3/3 Ult trigger ("Снова дать Кириллу" -> Депрессия -25%) and Tanya 100% Rage Ult!
+  // Keep this probe deterministic: random card crits/stuns can otherwise kill the boss or hero before 3 Liza uses.
+  const lizaProbe = vm.runInNewContext(`(() => {
+    const s = { heroHp: state.hero.hp, heroMax: state.hero.maxHp, bossHp: state.boss.hp, bossMax: state.boss.max_hp };
+    state.hero.maxHp = 9999; state.hero.hp = 9999;
+    state.boss.max_hp = 100000; state.boss.hp = 100000;
+    return s;
+  })()`, context);
   let lizaUltTriggered = false;
   let vanyaPhase2Seen = false;
   let comboSeen = false;
@@ -364,7 +589,8 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
     }
     if (elements['btn-ally-liza'].disabled === false) {
       elements['btn-ally-liza'].onclick();
-      if (elements['modal-ally-skills'].children.length === 3) {
+      const firstChoice = elements['modal-ally-skills'].children[0];
+      if (firstChoice && String(firstChoice.className || '').includes('ally-ult-choice')) {
         // 3/3 Ult unlocked! First option in modal is ally ult
         elements['modal-ally-skills'].children[0].onclick();
         lizaUltTriggered = true;
@@ -378,6 +604,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
     if (elements['screen-reward'].classList.contains('active')) break;
   }
   assert.ok(lizaUltTriggered, 'Expected Liza 3/3 ult "Снова дать Кириллу" to unlock & trigger');
+  vm.runInNewContext(`state.hero.hp = ${lizaProbe.heroHp}; state.hero.maxHp = ${lizaProbe.heroMax}; state.boss.hp = ${lizaProbe.bossHp}; state.boss.max_hp = ${lizaProbe.bossMax};`, context);
   if (!elements['screen-reward'].classList.contains('active')) {
     if (elements['btn-ult'].classList.contains('ult-ready')) {
       elements['btn-ult'].onclick();
@@ -471,7 +698,15 @@ const context = {
   URLSearchParams: class { get(){ return 'tok'; } },
   _hitCalls: 0,
   _rouletteCalls: 0,
+  _savePosts: 0,
+  localStorage: {
+    _s: {},
+    getItem(k) { return Object.prototype.hasOwnProperty.call(this._s, k) ? this._s[k] : null; },
+    setItem(k, v) { this._s[k] = String(v); },
+    removeItem(k) { delete this._s[k]; }
+  },
   fetch: async (url, opts) => {
+    if (url.includes('/api/game/save')) { context._savePosts += 1; return { json: async () => ({ ok: true }) }; }
     if (url.includes('/api/game/config')) return { json: async () => ({ ok: true, player: { user_id: 1, username: 'u', display_name: 'Руся', stats: null }, raid: { ...serverRaid }, raid_participant: { ...serverPart }, raid_leaderboard: serverLb, game: cfgJson, leaderboard: [] }) };
     if (url.includes('/api/game/raid/state')) return { json: async () => ({ ok: true, raid: { ...serverRaid }, participant: { ...serverPart }, leaderboard: serverLb }) };
     if (url.includes('/api/game/raid/roulette')) {
@@ -527,6 +762,15 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   assert.ok(elements['screen-battle'].classList.contains('active'));
   assert.strictEqual(elements['boss-name'].textContent, 'Лёша');
 
+  // Stage 2 / Sonya raid: hero is always Artem, allies are any two non-Artem characters
+  assert.strictEqual(vm.runInNewContext('state.heroId', context), 'artem', 'Sonya raid must run as Artem');
+  assert.strictEqual(vm.runInNewContext('state.hero.maxHp', context), vm.runInNewContext('CONFIG.heroes.artem.max_hp', context));
+  assert.strictEqual(vm.runInNewContext('state.hero.energy', context), vm.runInNewContext('CONFIG.heroes.artem.energy_per_turn', context));
+  assert.ok(!vm.runInNewContext('state.activeAllies.includes("artem")', context), 'Artem cannot also be a support ally');
+  assert.strictEqual(vm.runInNewContext('state.activeAllies.length', context), 2);
+  assert.strictEqual(vm.runInNewContext('state.deck.filter((id) => id === "u_artem_hookah" || id === "u_artem_101k").length', context), 2, 'Artem unique cards must be in the raid deck');
+  assert.ok(vm.runInNewContext('getUltInfo().name', context) === 'МНЕ СУПЕР ПОХУЙ', 'Raid ult must resolve to Artem');
+
   // 2) Turn 1 without allies -> ally idle bonus rises to +2%! Calling Rita drops it to 0%!
   await elements['btn-end-turn'].onclick();
   assert.ok(elements['hero-statuses'].innerHTML.includes('Без подруг +2%'), 'Expected +2% idle bonus after unused turn');
@@ -535,6 +779,8 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   assert.ok(!elements['hero-statuses'].innerHTML.includes('Без подруг'), 'Expected ally idle bonus reset to 0% after calling Rita');
 
   // 3) Defeat Kent #1 (Лёша, 220 HP) -> triggers Roulette -> claim -> Reward screen -> pick card -> Vlad battle!
+  // Deterministic: tank RNG boss crits during the grind.
+  vm.runInNewContext('state.hero.hp = state.hero.maxHp = 999', context);
   for (let t = 0; t < 40 && elements['roulette-modal'].classList.contains('hidden'); t++) {
     if (!elements['btn-ally-rita'].disabled) {
       elements['btn-ally-rita'].onclick();
@@ -593,11 +839,13 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
     await elements['btn-end-turn'].onclick();
   }
   assert.ok(elements['screen-reward'].classList.contains('active'), 'Expected 5-turn reward screen on Vlad');
-  const pickBtn = elements['reward-options'].children.find(b => !b.className.includes('reward-upgrade') && (b.innerHTML || '').includes('+Карта:')) || elements['reward-options'].children[elements['reward-options'].children.length - 1];
-  pickBtn.onclick();
-  assert.strictEqual(elements['boss-name'].textContent, 'Женя', 'Expected Kent #2 after 5 Vlad turns + card choice');
+  // Stage 3: reward screen offers 3 run items; rest stays the last button (used here to heal before Kent #2)
+  assert.strictEqual(elements['reward-options'].children.filter((b) => String(b.className || '').includes('item-choice')).length, 3, 'Expected 1-of-3 item choices');
+  elements['reward-options'].children[elements['reward-options'].children.length - 1].onclick();
+  assert.strictEqual(elements['boss-name'].textContent, 'Женя', 'Expected Kent #2 after 5 Vlad turns + reward choice');
 
   // 5) Defeat Kent #2 -> Roulette -> Reward -> Vlad (now caught up: 2 == bracket 2!)
+  vm.runInNewContext('state.hero.hp = state.hero.maxHp = 999', context);
   for (let t = 0; t < 40 && elements['roulette-modal'].classList.contains('hidden'); t++) {
     if (!elements['btn-ally-rita'].disabled) {
       elements['btn-ally-rita'].onclick();
@@ -635,7 +883,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   assert.strictEqual(elements['boss-name'].textContent, 'Владосос');
   assert.strictEqual(serverPart.kents_killed, 2);
 
-  // 6) Verify picking a +Карта during caught-up 5-turn reward enters drawPile immediately!
+  // 6) Verify the caught-up 5-turn reward grants a run item (spec 5.6)
   for (let r = 0; r < 5; r++) {
     if (!elements['btn-ally-rita'].disabled) {
       elements['btn-ally-rita'].onclick();
@@ -654,16 +902,12 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
     if (elements['screen-end'].classList.contains('active')) throw new Error('Hero died on Vlad step 6: ' + elements['end-title'].textContent);
   }
   assert.ok(elements['screen-reward'].classList.contains('active'));
-  const beforeTxt = elements['deck-counts'].textContent;
-  const sumCounts = (s) => { const m = s.match(/(\d+)\s*\|\s*Сброс:\s*(\d+)/); return m ? (+m[1] + +m[2]) : -1; };
-  const newCardOpt = elements['reward-options'].children.find(b => (b.innerHTML || '').includes('+Карта:'));
-  if (newCardOpt) {
-    newCardOpt.onclick();
-    assert.strictEqual(elements['boss-name'].textContent, 'Владосос');
-    assert.ok(sumCounts(elements['deck-counts'].textContent) > sumCounts(beforeTxt), 'Expected new raid card added into drawPile immediately');
-  } else {
-    elements['reward-options'].children[0].onclick();
-  }
+  const itemsBefore = vm.runInNewContext('(state.items || []).length', context);
+  const itemOpt = elements['reward-options'].children.find((b) => String(b.className || '').includes('item-choice'));
+  assert.ok(itemOpt, 'Expected item choices instead of card upgrades');
+  itemOpt.onclick();
+  assert.strictEqual(elements['boss-name'].textContent, 'Владосос');
+  assert.strictEqual(vm.runInNewContext('(state.items || []).length', context), itemsBefore + 1, 'Expected run item added to state.items');
 
   // 7) Caught-up: another player drops Vlad 5% mid-run -> after end of turn Kent #3 (kent_order[2] = index 0 = Жора) spawns!
   serverRaid.current_hp = 420000; // 16% lost -> bracket 3!
@@ -708,6 +952,45 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   elements['btn-roulette-claim'].onclick();
   for (let m = 0; m < 4; m++) await Promise.resolve();
   assert.ok(elements['screen-battle'].classList.contains('active') && elements['boss-name'].textContent === 'Владосос', 'Expected Vlad battle after catch-up spins complete');
+
+  // 10) Mid-battle raid save/resume: own storage key, restored raid state, UTC+7 day guard
+  const raidKey = vm.runInNewContext('getRaidSaveKey()', context);
+  const savePostsBefore = context._savePosts;
+  vm.runInNewContext('state.hero.hp = state.hero.maxHp = 999; state.summons = [{ name: "Тот", atk: 1, hp: 1 }];', context);
+  for (let i = 0; i < elements['hand-cards'].children.length; i++) {
+    elements['hand-cards'].children[i].onclick();
+    if (!elements['btn-play-selected'].disabled) { elements['btn-play-selected'].onclick(); break; }
+  }
+  vm.runInNewContext('state.raid.runDamage = 5', context);
+  const snap = vm.runInNewContext('({ hp: state.hero.hp, runDamage: state.raid.runDamage, kents: state.raid.kentsKilled })', context);
+  vm.runInNewContext('saveRunProgress()', context);
+  const savedRaid = JSON.parse(context.localStorage.getItem(raidKey));
+  assert.ok(savedRaid && savedRaid.mode === 'raid' && savedRaid.raid && savedRaid.raid.bonuses, 'Raid save must persist raid state under its own key');
+  assert.strictEqual(savedRaid.raid.eventId, 'vlad_husband', 'Raid save must remember event id');
+  assert.ok(savedRaid.dayKey, 'Raid save must carry UTC+7 day key');
+  assert.strictEqual(savedRaid.raid.runDamage, snap.runDamage);
+  assert.strictEqual(context._savePosts, savePostsBefore, 'Raid save must not POST /api/game/save');
+  assert.strictEqual(context.localStorage.getItem('tanya_saved_run_1'), null, 'Raid save must not shadow the story key');
+
+  vm.runInNewContext('state = null', context);
+  await vm.runInNewContext('resumeSavedRun()', context);
+  assert.strictEqual(vm.runInNewContext('state.mode', context), 'raid');
+  assert.strictEqual(vm.runInNewContext('state.raid.runDamage', context), snap.runDamage, 'run damage must survive resume');
+  assert.strictEqual(vm.runInNewContext('state.raid.kentsKilled', context), snap.kents, 'kents killed must survive resume');
+  assert.ok(vm.runInNewContext('state.raid.bonuses', context), 'bonuses must survive resume');
+  assert.strictEqual(vm.runInNewContext('state.hero.hp', context), snap.hp, 'hero hp must survive resume');
+  assert.strictEqual(vm.runInNewContext('(state.summons || []).length', context), 1, 'Saved summons must survive the first render after resume');
+  assert.ok(elements['screen-battle'].classList.contains('active'), 'Resume must land on the battle screen');
+  vm.runInNewContext('updateContinueButton()', context);
+  assert.ok(elements['btn-continue-label'].textContent.includes('РЕЙД'), 'Continue button must offer the raid save');
+
+  const staleSave = JSON.parse(context.localStorage.getItem(raidKey));
+  staleSave.dayKey = '2000-01-01';
+  staleSave.raid.runDamage = 777;
+  context.localStorage.setItem(raidKey, JSON.stringify(staleSave));
+  vm.runInNewContext('state = null', context);
+  await vm.runInNewContext('resumeSavedRun()', context);
+  assert.strictEqual(vm.runInNewContext('state.raid.runDamage', context), 0, 'Stale UTC+7 day must reset run damage to 0');
   console.log('RAID_E2E_OK');
 })();
 """
@@ -1051,6 +1334,8 @@ try:
 
     # Test Raid participant persistence (kent_order bound per player, cumulative kents_killed, get_all_game_player_ids, broadcast fallback)
     database.save_game_deck(333, '{"cards":[],"legendary":null}')
+    assert database.get_game_deck(333) == '{"cards":[],"legendary":null}'
+    assert database.get_game_run(-333) is None, "Decks must live in player_decks, not game_saves"
     rp_1 = database.get_raid_participant("vlad_husband", 444, create_if_missing=True, username="p4", display_name="Игрок 4")
     assert rp_1 and len(rp_1["kent_order"]) >= 19 and rp_1["kents_killed"] == 0
     rp_1_again = database.get_raid_participant("vlad_husband", 444)
@@ -1345,9 +1630,9 @@ def test_raid_admin_damage_and_inactive_sync():
             pass
 
 
-def test_all_30_cards_rebuild_texts_and_crit_turns():
+def test_all_cards_rebuild_texts_and_crit_turns():
     cfg_scaled = game_data.get_client_game_config({"multipliers": {"player_dmg": 1.5}})
-    assert len(cfg_scaled["cards"]) == 30
+    assert len(cfg_scaled["cards"]) == 60
     assert "crit_turns" in cfg_scaled["cards"]["true_crime"]["levels"][0]
     assert "crit_buff" not in cfg_scaled["cards"]["true_crime"]["levels"][0]
     assert "1/бой" in cfg_scaled["cards"]["biysk_bar"]["short_desc"]

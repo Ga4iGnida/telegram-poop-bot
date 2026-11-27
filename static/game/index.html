@@ -209,6 +209,7 @@
         <span id="db-leg-badge">Легенда: 0 / 1</span>
         <button id="btn-db-reset" class="btn-small">Сброс</button>
       </div>
+      <div id="db-loadout-box" class="db-loadout-box"></div>
       <div class="db-presets-box">
         <div class="db-preset-save-row">
           <input id="db-preset-name" class="db-preset-input" type="text" maxlength="20" placeholder="Название колоды (до 5)..." />
@@ -219,11 +220,14 @@
       </div>
       <div id="db-filters" class="db-filters">
         <button class="db-filter-btn active" data-filter="all">Все</button>
-        <button class="db-filter-btn" data-filter="attack">Урон</button>
-        <button class="db-filter-btn" data-filter="defense">Щит</button>
-        <button class="db-filter-btn" data-filter="debuff">Яд/Дебафф</button>
-        <button class="db-filter-btn" data-filter="support">Хил/Сап</button>
-        <button class="db-filter-btn" data-filter="legendary">Легенды</button>
+        <button class="db-filter-btn" data-filter="attack">Атака</button>
+        <button class="db-filter-btn" data-filter="defense">Оборона</button>
+        <button class="db-filter-btn" data-filter="toxic">Токсик</button>
+        <button class="db-filter-btn" data-filter="control">Контроль</button>
+        <button class="db-filter-btn" data-filter="tactic">Тактика</button>
+        <button class="db-filter-btn" data-filter="support">Поддержка</button>
+        <button class="db-filter-btn" data-filter="summon">Призыв</button>
+        <button class="db-filter-btn" data-filter="legendary">Легендарки</button>
       </div>
       <div id="deckbuilder-list" class="scroll-list db-grid"></div>
     </section>
@@ -313,6 +317,9 @@
       <!-- Battle Log -->
       <div id="battle-log" class="battle-log">Выходи к подъезду...</div>
 
+      <!-- Summon chips (filled by JS) -->
+      <div id="summon-bar" class="summon-bar hidden" aria-label="Суммоны"></div>
+
       <!-- Hero & Allies Row -->
       <div class="hero-zone">
         <div class="hero-stats-box" id="hero-stats-box">
@@ -323,7 +330,7 @@
             </div>
             <div class="hero-bars">
               <div class="hero-name-line">
-                <strong>Таня</strong>
+                <strong id="battle-hero-name">Таня</strong>
                 <span id="hero-block-badge" class="block-pill hidden"><img src="/game/assets/icons/icon_shield.png" class="px-ico-sm" alt="" /> 0</span>
                 <span id="energy-badge" class="energy-pill"><img src="/game/assets/icons/icon_energy.png" class="px-ico-sm" alt="" /> 3/3</span>
               </div>
@@ -721,14 +728,14 @@
     </div>
   </div>
 
-  <script src="/game/sfx.js?v=20261127_10"></script>
-  <script src="/game/js/state_vfx.js?v=20261127_10"></script>
-  <script src="/game/js/story_dossier.js?v=20261127_10"></script>
-  <script src="/game/js/deck.js?v=20261127_10"></script>
-  <script src="/game/js/raid.js?v=20261127_10"></script>
-  <script src="/game/js/battle.js?v=20261127_11"></script>
-  <script src="/game/js/profile_tree.js?v=20261127_11"></script>
-  <script src="/game/js/shop_cases.js?v=20261127_11"></script>
-  <script src="/game/js/boot.js?v=20261127_11"></script>
+  <script src="/game/sfx.js?v=20261128_3"></script>
+  <script src="/game/js/state_vfx.js?v=20261128_3"></script>
+  <script src="/game/js/story_dossier.js?v=20261128_3"></script>
+  <script src="/game/js/deck.js?v=20261128_3"></script>
+  <script src="/game/js/raid.js?v=20261128_3"></script>
+  <script src="/game/js/battle.js?v=20261128_3"></script>
+  <script src="/game/js/profile_tree.js?v=20261128_3"></script>
+  <script src="/game/js/shop_cases.js?v=20261128_3"></script>
+  <script src="/game/js/boot.js?v=20261128_3"></script>
 </body>
 </html>

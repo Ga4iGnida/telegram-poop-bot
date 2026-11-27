@@ -608,6 +608,8 @@ def get_all_game_player_ids() -> list[int]:
         UNION
         SELECT user_id FROM raid_participants
         UNION
+        SELECT user_id FROM player_decks
+        UNION
         SELECT ABS(user_id) FROM game_saves;
     """
     try:

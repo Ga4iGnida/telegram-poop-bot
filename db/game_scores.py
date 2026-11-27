@@ -415,13 +415,51 @@ def get_game_aggregate_stats() -> dict:
 def save_game_deck(user_id: int, deck_json: str):
     if not user_id:
         return
-    save_game_run(-abs(int(user_id)), deck_json)
+    uid = abs(int(user_id))
+    _db_run(
+        """
+            INSERT INTO player_decks (user_id, slot, deck_json, updated_at)
+            VALUES (%s, 1, %s, CURRENT_TIMESTAMP)
+            ON CONFLICT (user_id, slot) DO UPDATE SET
+                deck_json = EXCLUDED.deck_json,
+                updated_at = CURRENT_TIMESTAMP;
+        """,
+        """
+            INSERT INTO player_decks (user_id, slot, deck_json, updated_at)
+            VALUES (?, 1, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT (user_id, slot) DO UPDATE SET
+                deck_json = excluded.deck_json,
+                updated_at = CURRENT_TIMESTAMP;
+        """,
+        (uid, deck_json),
+    )
 
 
 def get_game_deck(user_id: int) -> str | None:
     if not user_id:
         return None
-    return get_game_run(-abs(int(user_id)))
+    uid = abs(int(user_id))
+    try:
+        rows = _db_run(
+            "SELECT deck_json FROM player_decks WHERE user_id = %s AND slot = 1;",
+            "SELECT deck_json FROM player_decks WHERE user_id = ? AND slot = 1;",
+            (uid,),
+            fetch=True,
+        )
+        if rows and rows[0] and rows[0][0] and rows[0][0] != "{}":
+            return rows[0][0]
+    except Exception as e:
+        logging.error(f"Ошибка чтения колоды игрока {uid}: {e}")
+
+    # Legacy decks lived in game_saves at -abs(uid); copy (don't delete) for rollback safety.
+    legacy = get_game_run(-uid)
+    if not legacy:
+        return None
+    try:
+        save_game_deck(uid, legacy)
+    except Exception as e:
+        logging.error(f"Ошибка переноса старой колоды игрока {uid}: {e}")
+    return legacy
 
 
 def save_game_run(user_id: int, save_json: str):

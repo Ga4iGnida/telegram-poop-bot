@@ -1,5 +1,7 @@
 # Cards data
 
+import copy
+
 CARDS = {
     "chair_pgvgv": {
         "id": "chair_pgvgv",
@@ -56,7 +58,7 @@ CARDS = {
         "id": "tarelochnitsa",
         "name": "Тарелочница",
         "cost": 1,
-        "type": "debuff",
+        "type": "control",
         "art": "/game/assets/cards/card_plates.jpg",
         "short_desc": "4 ур. · -35% АТК",
         "desc": "4 урона и ослабляет атаки врага на 35% на 2 хода.",
@@ -73,7 +75,7 @@ CARDS = {
         "id": "steal_plates",
         "name": "Спиздить номера",
         "cost": 2,
-        "type": "skill",
+        "type": "tactic",
         "art": "/game/assets/cards/card_numbers.jpg",
         "short_desc": "Кража щита · 9 ур.",
         "desc": "Крадёт всю броню врага себе, ещё +5 Брони и 9 урона.",
@@ -90,7 +92,7 @@ CARDS = {
         "id": "balms_6",
         "name": "6 бальзамов",
         "cost": 1,
-        "type": "debuff",
+        "type": "toxic",
         "art": "/game/assets/cards/card_balms.jpg",
         "short_desc": "5 стаков Яда",
         "desc": "Вешает 5 стаков Яда (враг теряет HP каждый ход).",
@@ -107,7 +109,7 @@ CARDS = {
         "id": "true_crime",
         "name": "Тру-крайм",
         "cost": 1,
-        "type": "heal",
+        "type": "support",
         "art": "/game/assets/cards/card_truecrime.jpg",
         "short_desc": "+4 HP · +5 щит · +20% крит",
         "desc": "+4 HP, +5 Брони, +12% Ярости и +20% к шансу Крита на 2 хода.",
@@ -125,7 +127,7 @@ CARDS = {
         "id": "upsell_inflave",
         "name": "Апселл Инфлейва",
         "cost": 1,
-        "type": "skill",
+        "type": "support",
         "art": "/game/assets/cards/card_vape.jpg",
         "short_desc": "+8 щит · +4 HP · +1к",
         "desc": "+8 Брони, +4 HP и добор 1 карты. План 22к выполнен!",
@@ -177,7 +179,7 @@ CARDS = {
         "id": "poop_stamp",
         "name": "Метка Ботяры",
         "cost": 0,
-        "type": "debuff",
+        "type": "toxic",
         "art": "/game/assets/cards/card_poop.jpg",
         "short_desc": "Врагу +35% ур. · +1к",
         "desc": "Ставит Метку: враг получает +35% урона на 2 хода + добор 1 карты.",
@@ -265,7 +267,7 @@ CARDS = {
         "id": "pepper_spray",
         "name": "Перцовый баллон",
         "cost": 1,
-        "type": "debuff",
+        "type": "toxic",
         "art": "/game/assets/cards/card_pepper.jpg",
         "short_desc": "5 ур. · 4 Яд · -35% АТК",
         "desc": "5 урона, +4 Яда и -35% АТК врага на 1 ход.",
@@ -351,7 +353,7 @@ CARDS = {
         "id": "blacklist_ban",
         "name": "Чёрный список",
         "cost": 0,
-        "type": "debuff",
+        "type": "control",
         "art": "/game/assets/cards/card_blacklist.jpg",
         "short_desc": "Снос щита · +3 щит",
         "desc": "Снимает 60% щита врага и даёт +3 Брони Тане.",
@@ -368,7 +370,7 @@ CARDS = {
         "id": "energy_coffee",
         "name": "Кофе 3-в-1",
         "cost": 0,
-        "type": "support",
+        "type": "tactic",
         "exhaust": True,
         "art": "/game/assets/cards/card_coffee.jpg",
         "short_desc": "+1 ОД · +2к · 1/бой",
@@ -386,7 +388,7 @@ CARDS = {
         "id": "cassette_rewind",
         "name": "Перемотка VHS",
         "cost": 1,
-        "type": "support",
+        "type": "tactic",
         "art": "/game/assets/cards/card_rewind.jpg",
         "short_desc": "+7 щит · +1к · +20% крит",
         "desc": "Поддержка: +7 Брони, +1 карта и +20% к Криту на 2 хода.",
@@ -420,7 +422,7 @@ CARDS = {
         "id": "toxic_gossip",
         "name": "Слив в чатик",
         "cost": 1,
-        "type": "debuff",
+        "type": "toxic",
         "art": "/game/assets/cards/card_gossip.jpg",
         "short_desc": "4 ур. · Уязв. · +4 Яд",
         "desc": "4 урона, Уязвимость (+35% урона) на 2 хода и +4 Яда.",
@@ -455,7 +457,7 @@ CARDS = {
         "id": "leg_venereal_storm",
         "name": "Тотальный Букет",
         "cost": 2,
-        "type": "debuff",
+        "type": "toxic",
         "rarity": "legendary",
         "cooldown": 5,
         "art": "/game/assets/cards/card_leg_bouquet.jpg",
@@ -506,7 +508,7 @@ CARDS = {
         "id": "leg_vhs_glitch",
         "name": "Перезапись VHS",
         "cost": 1,
-        "type": "support",
+        "type": "tactic",
         "rarity": "legendary",
         "cooldown": 5,
         "art": "/game/assets/cards/card_leg_vhs.jpg",
@@ -541,3 +543,648 @@ _RARITY_ASSIGNMENTS = {
 for _cid, _cobj in CARDS.items():
     if "rarity" not in _cobj:
         _cobj["rarity"] = _RARITY_ASSIGNMENTS.get(_cid, "common")
+
+
+# --- Этап 3: +30 карт из спеки 5.6 (30 существующих = 60 базовых) ---
+
+_NEW_CARDS = {
+    "stazher_karaulnoy": {
+        "id": "stazher_karaulnoy",
+        "name": "Стажёр с Караульной",
+        "cost": 1,
+        "type": "summon",
+        "rarity": "common",
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "Призыв 3/10",
+        "desc": "Призывает Стажёра (3 АТК / 10 HP): бьёт в конце хода.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"summon": {"id": "trainee", "name": "Стажёр", "atk": 3, "hp": 10, "tags": []}}],
+    },
+    "chek_100k_bez_sdachi": {
+        "id": "chek_100k_bez_sdachi",
+        "name": "Чек на 100к без сдачи",
+        "cost": 1,
+        "type": "control",
+        "rarity": "common",
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "5 ур. · кража 5 щита",
+        "desc": "5 урона, крадёт 5 щита врага и снимает 2 АТК.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"dmg": 5, "shield_steal": 5, "atk_strip": 2}],
+    },
+    "tyson_bez_skidki": {
+        "id": "tyson_bez_skidki",
+        "name": "Тайсон без скидки",
+        "cost": 1,
+        "type": "toxic",
+        "rarity": "common",
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "4 ур. · +4 ожога",
+        "desc": "4 урона и +4 Ожога. В комбо с Ядом взрывает щит.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"dmg": 4, "burn": 4}],
+    },
+    "moroz_v_lenske": {
+        "id": "moroz_v_lenske",
+        "name": "Мороз в Ленске (-35°)",
+        "cost": 1,
+        "type": "defense",
+        "rarity": "common",
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "+9 щита · -1 АТК",
+        "desc": "+9 Щита, враг получает -1 к урону с каждого хита.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"block": 9, "atk_strip": 1}],
+    },
+    "ochered_v_pyaterochke": {
+        "id": "ochered_v_pyaterochke",
+        "name": "Очередь в пятерочке",
+        "cost": 1,
+        "type": "attack",
+        "rarity": "common",
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "7 ур. · +2 за карту",
+        "desc": "7 урона, +2 за каждую сыгранную карту в этом ходе.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"dmg": 7, "dmg_per_played": 2}],
+    },
+    "soniki_5_layt": {
+        "id": "soniki_5_layt",
+        "name": "Соники 5% (лайтовые)",
+        "cost": 0,
+        "type": "tactic",
+        "rarity": "common",
+        "cooldown": 2,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "+1 ОД · +1 карта · КД 2",
+        "desc": "+1 ОД на карты атаки/токсика и добор 1 карты.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"energy": 1, "draw": 1}],
+    },
+    "zvonok_ot_kamila": {
+        "id": "zvonok_ot_kamila",
+        "name": "Звонок от Камила",
+        "cost": 1,
+        "type": "control",
+        "rarity": "common",
+        "cooldown": 2,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "3 штрафа · уязв.",
+        "desc": "Вешает 3 Штрафа и Уязвимость на 1 ход.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"penalty": 3, "vuln": 1}],
+    },
+    "plov_na_obshchey_kuhne": {
+        "id": "plov_na_obshchey_kuhne",
+        "name": "Плов на общей кухне",
+        "cost": 1,
+        "type": "support",
+        "rarity": "common",
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "+6 HP · суммонам +4",
+        "desc": "+6 HP ГГ и +4 HP всем вашим суммонам.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"heal": 6, "heal_summons": 4}],
+    },
+    "korobki_na_priyomke": {
+        "id": "korobki_na_priyomke",
+        "name": "Коробки на приёмке",
+        "cost": 2,
+        "type": "summon",
+        "rarity": "rare",
+        "cooldown": 2,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "Призыв 1/18 · таунт",
+        "desc": "Призывает Баррикаду коробок (1 АТК / 18 HP) с Провокацией.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"summon": {"id": "boxes", "name": "Баррикада коробок", "atk": 1, "hp": 18, "tags": ["taunt"]}}],
+    },
+    "kasik_ok_opta": {
+        "id": "kasik_ok_opta",
+        "name": "Касик с «Ок Опта»",
+        "cost": 1,
+        "type": "toxic",
+        "rarity": "rare",
+        "cooldown": 2,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "+5 яда · +3 ожога",
+        "desc": "Вешает 5 Яда и 3 Ожога; если цель уже в Яде — +1 карта.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"poison": 5, "burn": 3, "draw_if_poisoned": 1}],
+    },
+    "marshrutka_na_pokrovku": {
+        "id": "marshrutka_na_pokrovku",
+        "name": "Маршрутка на Покровку",
+        "cost": 1,
+        "type": "tactic",
+        "rarity": "rare",
+        "cooldown": 3,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "+2 карты · -2 КД",
+        "desc": "Добирает 2 карты и снижает КД одной карты в руке на -2.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"draw": 2, "cd_reduce": 2}],
+    },
+    "dvoinik_spletnitsa": {
+        "id": "dvoinik_spletnitsa",
+        "name": "Двойник-сплетница",
+        "cost": 1,
+        "type": "control",
+        "rarity": "rare",
+        "cooldown": 2,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "Снос щита · +5 яда",
+        "desc": "Снимает щиты с вражеских суммонов и переносит 5 Яда.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"shield_steal": 12, "poison": 5}],
+    },
+    "energos_tornado": {
+        "id": "energos_tornado",
+        "name": "Энергос «Торнадо»",
+        "cost": 0,
+        "type": "support",
+        "rarity": "rare",
+        "cooldown": 3,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "+1 ОД · +15% крит · -3 HP",
+        "desc": "+1 ОД, +15% Крита и -3 HP себе.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"energy": 1, "crit": 0.15, "self_dmg": 3}],
+    },
+    "nochnaya_smena_12_chasov": {
+        "id": "nochnaya_smena_12_chasov",
+        "name": "Ночная смена 12 часов",
+        "cost": 2,
+        "type": "attack",
+        "rarity": "rare",
+        "cooldown": 2,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "3x6 ур. · +15% ярости",
+        "desc": "3 удара по 6 урона и +15% Ярости.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"dmg": 6, "hits": 3, "rage": 15}],
+    },
+    "balans_kassy_soshelsya": {
+        "id": "balans_kassy_soshelsya",
+        "name": "Баланс кассы сошёлся",
+        "cost": 2,
+        "type": "defense",
+        "rarity": "rare",
+        "cooldown": 2,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "+15 щита · +1 ОД след.",
+        "desc": "+15 Щита, +1 ОД на следующий ход и +4 HP.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"block": 15, "energy_next": 1, "heal": 4}],
+    },
+    "zapas_na_sayany": {
+        "id": "zapas_na_sayany",
+        "name": "Запас на Саяны",
+        "cost": 1,
+        "type": "tactic",
+        "rarity": "rare",
+        "cooldown": 3,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "+10 брони · не сгорает",
+        "desc": "Копит 10 брони на следующий ход (броня не сгорает).",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"block": 10, "block_retain": True}],
+    },
+    "ukurok_na_krylce": {
+        "id": "ukurok_na_krylce",
+        "name": "Укурок на крыльце",
+        "cost": 2,
+        "type": "summon",
+        "rarity": "rare",
+        "cooldown": 2,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "Призыв 5/14 · яд",
+        "desc": "Призывает Укурка (5 АТК / 14 HP): +2 Яда при атаке.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"summon": {"id": "ukurok", "name": "Укурок", "atk": 5, "hp": 14, "tags": ["poison"], "value": 2}}],
+    },
+    "krivaya_reviziya": {
+        "id": "krivaya_reviziya",
+        "name": "Кривая ревизия",
+        "cost": 2,
+        "type": "toxic",
+        "rarity": "rare",
+        "cooldown": 3,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "Ожог x2",
+        "desc": "Удваивает стаки Ожога или перекидывает 50% Ожога в Яд.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"burn_double": True}],
+    },
+    "teplaya_pizhama_vb": {
+        "id": "teplaya_pizhama_vb",
+        "name": "Тёплая пижама с ВБ",
+        "cost": 1,
+        "type": "support",
+        "rarity": "epic",
+        "cooldown": 3,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "Чистка · +12 щита · крит",
+        "desc": "Чистит ВСЕ дебаффы, +12 Щита и следующая карта критует 100%.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"cleanse": True, "block": 12, "guaranteed_crit": True}],
+    },
+    "pirat_ilya_156": {
+        "id": "pirat_ilya_156",
+        "name": "Пират Илья со 156-й",
+        "cost": 2,
+        "type": "summon",
+        "rarity": "epic",
+        "cooldown": 4,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "Призыв 9/16 · кража щита",
+        "desc": "Призывает Пирата Илью (9 АТК / 16 HP): крадёт 4 щита врага при атаке.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"summon": {"id": "pirate_ilya", "name": "Пират Илья", "atk": 9, "hp": 16, "tags": ["steal_shield"], "value": 4}}],
+    },
+    "vnezapnyy_audit_kkt": {
+        "id": "vnezapnyy_audit_kkt",
+        "name": "Внезапный аудит ККТ",
+        "cost": 2,
+        "type": "control",
+        "rarity": "epic",
+        "cooldown": 4,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "Сброс АТК · 6 штрафа",
+        "desc": "Сбивает 100% АТК баффов, вешает 6 Штрафа и -35% АТК на 2 х.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"atk_strip_total": True, "penalty": 6, "weak": 2}],
+    },
+    "ohrana_iz_discoveri": {
+        "id": "ohrana_iz_discoveri",
+        "name": "Охрана из Дискавери",
+        "cost": 2,
+        "type": "summon",
+        "rarity": "epic",
+        "cooldown": 4,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "Призыв 6/24 · таунт",
+        "desc": "Призывает Охранника (6 АТК / 24 HP) с Таунтом и отдачей 4 урона.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"summon": {"id": "guard", "name": "Охранник", "atk": 6, "hp": 24, "tags": ["taunt"], "value": 4}}],
+    },
+    "infekcionka_s_resepshna": {
+        "id": "infekcionka_s_resepshna",
+        "name": "Инфекционка с ресепшна",
+        "cost": 2,
+        "type": "toxic",
+        "rarity": "epic",
+        "cooldown": 3,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "Урон = яд+ожог · +5 яда",
+        "desc": "Наносит урон = сумме Яда и Ожога на цели и кидает +5 Яда.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"dmg_from_dots": True, "poison": 5}],
+    },
+    "uvolitsya_po_tihomu": {
+        "id": "uvolitsya_po_tihomu",
+        "name": "Уволиться по-тихому",
+        "cost": 1,
+        "type": "tactic",
+        "rarity": "epic",
+        "cooldown": 4,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "Уклон · -2 КД · +2 карты",
+        "desc": "Уклон на 1 удар, откат 2 КД и добор 2 карт.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"evade": 1, "cd_reduce_all": 2, "draw": 2}],
+    },
+    "patchout_zhirlione": {
+        "id": "patchout_zhirlione",
+        "name": "Патчноут Жирлионе",
+        "cost": 2,
+        "type": "attack",
+        "rarity": "epic",
+        "cooldown": 3,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "22 пробив · повтор 50%",
+        "desc": "22 пробивного урона; если сыграна синергия — повтор удара на 50%.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"dmg": 22, "pierce": True, "repeat_if_synergy": 0.5}],
+    },
+    "leg_akula_pirat_156": {
+        "id": "leg_akula_pirat_156",
+        "name": "ЛЕГЕНДА: Акула-Пират 156",
+        "cost": 2,
+        "type": "summon",
+        "rarity": "legendary",
+        "cooldown": 5,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "ЛЕГЕНДА · 13/28 · таунт+пробой",
+        "desc": "Призывает Акулу-Пирата (13 АТК / 28 HP): Таунт, удар сквозь щит, предсмертный залп 20.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"summon": {"id": "shark_pirate", "name": "Акула-Пират", "atk": 13, "hp": 28, "tags": ["taunt", "pierce", "deathrattle"], "deathrattle_dmg": 20}}],
+    },
+    "leg_25_chasov_v_dotke": {
+        "id": "leg_25_chasov_v_dotke",
+        "name": "ЛЕГЕНДА: 25 Часов в Дотке",
+        "cost": 1,
+        "type": "tactic",
+        "rarity": "legendary",
+        "cooldown": 5,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "ЛЕГЕНДА · +2 ОД · +3 карты",
+        "desc": "+2 ОД, добор 3 карт, -2 КД всех карт и обоих Напарников.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"energy": 2, "draw": 3, "cd_reduce_all": 2, "ally_cd_reduce": 2}],
+    },
+    "leg_dvuhmetrovoe_odeyalo": {
+        "id": "leg_dvuhmetrovoe_odeyalo",
+        "name": "ЛЕГЕНДА: Двухметровое Одеяло",
+        "cost": 2,
+        "type": "defense",
+        "rarity": "legendary",
+        "cooldown": 5,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "ЛЕГЕНДА · +30 щита · +15 HP",
+        "desc": "+30 Щита, +15 HP, иммунитет к дебаффам 2 х.; броня не сгорает.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"block": 30, "heal": 15, "debuff_immune": 2, "block_retain": True}],
+    },
+    "leg_razgrom_vitriny": {
+        "id": "leg_razgrom_vitriny",
+        "name": "ЛЕГЕНДА: Разгром Витрины",
+        "cost": 2,
+        "type": "attack",
+        "rarity": "legendary",
+        "cooldown": 5,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "ЛЕГЕНДА · 4x10 крит · стан",
+        "desc": "4 критовых удара по 10, гарантированный Стан и +25% Ярости.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"dmg": 10, "hits": 4, "crit": 1.0, "stun": 1.0, "rage": 25}],
+    },
+    "leg_chumnoy_prigovor": {
+        "id": "leg_chumnoy_prigovor",
+        "name": "ЛЕГЕНДА: Чумной Приговор",
+        "cost": 2,
+        "type": "toxic",
+        "rarity": "legendary",
+        "cooldown": 5,
+        "art": "/game/assets/card_back.jpg",
+        "short_desc": "ЛЕГЕНДА · +12 яда · +8 ожога",
+        "desc": "+12 Яда, +8 Ожога и мгновенный двойной тик обоих дотов без потери стаков.",
+        "starter": False,
+        "copies": 1,
+        "levels": [{"poison": 12, "burn": 8, "tick_dots": 2}],
+    },
+}
+
+CARDS.update(_NEW_CARDS)
+
+# --- Прогрессия Ур. 1..10: авторские уровни не трогаем, 4..10 (или 2..10) генерим ---
+
+_MAX_CARD_LEVEL = 10
+_LEVEL10_TARGET = 1.9  # Ур.10 ≈ 1.9x Ур.1 (спека 5.2: 1.75-1.9x)
+
+_GROW_KEYS = ("dmg", "base", "block", "poison", "burn", "heal", "heal_summons",
+              "shield_steal", "penalty", "dmg_per_played")
+_CHANCE_LIMITS = {"stun": 0.95, "crit": 1.0, "crit_next": 1.0, "hp_pct": 0.9,
+                  "strip_pct": 1.0, "repeat_if_synergy": 0.8}
+_SECONDARY_KEYS = ("weak", "vuln", "draw", "energy", "crit_turns", "reflect",
+                   "atk_strip", "poison", "burn", "heal", "block")
+SUMMON_TAG_LABELS = {"taunt": "таунт", "poison": "яд", "burn": "ожог", "heal": "хил",
+                     "deathrattle": "предсмертный", "pierce": "пробой", "steal_shield": "кража щита"}
+
+
+def _level_mult(last_v, base_v, i, last_i):
+    """Множитель от последнего авторского уровня к цели Ур.10 (монотонно)."""
+    last_mult = last_v / base_v
+    step = max(0.0, (_LEVEL10_TARGET - last_mult) / (_MAX_CARD_LEVEL - 1 - last_i))
+    return last_mult + step * (i - last_i)
+
+
+def _level_text(card: dict, lv: dict, num: int) -> tuple[str, str]:
+    parts: list[str] = []
+    if "base" in lv and "mult" in lv:
+        parts.append(f"{int(lv['base'])}+{round(float(lv['mult']), 2)}x урона")
+    elif lv.get("dmg_from_dots"):
+        parts.append("урон = яд + ожог")
+    elif lv.get("dmg"):
+        txt = f"{int(lv['dmg'])} урона"
+        if lv.get("pierce"):
+            txt += " сквозь щит"
+        if int(lv.get("hits", 1)) > 1:
+            txt += f" x{int(lv['hits'])}"
+        parts.append(txt)
+    if lv.get("shield_steal"):
+        parts.append(f"кража {int(lv['shield_steal'])} щита")
+    if lv.get("block"):
+        parts.append(f"+{int(lv['block'])} щита")
+    if lv.get("heal"):
+        parts.append(f"+{int(lv['heal'])} HP")
+    if lv.get("heal_summons"):
+        parts.append(f"+{int(lv['heal_summons'])} HP суммонам")
+    if lv.get("poison"):
+        parts.append(f"+{int(lv['poison'])} яда")
+    if lv.get("burn"):
+        parts.append(f"+{int(lv['burn'])} ожога")
+    if lv.get("burn_double"):
+        parts.append("ожог x2")
+    if lv.get("tick_dots"):
+        parts.append(f"тик дотов x{int(lv['tick_dots'])}")
+    if lv.get("weak"):
+        parts.append(f"слабость {int(lv['weak'])} х.")
+    if lv.get("vuln"):
+        parts.append(f"уязвимость {int(lv['vuln'])} х.")
+    if lv.get("atk_strip"):
+        parts.append(f"-{int(lv['atk_strip'])} АТК")
+    if lv.get("atk_strip_total"):
+        parts.append("сброс баффов АТК")
+    if lv.get("penalty"):
+        parts.append(f"{int(lv['penalty'])} штрафа")
+    if lv.get("stun"):
+        parts.append(f"{int(round(float(lv['stun']) * 100))}% стан")
+    if isinstance(lv.get("summon"), dict):
+        sm = lv["summon"]
+        sm_txt = f"призыв {sm.get('name', '')} {int(sm.get('atk', 0))}/{int(sm.get('hp', 0))}"
+        tags = [SUMMON_TAG_LABELS[t] for t in sm.get("tags") or [] if t in SUMMON_TAG_LABELS]
+        if tags:
+            sm_txt += f" ({', '.join(tags)})"
+        parts.append(sm_txt)
+    if isinstance(lv.get("summon_buff"), dict):
+        sb = lv["summon_buff"]
+        parts.append(f"суммоны +{int(sb.get('atk', 0))}/+{int(sb.get('hp', 0))}")
+    if lv.get("energy"):
+        parts.append(f"+{int(lv['energy'])} ОД")
+    if lv.get("energy_next"):
+        parts.append(f"+{int(lv['energy_next'])} ОД след.")
+    if lv.get("draw"):
+        parts.append(f"+{int(lv['draw'])} карт")
+    if lv.get("cd_reduce"):
+        parts.append(f"-{int(lv['cd_reduce'])} КД")
+    if lv.get("cd_reduce_all"):
+        parts.append(f"-{int(lv['cd_reduce_all'])} КД всем")
+    if lv.get("ally_cd_reduce"):
+        parts.append(f"-{int(lv['ally_cd_reduce'])} КД напарникам")
+    if lv.get("crit_turns"):
+        parts.append(f"крит {int(lv['crit_turns'])} х.")
+    elif lv.get("crit"):
+        parts.append(f"+{int(round(float(lv['crit']) * 100))}% крит")
+    if lv.get("crit_next"):
+        parts.append(f"+{int(round(float(lv['crit_next']) * 100))}% крит след.")
+    if lv.get("guaranteed_crit"):
+        parts.append("след. крит 100%")
+    if lv.get("rage"):
+        parts.append(f"+{int(lv['rage'])}% ярости")
+    if lv.get("debuff_immune"):
+        parts.append(f"иммунитет {int(lv['debuff_immune'])} х.")
+    if lv.get("evade"):
+        parts.append(f"уклон {int(lv['evade'])} х.")
+    if lv.get("cleanse"):
+        parts.append("чистка дебаффов")
+    if lv.get("block_retain"):
+        parts.append("броня не сгорает")
+    if lv.get("dmg_per_played"):
+        parts.append(f"+{int(lv['dmg_per_played'])} за карту в ходе")
+    if lv.get("draw_if_poisoned"):
+        parts.append(f"+{int(lv['draw_if_poisoned'])} карт если цель в яде")
+    if lv.get("repeat_if_synergy"):
+        parts.append(f"повтор {int(round(float(lv['repeat_if_synergy']) * 100))}% при синергии")
+    if lv.get("self_dmg"):
+        parts.append(f"себе -{int(lv['self_dmg'])} HP")
+    if lv.get("hp_pct"):
+        parts.append(f"если HP<={int(round(float(lv['hp_pct']) * 100))}%")
+    cd = int(lv.get("cooldown") or 0)
+    short = f"{num} ур. · " + " · ".join(parts[:2]) if parts else f"{num} ур."
+    if cd:
+        short += f" · КД {cd}"
+    desc = f"Ур. {num}" + (f", КД {cd}" if cd else "") + ": " + (", ".join(parts) if parts else "—") + "."
+    if card.get("exhaust"):
+        desc += " (1 раз за бой)"
+    return short, desc
+
+
+def _scale_nested(base_src: dict, last_src: dict, i: int, last_i: int) -> dict:
+    out = copy.deepcopy(last_src)
+    for key in ("atk", "hp", "value", "deathrattle_dmg"):
+        bv, lv_ = base_src.get(key), last_src.get(key)
+        if isinstance(bv, (int, float)) and isinstance(lv_, (int, float)) and not isinstance(bv, bool):
+            out[key] = int(lv_) if bv <= 0 else max(1, int(round(bv * _level_mult(lv_, bv, i, last_i))))
+    return out
+
+
+def _expand_levels(card: dict) -> None:
+    """Достраивает уровни до 10 от последнего авторского, сохраняя авторские как есть."""
+    levels = card["levels"]
+    if len(levels) >= _MAX_CARD_LEVEL:
+        return
+    last_i = len(levels) - 1
+    base_lv, last_lv = levels[0], levels[-1]
+    cd = int(card.get("cooldown") or 0)
+    for i in range(last_i + 1, _MAX_CARD_LEVEL):
+        lv = copy.deepcopy(last_lv)
+        for key in _GROW_KEYS:
+            bv, lv_ = base_lv.get(key), last_lv.get(key)
+            if isinstance(bv, (int, float)) and isinstance(lv_, (int, float)) \
+                    and not isinstance(bv, bool) and not isinstance(lv_, bool):
+                lv[key] = int(lv_) if bv <= 0 else max(1, int(round(bv * _level_mult(lv_, bv, i, last_i))))
+        if isinstance(base_lv.get("mult"), float) and isinstance(last_lv.get("mult"), float):
+            lv["mult"] = round(base_lv["mult"] * _level_mult(last_lv["mult"], base_lv["mult"], i, last_i), 2)
+        for key in ("summon", "summon_buff"):
+            if isinstance(base_lv.get(key), dict) and isinstance(last_lv.get(key), dict):
+                lv[key] = _scale_nested(base_lv[key], last_lv[key], i, last_i)
+        bumps = (1 if i >= 4 else 0) + (1 if i >= 9 else 0)
+        if bumps:
+            bumped = False
+            for key in _SECONDARY_KEYS:
+                if key in lv:
+                    lv[key] = int(lv.get(key, 0)) + bumps
+                    bumped = True
+                    break
+            if not bumped and isinstance(lv.get("summon"), dict) and lv["summon"].get("value"):
+                lv["summon"]["value"] = int(lv["summon"]["value"]) + bumps
+                bumped = True
+            if not bumped:
+                for key, limit in _CHANCE_LIMITS.items():
+                    if key in lv and not isinstance(lv[key], bool) and float(lv[key]) < limit:
+                        lv[key] = round(float(lv[key]) + 0.05 * bumps, 2)
+                        break
+        if cd:
+            lv["cooldown"] = max(1, cd - (1 if i >= 4 else 0) - (1 if i >= 9 else 0))
+        lv["short_desc"], lv["desc"] = _level_text(card, lv, i + 1)
+        levels.append(lv)
+
+
+for _card in CARDS.values():
+    _expand_levels(_card)
+
+
+# --- Парные синергии (спека 5.4) ---
+
+SYNERGIES = [
+    {"a": "fact", "b": "steal_plates", "name": "Спизженный факт",
+     "desc": "+50% урона и Уязвимость на 2 хода.", "bonus": {"dmg_mult": 1.5, "vuln": 2}},
+    {"a": "tarelochnitsa", "b": "threat_contract", "name": "Угроза по тарелке",
+     "desc": "Урон по уёбищности бьёт сквозь всю броню.", "bonus": {"pierce": True}},
+    {"a": "balms_6", "b": "pepper_spray", "name": "Двойная доза",
+     "desc": "+4 стака Яда и моментальный токсичный урон 8.", "bonus": {"poison": 4, "detonate_dots": 8}},
+    {"a": "energy_coffee", "b": "upsell_inflave", "name": "План 22к",
+     "desc": "+1 ОД и откат КД союзника на -1.", "bonus": {"energy": 1, "ally_cd_reduce": 1}},
+    {"a": "balms_6", "b": "tyson_bez_skidki", "name": "Токсичный взрыв",
+     "desc": "Снимает щиты и взрывает 2x (Яд + Ожог).", "bonus": {"detonate_dots": 2, "shield_steal": 20}},
+    {"a": "korobki_na_priyomke", "b": "support_tea", "name": "Коробки на подхвате",
+     "desc": "Призванный суммон сразу бьёт вне очереди.", "bonus": {"summon_attack": True}},
+    {"a": "stazher_karaulnoy", "b": "zvonok_ot_kamila", "name": "Стажёр за зарплату",
+     "desc": "Все ваши суммоны получают +3/+3.", "bonus": {"summon_buff": {"atk": 3, "hp": 3}}},
+    {"a": "chair_pgvgv", "b": "biysk_fist", "name": "Бийский замах",
+     "desc": "Шанс стана до 85% и возврат 1 ОД.", "bonus": {"stun": 0.85, "energy": 1}},
+    {"a": "idi_v_pen", "b": "iron_nerves", "name": "Стальные пни",
+     "desc": "+6 щита и -2 АТК врага.", "bonus": {"block": 6, "atk_strip": 2}},
+    {"a": "true_crime", "b": "support_tea", "name": "Тру-крайм и чай",
+     "desc": "+5 HP и +3 щита.", "bonus": {"heal": 5, "block": 3}},
+    {"a": "pohui", "b": "poop_stamp", "name": "Похуизм на метку",
+     "desc": "+4 щита и Уязвимость на 1 ход.", "bonus": {"block": 4, "vuln": 1}},
+    {"a": "toxic_gossip", "b": "kasik_ok_opta", "name": "Слив с Ок Опта",
+     "desc": "+5 Яда и +1 карта.", "bonus": {"poison": 5, "draw": 1}},
+    {"a": "leg_venereal_storm", "b": "infekcionka_s_resepshna", "name": "Букет с ресепшна",
+     "desc": "+6 Яда и моментальный тик дотов.", "bonus": {"poison": 6, "tick_dots": 1}},
+    {"a": "biysk_bar", "b": "nochnaya_smena_12_chasov", "name": "Ночная смена в баре",
+     "desc": "+1 ОД и +10% Ярости.", "bonus": {"energy": 1, "rage": 10}},
+    {"a": "energy_coffee", "b": "leg_25_chasov_v_dotke", "name": "25 часов на кофеине",
+     "desc": "+2 ОД и -1 КД всем картам.", "bonus": {"energy": 2, "cd_reduce_all": 1}},
+    {"a": "steal_plates", "b": "pirat_ilya_156", "name": "Пиратский налёт",
+     "desc": "Крадёт 4 щита и +25% урона.", "bonus": {"shield_steal": 4, "dmg_mult": 1.25}},
+    {"a": "nokia_3310", "b": "leg_grandma_bat", "name": "Кирпич и бита",
+     "desc": "+50% шанса стана и +30% урона.", "bonus": {"stun": 0.5, "dmg_mult": 1.3}},
+    {"a": "support_makeup", "b": "leg_razgrom_vitriny", "name": "Мейкап на витрину",
+     "desc": "+30% урона и +10% Ярости.", "bonus": {"dmg_mult": 1.3, "rage": 10}},
+    {"a": "pelmeni_night", "b": "plov_na_obshchey_kuhne", "name": "Ночной плов",
+     "desc": "+6 HP и +1 ОД.", "bonus": {"heal": 6, "energy": 1}},
+    {"a": "leg_akula_pirat_156", "b": "leg_dvuhmetrovoe_odeyalo", "name": "Акула в одеяле",
+     "desc": "Суммоны +4/+4 и +10 щита.", "bonus": {"summon_buff": {"atk": 4, "hp": 4}, "block": 10}},
+]
