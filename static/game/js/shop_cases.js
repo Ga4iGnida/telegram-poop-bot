@@ -139,6 +139,8 @@ function playGenshinCaseAnimation(res) {
   const high = res.highest_rarity || "common";
   modal.className = `modal rarity-glow-${high}`;
   cometStage.classList.remove("hidden");
+  cometStage.classList.toggle("case-legendary", high === "legendary");
+  cometStage.classList.toggle("case-epic", high === "epic");
   cardsStage.classList.add("hidden");
   cardsStage.innerHTML = "";
   revAllBtn.classList.add("hidden");
@@ -146,17 +148,24 @@ function playGenshinCaseAnimation(res) {
   beam.className = `case-comet-beam beam-${high}`;
   star.className = `case-comet-star star-${high}`;
   sfx(high === "legendary" ? "ult" : high === "epic" ? "allyUlt" : "deal");
-  if (high === "legendary") shakeApp();
+  if (high === "legendary") {
+    shakeApp();
+    haptic("heavy");
+    spawnParticles(cometStage, 12, "px-spark", { color: "#ffd24d", spread: true, dist: 70, dur: 900 });
+  } else if (high === "epic") {
+    haptic("light");
+  }
 
   setTimeout(() => {
     cometStage.classList.add("hidden");
     cardsStage.classList.remove("hidden");
     revAllBtn.classList.remove("hidden");
 
-    (res.rewards || []).forEach((rw) => {
+    (res.rewards || []).forEach((rw, idx) => {
       const card = (CONFIG && CONFIG.cards && CONFIG.cards[rw.card_id]) || {};
       const slot = document.createElement("div");
       slot.className = `case-flip-card rarity-${rw.rarity}`;
+      slot.style.animationDelay = `${idx * 60}ms`;
       const stampTxt = rw.status === "new" ? "НОВАЯ!" : rw.status === "upgrade" ? `+1 УР. (Ур.${rw.level})` : `MAX +${rw.tugriki} Т.`;
       slot.innerHTML = `
         <div class="case-flip-back"><span>?</span><small>${rw.rarity.toUpperCase()}</small></div>
@@ -171,7 +180,15 @@ function playGenshinCaseAnimation(res) {
         slot.classList.add("is-revealed");
         slot.querySelector(".case-flip-back").classList.add("hidden");
         slot.querySelector(".case-flip-front").classList.remove("hidden");
-        sfx(rw.rarity === "legendary" ? "win" : "cardSelect");
+        triggerAnim(slot, "case-reveal-pop");
+        if (rw.rarity === "legendary") {
+          sfx("win");
+          haptic("success");
+          shakeApp();
+          spawnParticles(cardsStage, 10, "px-spark", { color: "#ffd24d", spread: true, dist: 54, dur: 700 });
+        } else {
+          sfx("cardSelect");
+        }
         if (cardsStage.querySelectorAll(".is-revealed").length === (res.rewards || []).length) {
           revAllBtn.classList.add("hidden");
           closeBtn.classList.remove("hidden");
@@ -184,7 +201,7 @@ function playGenshinCaseAnimation(res) {
     revAllBtn.onclick = () => {
       cardsStage.querySelectorAll(".case-flip-card").forEach((c) => c.click());
     };
-  }, 1050);
+  }, 900);
 
   closeBtn.onclick = () => {
     modal.classList.add("hidden");

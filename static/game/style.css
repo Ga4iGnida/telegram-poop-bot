@@ -4162,3 +4162,160 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 .reward-choice.item-choice strong {
   margin-bottom: 2px;
 }
+
+/* === WAVE 6: VFX POLISH (cases, synergy, meme stickers, ults, summons) === */
+
+/* Genshin case opening: deal-in stagger, legendary VHS glitch, stamp slam */
+.case-cards-stage { position: relative; }
+.case-flip-card { animation: case-deal 0.24s ease-out backwards; }
+@keyframes case-deal {
+  from { opacity: 0; transform: translateY(14px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.case-flip-card.case-reveal-pop { animation: case-reveal-pop 0.26s ease-out; }
+@keyframes case-reveal-pop {
+  0% { transform: scale(0.9) rotate(-1deg); }
+  60% { transform: scale(1.05) rotate(1deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+.case-stamp { animation: stamp-slam 0.26s ease-out; }
+@keyframes stamp-slam {
+  0% { transform: scale(1.6) rotate(-8deg); opacity: 0; }
+  70% { transform: scale(0.94) rotate(2deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0); }
+}
+.case-comet-stage.case-legendary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 210, 77, 0.16) 0 1px, transparent 1px 4px),
+    linear-gradient(90deg, transparent 0%, rgba(255, 210, 77, 0.18) 48%, transparent 100%);
+  mix-blend-mode: screen;
+  animation: vhs-glitch 0.9s steps(2) 2;
+}
+.case-comet-stage.case-legendary .case-comet-beam { animation: cometFly 0.9s ease-out forwards, vhs-glitch-band 0.16s steps(2) 5; }
+@keyframes vhs-glitch {
+  0%, 100% { opacity: 0.35; transform: translateX(0); }
+  50% { opacity: 0.85; transform: translateX(-2px); }
+}
+@keyframes vhs-glitch-band {
+  0%, 100% { filter: none; }
+  50% { filter: hue-rotate(-18deg) saturate(1.6); }
+}
+
+/* Synergy: gold ring pulse + badge throb (transform/opacity only) */
+.play-card.synergy-active::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 2px solid #ffd24d;
+  opacity: 0.75;
+  pointer-events: none;
+  animation: synergy-ring 0.9s steps(2) infinite;
+  will-change: transform, opacity;
+}
+@keyframes synergy-ring {
+  0%, 100% { transform: scale(1); opacity: 0.55; }
+  50% { transform: scale(1.04); opacity: 0.95; }
+}
+.play-card.synergy-active .synergy-badge { animation: synergy-badge-throb 0.9s steps(2) infinite; }
+@keyframes synergy-badge-throb {
+  0%, 100% { transform: rotate(-3deg) scale(1); }
+  50% { transform: rotate(-3deg) scale(1.08); }
+}
+
+/* Meme stickers: pixel plates over the arena */
+.meme-sticker {
+  position: absolute;
+  z-index: 9;
+  font-family: var(--font-pixel);
+  font-size: calc(10px * var(--fs) * var(--pixel-adjust));
+  line-height: 1.2;
+  color: #161411;
+  background: #ffd24d;
+  border: 2px solid #161411;
+  padding: 3px 6px;
+  pointer-events: none;
+  transform: rotate(var(--meme-tilt, -3deg));
+  box-shadow: 3px 3px 0 #000;
+  animation: sticker-pop 0.9s steps(3) forwards;
+  will-change: transform, opacity;
+}
+.meme-pohui { background: #9af5be; }
+.meme-fine { background: #ffb347; }
+.meme-crit { background: #ff5c5c; color: #fff; }
+.meme-infection { background: #a4ff54; }
+.meme-rita { background: #ff9ad5; }
+.meme-toxic { background: #a4ff54; }
+@keyframes sticker-pop {
+  0% { transform: rotate(var(--meme-tilt, -3deg)) scale(0.5); opacity: 0; }
+  18% { transform: rotate(var(--meme-tilt, -3deg)) scale(1.12); opacity: 1; }
+  30% { transform: rotate(var(--meme-tilt, -3deg)) scale(1); }
+  80% { transform: rotate(var(--meme-tilt, -3deg)) scale(1); opacity: 1; }
+  100% { transform: rotate(var(--meme-tilt, -3deg)) translateY(-10px); opacity: 0; }
+}
+
+/* Tanya chair flurry: per-hit chair + random effect icon */
+.chair-flurry {
+  position: absolute;
+  z-index: 10;
+  display: inline-block;
+  line-height: 1;
+  pointer-events: none;
+  filter: drop-shadow(2px 2px 0 #000);
+  animation: chair-hit 0.42s steps(3) forwards;
+  will-change: transform, opacity;
+}
+.chair-flurry img { width: clamp(22px, calc(26px * var(--fs)), 34px); height: auto; border: 2px solid #161411; image-rendering: pixelated; }
+.chair-flurry .px-ico-sm { position: absolute; right: -7px; top: -7px; }
+@keyframes chair-hit {
+  0% { transform: translate(-26px, -18px) rotate(-28deg) scale(0.7); opacity: 0; }
+  35% { transform: translate(0, 0) rotate(6deg) scale(1.15); opacity: 1; }
+  100% { transform: translate(14px, 10px) rotate(-4deg) scale(0.9); opacity: 0; }
+}
+
+/* Summons: pixel portrait, blinking taunt shield, attack hop */
+.summon-portrait {
+  flex-shrink: 0;
+  width: clamp(24px, calc(26px * var(--fs)), 30px);
+  height: clamp(24px, calc(26px * var(--fs)), 30px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-pixel);
+  font-size: calc(11px * var(--fs) * var(--pixel-adjust));
+  color: #161411;
+  background: linear-gradient(180deg, #ffe89c 0%, #c9a053 100%);
+  border: 2px solid #161411;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.25), 1px 1px 0 #000;
+  image-rendering: pixelated;
+}
+.summon-chip.is-enemy .summon-portrait { background: linear-gradient(180deg, #ffb0a5 0%, #a33d34 100%); }
+.summon-shield {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  line-height: 1;
+  animation: taunt-blink 0.9s steps(2) infinite;
+}
+@keyframes taunt-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+.summon-chip.summon-hop { animation: summon-hop 0.35s steps(2); }
+@keyframes summon-hop {
+  0%, 100% { transform: translateY(0); }
+  40% { transform: translateY(-6px); }
+}
+
+/* Cheap reduced-motion: kill decorative loops, keep instant state changes */
+@media (prefers-reduced-motion: reduce) {
+  .play-card.synergy-active, .play-card.synergy-active::after, .play-card.synergy-active .synergy-badge,
+  .summon-shield, .summon-chip.summon-hop, .meme-sticker, .chair-flurry,
+  .case-flip-card, .case-stamp, .case-comet-beam, .case-comet-star, .case-comet-stage.case-legendary::after {
+    animation: none !important;
+  }
+  .meme-sticker, .chair-flurry { opacity: 0.9; }
+}

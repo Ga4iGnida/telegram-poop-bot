@@ -542,7 +542,8 @@ async def game_raid_sync_api(request):
         extra_cards=safe_ec,
     )
     meta_rewards = None
-    if res.get("delta", 0) > 0 or data.get("run_finished"):
+    # Награда только за новый дневной максимум: повторный run_finished без урона не платит.
+    if res.get("delta", 0) > 0:
         meta_rewards = award_run_rewards(
             uid,
             damage=max(0, int(res.get("delta", 0))),
@@ -764,8 +765,10 @@ async def game_raid_solo_finish_api(request):
     max_damage = int(solo.get("hp") or 0) + sum(int(k.get("max_hp") or 0) for k in (cfg.get("kents") or []))
     damage = _safe_int(data.get("damage"), 0, max(0, max_damage), 0)
     clear_bonus = max(0, int(solo.get("clear_tugriki") or 0))
+    # Сначала атомарно закрываем забег: повторный finish не должен начислять награду ещё раз.
+    res = await asyncio.to_thread(finish_raid_solo_run, uid, event_id, won)
     rewards = None
-    if won:
+    if res["awarded"]:
         base = await asyncio.to_thread(
             award_run_rewards,
             uid,
@@ -784,8 +787,7 @@ async def game_raid_solo_finish_api(request):
             "level": base["level"],
             "leveled_up": base["leveled_up"],
         }
-    completions = await asyncio.to_thread(finish_raid_solo_run, uid, event_id, won)
-    return web.json_response({"ok": True, "rewards": rewards, "completions_count": completions})
+    return web.json_response({"ok": True, "rewards": rewards, "completions_count": res["completions_count"]})
 
 
 async def game_avatar_api(request):

@@ -109,7 +109,7 @@ def test_archive_migration_freezes_top3(isolated_db):
 def test_solo_run_lifecycle(isolated_db, monkeypatch):
     uid = 990002
     run = database.start_raid_solo_run(uid, "vlad_husband")
-    assert run["run_state"] == {"kents_killed": 0, "phase_index": 0, "boss_hp": None, "hero_hp": None, "items": []}
+    assert run["run_state"] == {"kents_killed": 0, "phase_index": 0, "boss_hp": None, "hero_hp": None, "items": [], "closed": False}
     assert run["completions_count"] == 0
 
     monkeypatch.setattr(web_api, "verify_game_token", lambda token: _fake_identity(uid))
@@ -151,7 +151,8 @@ def test_solo_run_lifecycle(isolated_db, monkeypatch):
     )
     assert rows and int(rows[0][0]) == 1
 
-    # Второе закрытие: счётчик и метрика растут.
+    # Второе закрытие: новый забег через start, счётчик и метрика растут.
+    database.start_raid_solo_run(uid, "vlad_husband")
     asyncio.run(web_api.game_raid_solo_progress_api(_FakeReq({
         "token": "t", "event_id": "vlad_husband", "kents_killed": 5, "phase_index": 5, "boss_hp": 100, "hero_hp": 50,
     })))

@@ -516,6 +516,86 @@ function shakeApp() {
   triggerAnim($("dmg-vignette"), "active");
 }
 
+// Тактильный отклик Telegram WebApp. Вне Telegram/при отключённом API тихо ничего не делает.
+function haptic(style = "light") {
+  try {
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (!tg || !tg.HapticFeedback) return false;
+    if (style === "success" && typeof tg.HapticFeedback.notificationOccurred === "function") {
+      tg.HapticFeedback.notificationOccurred("success");
+      return true;
+    }
+    if (typeof tg.HapticFeedback.impactOccurred === "function") {
+      tg.HapticFeedback.impactOccurred(style === "success" ? "medium" : style);
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+function prefersReducedMotion() {
+  try {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  } catch (_) {
+    return false;
+  }
+}
+
+// Пиксельная мем-плашка на поле боя (ПОХУЙ!/ШТРАФ!/КРИТ! и т.п.). Живёт 900 мс, не блокирует ход.
+function spawnSticker(layerId, text, variant = "default") {
+  const layer = $(layerId);
+  if (!layer || prefersReducedMotion()) return;
+  const el = document.createElement("span");
+  el.className = `meme-sticker meme-${variant}`;
+  el.textContent = text;
+  el.style.left = `${28 + Math.round(Math.random() * 34)}%`;
+  el.style.top = `${18 + Math.round(Math.random() * 26)}%`;
+  setCssVar(el, "--meme-tilt", `${Math.round(Math.random() * 8 - 4)}deg`);
+  layer.appendChild(el);
+  setTimeout(() => el.remove(), 900);
+}
+
+// «Покадровый» влёт стула: 4 удара по 150 мс, только визуал — урон уже посчитан.
+function playChairFlurry(hits = 4) {
+  if (prefersReducedMotion()) return;
+  const fxIcons = ["sword", "poison", "hp", "shield"];
+  const layer = $("boss-float-layer");
+  if (!layer) return;
+  const n = Math.max(1, Math.min(6, hits));
+  for (let i = 0; i < n; i++) {
+    setTimeout(() => {
+      const el = document.createElement("span");
+      el.className = "chair-flurry";
+      el.innerHTML = `<img src="/game/assets/cards/card_chair.jpg" alt="" />${ico(fxIcons[(i + Math.floor(Math.random() * fxIcons.length)) % fxIcons.length], "px-ico-sm")}`;
+      el.style.left = `${18 + Math.round(Math.random() * 60)}%`;
+      el.style.top = `${22 + Math.round(Math.random() * 44)}%`;
+      layer.appendChild(el);
+      setTimeout(() => el.remove(), 420);
+    }, i * 150);
+  }
+}
+
+// Один отличительный штрих на ульту каждого ГГ (≤1 с, не блокирует ход).
+function playUltStyle(hid) {
+  const layer = "boss-float-layer";
+  if (hid === "rita") {
+    spawnSticker(layer, "СТРАПОНЕССА!", "rita");
+    spawnShockwave($(layer), "#ff77c8");
+  } else if (hid === "liza") {
+    spawnParticles($(layer), 9, "px-bubble", { rise: true, dur: 700 });
+    spawnSticker(layer, "ЯД!", "toxic");
+  } else if (hid === "artem") {
+    playAnimeFX("barrier", "hero-float-layer");
+    spawnSticker("hero-float-layer", "ПОХУЙ!", "pohui");
+  } else if (hid === "jenya") {
+    shakeBoss();
+    spawnSticker(layer, "КРИТ!", "crit");
+  } else if (hid === "ruslan") {
+    spawnSticker(layer, "ШТРАФ!", "fine");
+  }
+}
+
+
 function logMsg(txt) {
   $("battle-log").textContent = txt;
 }

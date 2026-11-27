@@ -675,7 +675,7 @@ def admin_set_raid_participant_damage(event_id: str | None, user_id: int, best_r
 # --- Соло-архив (raid_solo_runs): чекпойнты по кентам и фазам босса ---
 
 def _fresh_solo_state() -> dict:
-    return {"kents_killed": 0, "phase_index": 0, "boss_hp": None, "hero_hp": None, "items": []}
+    return {"kents_killed": 0, "phase_index": 0, "boss_hp": None, "hero_hp": None, "items": [], "closed": False}
 
 
 def _clamp_solo_int(val) -> int | None:
@@ -694,6 +694,7 @@ def _clamp_solo_state(state: dict) -> dict:
         "boss_hp": _clamp_solo_int(state.get("boss_hp")),
         "hero_hp": _clamp_solo_int(state.get("hero_hp")),
         "items": items,
+        "closed": bool(state.get("closed")),
     }
 
 
@@ -739,7 +740,9 @@ def start_raid_solo_run(user_id: int, event_id: str | None = None) -> dict:
     event_id = event_id or get_active_event_id()
     with _get_raid_user_lock(user_id):
         cur = get_raid_solo_run(user_id, event_id)
-        if cur and (cur["run_state"]["kents_killed"] > 0 or cur["run_state"]["phase_index"] > 0):
+        if cur and not cur["run_state"].get("closed") and (
+            cur["run_state"]["kents_killed"] > 0 or cur["run_state"]["phase_index"] > 0
+        ):
             return cur
         completions = cur["completions_count"] if cur else 0
         state = _fresh_solo_state()
@@ -751,16 +754,23 @@ def save_raid_solo_progress(user_id: int, event_id: str | None, state: dict) -> 
     event_id = event_id or get_active_event_id()
     with _get_raid_user_lock(user_id):
         cur = get_raid_solo_run(user_id, event_id)
+        if cur and cur["run_state"].get("closed"):
+            return cur  # закрытый забег переоткрывается только через /solo/start
         clean = _clamp_solo_state(state if isinstance(state, dict) else {})
         completions = cur["completions_count"] if cur else 0
         _upsert_solo_run(user_id, event_id, clean, completions)
         return {"run_state": clean, "completions_count": completions}
 
 
-def finish_raid_solo_run(user_id: int, event_id: str | None = None, won: bool = False) -> int:
+def finish_raid_solo_run(user_id: int, event_id: str | None = None, won: bool = False) -> dict:
+    """Закрывает забег. Один забег = одна награда: повторный finish идемпотентен."""
     event_id = event_id or get_active_event_id()
     with _get_raid_user_lock(user_id):
         cur = get_raid_solo_run(user_id, event_id)
+        if cur and cur["run_state"].get("closed"):
+            return {"completions_count": cur["completions_count"], "awarded": False}
         completions = (cur["completions_count"] if cur else 0) + (1 if won else 0)
-        _upsert_solo_run(user_id, event_id, _fresh_solo_state(), completions)
-        return completions
+        state = _fresh_solo_state()
+        state["closed"] = True
+        _upsert_solo_run(user_id, event_id, state, completions)
+        return {"completions_count": completions, "awarded": bool(won)}

@@ -25,6 +25,8 @@ def _auth_query(request):
 
 
 async def _auth_json(request):
+    if request.content_length and request.content_length > 16384:
+        return None, None, web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
     try:
         body = await request.json()
     except Exception:

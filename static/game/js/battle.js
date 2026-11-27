@@ -310,6 +310,7 @@ function attackWithSummons(immediate = false) {  if (!state || !state.boss) retu
     }
     logMsg(`${s.name} атакует${dealt ? ` (-${dealt} HP)` : ""}${poison ? `, +${poison} Яд` : ""}${burn ? `, +${burn} Ожог` : ""}${stolen ? `, крадёт ${stolen} щита` : ""}${immediate ? " (внеочередной удар!)" : ""}.`);
   });
+  hopSummons(false);
 }
 
 // --- Enemy summons (spec 5.5: максимум 2 у босса) ---
@@ -364,6 +365,7 @@ function attackWithEnemySummons() {
     if (burn) tryArtemCounter(() => { h.burn = Math.max(h.burn || 0, burn); });
     logMsg(`${s.name} бьёт по герою${dealt ? ` (-${dealt} HP)` : ""}${poison ? `, +${poison} Яд` : ""}${burn ? `, +${burn} Жар` : ""}.`);
   });
+  hopSummons(true);
 }
 
 function enemySummonDeath(s) {
@@ -427,7 +429,8 @@ function renderSummons() {
   bar.classList.toggle("hidden", player.length === 0 && enemies.length === 0);
   const chip = (s, enemy) => {
     const tags = [];
-    if (summonTagVal(s, "taunt")) tags.push("Таунт");
+    const taunt = summonTagVal(s, "taunt");
+    if (taunt) tags.push("Таунт");
     if (summonTagVal(s, "poison")) tags.push(`Яд+${summonTagAmount(s, "poison")}`);
     if (summonTagVal(s, "burn")) tags.push(`Ожог+${summonTagAmount(s, "burn")}`);
     if (!enemy) {
@@ -435,15 +438,26 @@ function renderSummons() {
       if (summonTagVal(s, "pierce")) tags.push("Пробой");
       if (summonTagVal(s, "steal_shield")) tags.push("Кража щита");
     }
-    return `<div class="summon-chip${enemy ? " is-enemy" : ""}"><span class="summon-name">${escHtml(s.name)}</span><span class="summon-stats">${s.atk}/${Math.max(0, s.hp)}</span><span class="summon-tags">${tags.join(" · ")}</span></div>`;
+    const glyph = ((s.name || "?").trim().slice(0, 1) || "?").toUpperCase();
+    return `<div class="summon-chip${enemy ? " is-enemy" : ""}${taunt ? " is-taunt" : ""}"><span class="summon-portrait">${escHtml(glyph)}</span>${taunt ? `<span class="summon-shield" title="Таунт">${ico("shield", "px-ico-sm")}</span>` : ""}<span class="summon-name">${escHtml(s.name)}</span><span class="summon-stats">${s.atk}/${Math.max(0, s.hp)}</span><span class="summon-tags">${tags.join(" · ")}</span></div>`;
   };
   bar.innerHTML = player.map((s) => chip(s, false)).join("") + enemies.map((s) => chip(s, true)).join("");
+}
+
+// Подпрыгивание суммонов в их слотах при ударе/лечении (~350 мс, только визуал).
+function hopSummons(enemy) {
+  const bar = $("summon-bar");
+  if (!bar || typeof bar.querySelectorAll !== "function") return;
+  const chips = bar.querySelectorAll(enemy ? ".summon-chip.is-enemy" : ".summon-chip:not(.is-enemy)");
+  chips.forEach((c) => triggerAnim(c, "summon-hop"));
+  setTimeout(() => chips.forEach((c) => c.classList.remove("summon-hop")), 360);
 }
 
 // Generic pair-synergy bonus applier (keys from CONFIG.synergies[].bonus).
 function applySynergyBonus(bonus) {
   if (!bonus || typeof bonus !== "object" || !state || !state.hero || !state.boss) return "";
   state.synergiesTriggered = (state.synergiesTriggered || 0) + 1;
+  if (!haptic("light")) sfx("energy");
   const h = state.hero;
   const b = state.boss;
   const parts = [];
@@ -611,6 +625,7 @@ function tryArtemCounter(applyDebuffFn) {
     // «Вайб Дона»: любой дебафф всё равно вешается, но босс получает Штраф.
     applyDebuffFn();
     state.boss.penalty = (state.boss.penalty || 0) + applyFine(3);
+    spawnSticker("boss-float-layer", "ШТРАФ!", "fine");
     logMsg("Руслан: «ШТРАФ +3».");
     return;
   }
@@ -622,6 +637,7 @@ function tryArtemCounter(applyDebuffFn) {
     const pBurn = T("pohui_burn");
     if (pBurn > 0) state.boss.burn = (state.boss.burn || 0) + pBurn;
     spawnFloat("hero-float-layer", "ПОХУИЗМ: +6 БРОНИ!", "crit");
+    spawnSticker("hero-float-layer", "ПОХУЙ!", "pohui");
     logMsg("Артём: «Феноменальный похуизм!» — дебафф отражён, +6 Брони и 4 урона.");
     return;
   }
@@ -748,7 +764,11 @@ function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepressi
   shakeBoss();
   if (isCrit || actualDmg >= 18) {
     playAnimeFX("heavy", "boss-float-layer", { label: isCrit ? `КРИТ x${critMult}!` : "МОЩНО!", color: isCrit ? "#ffcf5c" : "#ff4733" });
-    if (isCrit) sfx("heavyHit");
+    if (isCrit) {
+      sfx("heavyHit");
+      haptic("light");
+      spawnSticker("boss-float-layer", `КРИТ! x${Math.round(critMult * 10) / 10}`, "crit");
+    }
   } else if (actualDmg > 0) {
     playAnimeFX("slash", "boss-float-layer");
   }
@@ -1605,6 +1625,7 @@ function triggerUlt() {
     addHeroBlock(su.block);
     tryStunBoss(state.boss, "СТАН!");
     sfx("allyUlt");
+    spawnSticker("boss-float-layer", "СТРАПОНЕССА!", "rita");
     const sov = $("secret-ult-overlay");
     if (sov) {
       sov.classList.remove("hidden");
@@ -1704,6 +1725,8 @@ function triggerUlt() {
     logMsg("Соня в истерике: следующая ульта ×1.5 и Стан на 1 ход!");
   }
   showUltFx(dealtTotal);
+  if (ult.hits && ult.hits > 1) playChairFlurry(ult.hits);
+  else playUltStyle(hid);
   playAnimeFX("heavy", "boss-float-layer", { label: "УЛЬТА!" });
   spawnFloat("boss-float-layer", `-${dealtTotal} УЛЬТА!`, "crit");
   sfx("ult");
@@ -1856,6 +1879,7 @@ function executeAllySkill(allyId, skillId) {
     const stunned = tryStunBoss(b, "СТАН!");
     spawnFloat("boss-float-layer", `-${dealt} БИТА!`, "crit");
     sfx("allyUlt");
+    spawnSticker("boss-float-layer", "СТРАПОНЕССА!", "rita");
     playAnimeFX("heavy", "boss-float-layer", { label: "БАНКЕТ!" });
     playAnimeFX("energy", "hero-float-layer");
     cutinTitle = `УЛЬТА · ${u.name}`;
@@ -2074,6 +2098,7 @@ async function endTurn() {
       tryArtemCounter(() => { h.poison += infVal; });
       tryArtemCounter(() => { h.burn = Math.max(h.burn || 0, infVal); });
       spawnFloat("hero-float-layer", `+${infVal} ЯД +${infVal} ЖАР`, "dmg");
+      spawnSticker("hero-float-layer", "ИНФЕКЦИЯ!", "infection");
     }
     if (b.stunned) {
       b.stunned = false;
@@ -2233,6 +2258,7 @@ async function endTurn() {
         if (pen > 0 && b.hp > 0) {
           dealDamageToBoss(pen, { pierce: true, direct: false, applyDepression: false, canCrit: false });
           spawnFloat("boss-float-layer", `-${pen} ШТРАФ`, "dmg");
+          spawnSticker("boss-float-layer", "ШТРАФ!", "fine");
           logMsg(`ШТРАФ: -${pen} HP ${b.name}!`);
         }
       }
@@ -3137,7 +3163,7 @@ function renderBattle() {
       <img class="card-art" src="${card.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="${card.name}" />
       <div class="card-name">${card.displayName}</div>
       <div class="card-short">${card.short_desc}</div>
-      ${pairSyn ? `<span class="synergy-badge">СИНЕРГИЯ!</span>` : ""}
+      ${pairSyn ? `<span class="synergy-badge" title="${escHtml(`${pairSyn.name}: ${pairSyn.desc}`)}">СИНЕРГИЯ!</span>` : ""}
     `;
     div.onclick = () => {
       if (state.busy) return;
