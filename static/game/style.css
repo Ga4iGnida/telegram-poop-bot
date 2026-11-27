@@ -3867,3 +3867,122 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   flex-direction: column;
   gap: 8px;
 }
+
+
+/* === PHASE 1: META HUD, PROFILE, POE TREE, SHOP, GENSHIN CASES & ACHIEVEMENTS === */
+.menu-meta-bar { display:flex; align-items:center; gap:6px; padding:7px 10px; background:rgba(16,14,24,0.92); border:1px solid #3c3456; border-radius:6px; margin-bottom:10px; font-size:12px; }
+.meta-chip { padding:2px 7px; border-radius:4px; font-weight:700; font-size:11px; border:1px solid #4a4068; background:#1c172b; color:#e6def8; white-space:nowrap; }
+.meta-chip-lv { border-color:#5aa9ff; color:#9bd0ff; }
+.meta-chip-tug { border-color:#ffd24d; color:#ffe380; }
+.meta-chip-sp { border-color:#53e08a; color:#9af5be; }
+.meta-chip-ap { border-color:#c77dff; color:#e3b8ff; }
+.menu-xp-wrap { position:relative; flex:1; height:16px; background:#0e0b16; border:1px solid #3a3154; border-radius:4px; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+.menu-xp-fill { position:absolute; left:0; top:0; bottom:0; background:linear-gradient(90deg, #4b83f2, #7bc6ff); transition:width 0.3s ease; }
+.menu-xp-wrap span { position:relative; z-index:1; font-size:10px; color:#fff; text-shadow:0 1px 2px #000; }
+
+.profile-hero-header { display:flex; gap:12px; align-items:center; background:#161222; border:1px solid #3c3456; border-radius:8px; padding:10px; margin-bottom:10px; }
+.profile-avatar-frame { width:64px; height:64px; border-radius:8px; overflow:hidden; flex-shrink:0; border:3px solid #6b608a; }
+.profile-avatar-frame img { width:100%; height:100%; object-fit:cover; }
+.profile-avatar-frame.frame-biysk { border-color:#e05252; box-shadow:0 0 10px rgba(224,82,82,0.5); }
+.profile-avatar-frame.frame-neon { border-color:#b967ff; box-shadow:0 0 12px rgba(185,103,255,0.65); }
+.profile-avatar-frame.frame-toxic { border-color:#4fe378; box-shadow:0 0 12px rgba(79,227,120,0.65); }
+.profile-avatar-frame.frame-straponessa { border-color:#ff3d7f; box-shadow:0 0 14px rgba(255,61,127,0.75); }
+.profile-avatar-frame.frame-gold { border-color:#ffd24d; box-shadow:0 0 14px rgba(255,210,77,0.8); }
+.profile-head-meta { flex:1; min-width:0; display:flex; flex-direction:column; gap:5px; }
+.profile-name-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.profile-title-txt { font-size:11px; color:#bfb5d8; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.profile-res-row { display:flex; gap:6px; flex-wrap:wrap; }
+.profile-xp-bar { height:14px; }
+.profile-summary-box { margin-top:10px; padding:10px; background:#161222; border:1px solid #3c3456; border-radius:6px; font-size:12px; }
+
+/* PoE Skill Tree */
+.tree-toolbar { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap; font-size:12px; }
+.tree-zoom-btns { display:flex; gap:5px; align-items:center; }
+.btn-danger-sm { border-color:#c94545 !important; color:#ff9e9e !important; }
+.tree-viewport { position:relative; width:100%; height:360px; overflow:hidden; background:radial-gradient(circle at center, #1d1730 0%, #0b0912 100%); border:2px solid #443963; border-radius:8px; touch-action:none; cursor:grab; }
+.tree-viewport:active { cursor:grabbing; }
+.tree-canvas { position:absolute; left:50%; top:50%; width:1300px; height:1120px; margin-left:-650px; margin-top:-560px; transform-origin:center center; }
+.tree-edges-svg { position:absolute; inset:0; width:1300px; height:1120px; pointer-events:none; }
+.tree-edge { stroke:#3a3154; stroke-width:3; }
+.tree-edge.is-active { stroke:#ffd24d; stroke-width:4; filter:drop-shadow(0 0 4px #ffd24d); }
+.tree-nodes-layer { position:absolute; inset:0; }
+.tree-node { position:absolute; width:26px; height:26px; margin-left:-13px; margin-top:-13px; border-radius:50%; border:2px solid #554878; background:#191426; color:#b8add6; font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0; }
+.tree-node.tier-notable { width:34px; height:34px; margin-left:-17px; margin-top:-17px; font-size:13px; }
+.tree-node.tier-keystone { width:42px; height:42px; margin-left:-21px; margin-top:-21px; border-radius:8px; font-size:15px; }
+.tree-node.tier-origin { width:36px; height:36px; margin-left:-18px; margin-top:-18px; border-color:#ffd24d; background:#3a2c12; color:#ffd24d; }
+.tree-node.branch-crimson.is-unlocked { border-color:#ff5c5c; background:#4a1717; color:#ffd4d4; box-shadow:0 0 8px #ff5c5c; }
+.tree-node.branch-gold.is-unlocked { border-color:#ffd24d; background:#4a3912; color:#fff2b8; box-shadow:0 0 8px #ffd24d; }
+.tree-node.branch-emerald.is-unlocked { border-color:#4fe378; background:#124222; color:#c8ffd6; box-shadow:0 0 8px #4fe378; }
+.tree-node.branch-violet.is-unlocked { border-color:#b967ff; background:#34184f; color:#eccfff; box-shadow:0 0 8px #b967ff; }
+.tree-node.is-available { border-color:#ffffff; animation:pulseNode 1.3s infinite alternate; }
+.tree-node.is-selected { outline:3px solid #fff; outline-offset:2px; z-index:4; }
+@keyframes pulseNode { from { transform:scale(1); } to { transform:scale(1.14); } }
+.tree-inspector { margin-top:8px; padding:10px; background:#161222; border:1px solid #443963; border-radius:6px; display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:12px; }
+.tree-insp-text { flex:1; }
+
+/* Ascendancies & Wardrobe */
+.asc-intro { font-size:12px; margin-bottom:8px; }
+.asc-hero-group { margin-bottom:12px; }
+.asc-hero-group h4 { margin:0 0 6px; font-size:13px; color:#ffd24d; }
+.asc-pair-grid { display:grid; grid-template-columns:1fr; gap:8px; }
+.asc-card { background:#161222; border:1px solid #3c3456; border-radius:8px; padding:10px; font-size:12px; }
+.asc-card.is-active { border-color:#c77dff; box-shadow:0 0 10px rgba(199,125,255,0.28); }
+.asc-nodes-list { margin-top:6px; display:flex; flex-direction:column; gap:6px; }
+.asc-node-row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px; background:#100d18; border:1px solid #2b243f; border-radius:5px; }
+.asc-node-row.is-unlocked { border-color:#5aa9ff; }
+.wardrobe-sec { margin-bottom:12px; }
+.wardrobe-sec h4 { margin:0 0 6px; font-size:13px; color:#9bd0ff; }
+.wardrobe-grid { display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; }
+.cosmetic-card { background:#161222; border:1px solid #3c3456; border-radius:6px; padding:8px; font-size:11px; display:flex; flex-direction:column; gap:5px; justify-content:space-between; }
+.cosmetic-card.is-selected { border-color:#53e08a; }
+
+/* Shop, Daily Showcase & Genshin Cases */
+.shop-top-row { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; font-size:12px; }
+.daily-grid { display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; }
+.daily-slot-card { position:relative; background:#161222; border:2px solid #4a4068; border-radius:8px; padding:8px; display:flex; flex-direction:column; align-items:center; text-align:center; gap:5px; font-size:11px; }
+.daily-slot-card img { width:72px; height:72px; object-fit:cover; border-radius:6px; }
+.daily-slot-card.rarity-rare { border-color:#5aa9ff; }
+.daily-slot-card.rarity-epic { border-color:#b967ff; }
+.daily-slot-card.rarity-legendary { border-color:#ffd24d; box-shadow:0 0 10px rgba(255,210,77,0.35); }
+.daily-slot-card.is-bought { opacity:0.55; }
+.discount-badge { position:absolute; top:6px; right:6px; background:#e04848; color:#fff; font-weight:700; font-size:10px; padding:2px 5px; border-radius:4px; }
+.cases-list { display:flex; flex-direction:column; gap:10px; }
+.case-banner-card { background:#161222; border:2px solid #5aa9ff; border-radius:8px; padding:10px; font-size:12px; }
+.case-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; }
+.pity-bar-wrap { position:relative; height:16px; background:#0d0a14; border:1px solid #3a3154; border-radius:4px; overflow:hidden; display:flex; align-items:center; justify-content:center; flex:1; }
+.pity-bar-fill { position:absolute; left:0; top:0; bottom:0; background:#5aa9ff; }
+.pity-bar-wrap span { position:relative; z-index:1; font-size:10px; color:#fff; text-shadow:0 1px 2px #000; }
+.heroes-shop-grid { display:flex; flex-direction:column; gap:8px; }
+.hero-shop-card { display:flex; align-items:center; gap:10px; background:#161222; border:1px solid #3c3456; border-radius:8px; padding:8px; font-size:12px; }
+.hero-shop-card img { width:48px; height:48px; border-radius:6px; object-fit:cover; }
+.hero-shop-card > div { flex:1; }
+
+/* Genshin Case Opening Animation */
+.case-open-box { max-width:440px; text-align:center; }
+.case-comet-stage { position:relative; height:170px; overflow:hidden; background:radial-gradient(circle at center, #1f1738, #06040b); border:1px solid #443963; border-radius:8px; margin:10px 0; }
+.case-comet-beam { position:absolute; left:-40%; top:45%; width:180%; height:14px; transform:rotate(-18deg); opacity:0.9; animation:cometFly 0.95s ease-out forwards; }
+.beam-common { background:linear-gradient(90deg, transparent, #8aa0b8, #fff); }
+.beam-rare { background:linear-gradient(90deg, transparent, #4b9eff, #d6ecff); }
+.beam-epic { background:linear-gradient(90deg, transparent, #b967ff, #f3d6ff); }
+.beam-legendary { background:linear-gradient(90deg, transparent, #ffd24d, #fff7cc); box-shadow:0 0 24px #ffd24d; }
+.case-comet-star { position:absolute; left:50%; top:50%; width:26px; height:26px; margin:-13px 0 0 -13px; border-radius:50%; background:#fff; animation:starBurst 0.95s ease-out forwards; }
+.star-legendary { box-shadow:0 0 36px 14px #ffd24d; }
+@keyframes cometFly { from { transform:translateX(-60%) rotate(-18deg); opacity:0.2; } to { transform:translateX(35%) rotate(-18deg); opacity:1; } }
+@keyframes starBurst { 0% { transform:scale(0.3); opacity:0; } 70% { transform:scale(1.6); opacity:1; } 100% { transform:scale(2.4); opacity:0; } }
+.case-cards-stage { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin:10px 0; }
+.case-flip-card { background:#181326; border:2px solid #554878; border-radius:8px; padding:8px 6px; min-height:148px; cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:11px; }
+.case-flip-card.rarity-rare { border-color:#5aa9ff; box-shadow:0 0 8px rgba(90,169,255,0.45); }
+.case-flip-card.rarity-epic { border-color:#b967ff; box-shadow:0 0 10px rgba(185,103,255,0.55); }
+.case-flip-card.rarity-legendary { border-color:#ffd24d; box-shadow:0 0 16px rgba(255,210,77,0.85); }
+.case-flip-back span { display:block; font-size:26px; font-weight:700; color:#ffd24d; }
+.case-flip-front img { width:62px; height:62px; object-fit:cover; border-radius:6px; margin-bottom:4px; }
+.case-stamp { display:inline-block; margin-top:4px; padding:2px 5px; border-radius:4px; font-size:10px; font-weight:700; background:#2b2342; color:#ffd24d; }
+.case-stamp.stamp-new { background:#1d5432; color:#9af5be; }
+.case-open-actions { display:flex; justify-content:center; gap:8px; margin-top:8px; }
+
+/* Achievements */
+.ach-list { display:flex; flex-direction:column; gap:8px; }
+.ach-card { background:#161222; border:1px solid #3c3456; border-radius:8px; padding:10px; font-size:12px; display:flex; flex-direction:column; gap:6px; }
+.ach-card.is-ready { border-color:#ffd24d; box-shadow:0 0 10px rgba(255,210,77,0.28); }
+.ach-card.is-claimed { opacity:0.65; }
+.ach-head, .ach-foot { display:flex; justify-content:space-between; align-items:center; gap:8px; }

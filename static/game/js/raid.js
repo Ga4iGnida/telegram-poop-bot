@@ -1,0 +1,1077 @@
+// Module: raid.js
+function startNewRun(forceTut = false, mode = "story") {
+  if (!CONFIG) return;
+  if (CONFIG.admin_settings && CONFIG.admin_settings.maintenance && !PLAYER.is_admin) return;
+  clearSavedRun();
+  window.GameSFX.click();
+  const starterDeck = getStartingDeckList(forceTut);
+  const cardLevels = {};
+  starterDeck.forEach((cid) => {
+    cardLevels[cid] = 1;
+  });
+
+  state = {
+    mode,
+    endlessWave: 1,
+    stageIndex: 0,
+    waveIndex: 0,
+    score: 0,
+    totalTurns: 0,
+    totalDamage: 0,
+    forceTutorial: forceTut === true,
+    deck: starterDeck,
+    cardLevels,
+    cardCooldowns: {},
+    pendingReward: null,
+    hero: {
+      hp: CONFIG.hero.max_hp,
+      maxHp: CONFIG.hero.max_hp,
+      block: 0,
+      energy: CONFIG.hero.energy_per_turn,
+      maxEnergy: CONFIG.hero.energy_per_turn,
+      rage: 0,
+      reflectTurns: 0,
+      poison: 0,
+      burn: 0,
+      vulnerableTurns: 0,
+      depressionTurns: 0,
+      cardTax: 0,
+      healCut: false,
+      energyPenaltyNext: 0,
+      handPenaltyNext: 0,
+      combo: 0,
+      critBuffTurns: 0,
+      critNextBonus: 0,
+      berserkReady: false,
+      synergy: { toxic: 0, attack: 0, guard: 0 },
+      passiveUsed: false
+    },
+    allies: {
+      liza: { cd: CONFIG.allies.liza.initial_cd ?? 1, uses: 0, ultReady: false },
+      rita: { cd: CONFIG.allies.rita.initial_cd ?? 1, uses: 0, ultReady: false }
+    },
+    boss: null,
+    drawPile: [],
+    hand: [],
+    discardPile: [],
+    lockedCardIdx: -1,
+    battleTurn: 0,
+    busy: false
+  };
+
+  startEncounter(0, 0);
+}
+
+function getRaidBracket(curHp, maxHp) {
+  const m = Math.max(1, maxHp || 500000);
+  const c = Math.max(0, Math.min(m, curHp ?? m));
+  if (c <= 0) return 19;
+  return Math.min(19, Math.floor((m - c) / Math.max(1, m * 0.05)));
+}
+
+function getPlayerKentOrder() {
+  if (RAID_PARTICIPANT && Array.isArray(RAID_PARTICIPANT.kent_order) && RAID_PARTICIPANT.kent_order.length >= 19) {
+    return RAID_PARTICIPANT.kent_order.slice();
+  }
+  const uid = (PLAYER && PLAYER.user_id) ? PLAYER.user_id : "guest";
+  const key = `tanya_raid_kent_order_${uid}`;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length >= 19) return parsed;
+    }
+  } catch (_) {}
+  const out = [];
+  for (let i = 0; i < 4; i++) out.push(...shuffle([0, 1, 2, 3, 4]));
+  try { localStorage.setItem(key, JSON.stringify(out)); } catch (_) {}
+  return out;
+}
+
+function getRaidPhase(hp, maxHp) {
+  const phases = (CONFIG && CONFIG.raid_event && CONFIG.raid_event.boss && CONFIG.raid_event.boss.phases) || [];
+  const pct = (hp / Math.max(1, maxHp)) * 100;
+  return phases.find((p) => pct > p.min_pct && pct <= p.max_pct) || phases[phases.length - 1] || phases[0];
+}
+
+async function refreshRaidStateFromServer() {
+  if (typeof fetch !== "function") return;
+  try {
+    const url = TOKEN ? `/api/game/raid/state?token=${encodeURIComponent(TOKEN)}` : "/api/game/raid/state";
+    const resp = await fetch(url);
+    const d = await resp.json();
+    if (d && d.ok) {
+      if (d.raid) RAID_STATE = d.raid;
+      if (d.participant) RAID_PARTICIPANT = d.participant;
+      if (d.leaderboard) RAID_LEADERBOARD = d.leaderboard;
+      renderRaidMenuBanner();
+    }
+  } catch (_) {}
+}
+
+let raidFeedTimer = null;
+let lastRaidFeedSeq = 0;
+
+function getBossMechVal(b, id) {
+  if (!b) return null;
+  if (b.mechanic && b.mechanic.id === id) return b.mechanic.val ?? true;
+  if (Array.isArray(b.mechanics)) {
+    const found = b.mechanics.find((m) => m.id === id);
+    if (found) return found.val ?? true;
+  }
+  return null;
+}
+
+function tryStunBoss(b, label = "СТАН!") {
+  if (!b || b.hp <= 0) return false;
+  if (b.antistun && b.stunImmuneTurns > 0) {
+    spawnFloat("boss-float-layer", "АНТИ-СТАН!", "shield");
+    playAnimeFX("parry", "boss-float-layer", { label: "АНТИ-СТАН!", color: "#7cc9ff" });
+    return false;
+  }
+  b.stunned = true;
+  sfx("stun");
+  playAnimeFX("stun", "boss-float-layer", { label });
+  return true;
+}
+
+function getRaidDailyHintText() {
+  const todayBest = (RAID_PARTICIPANT && RAID_PARTICIPANT.today_best_damage) || 0;
+  const runDmg = (state && state.raid && state.raid.runDamage) || 0;
+  if (todayBest <= 0) {
+    return `В пул сегодня (UTC+7): +${runDmg.toLocaleString("ru-RU")}`;
+  }
+  if (runDmg <= todayBest) {
+    const rem = (todayBest - runDmg) + 1;
+    return `Рекорд дня: ${todayBest.toLocaleString("ru-RU")} (до зачёта +${rem.toLocaleString("ru-RU")})`;
+  }
+  return `В пул сегодня: +${(runDmg - todayBest).toLocaleString("ru-RU")} (рекорд дня побит!)`;
+}
+
+function countActiveRaidBonuses() {
+  if (!state || !state.raid) return 0;
+  const histLen = (state.raid.rouletteHistory || []).length;
+  const extraLen = (state.raid.extraCards || []).length;
+  const upgLen = Object.values(state.cardLevels || {}).filter((lv) => lv > 1).length;
+  return histLen + extraLen + upgLen;
+}
+
+function openRaidBonusesModal() {
+  const modal = $("modal-raid-bonuses");
+  const box = $("raid-bonuses-content");
+  if (!modal || !box || !state || state.mode !== "raid" || !state.raid) return;
+  const r = state.raid;
+  const rb = r.bonuses || {};
+  if ($("raid-bonuses-cap-note")) {
+    $("raid-bonuses-cap-note").textContent = `${getRaidDailyHintText()} · Кентов: ${r.kentsKilled || 0}/19 · Рулеток: ${(r.rouletteHistory || []).length}`;
+  }
+
+  const statItems = [
+    ["Макс. HP", rb.max_hp > 0 ? `+${rb.max_hp}` : "0", rb.max_hp > 0],
+    ["Урон карт", rb.dmg_pct > 0 ? `+${Math.round(rb.dmg_pct * 100)}%` : "0%", rb.dmg_pct > 0],
+    ["Шанс крита", rb.crit > 0 ? `+${Math.round(rb.crit * 100)}%` : "0%", rb.crit > 0],
+    ["Энергия/ход", rb.energy > 0 ? `+${rb.energy} ОД` : "0", rb.energy > 0],
+    ["Щит в ход", rb.turn_block > 0 ? `+${rb.turn_block}` : "0", rb.turn_block > 0],
+    ["Вампиризм", rb.lifesteal > 0 ? `+${rb.lifesteal} HP` : "0", rb.lifesteal > 0],
+    ["Яд на атаке", rb.on_hit_poison > 0 ? `+${rb.on_hit_poison}` : "0", rb.on_hit_poison > 0],
+    ["КД подруг", rb.ally_cd_reduce > 0 ? `-${rb.ally_cd_reduce} х.` : "0", rb.ally_cd_reduce > 0],
+    ["Ярость", rb.rage_mult > 0 ? `+${Math.round(rb.rage_mult * 100)}%` : "0%", rb.rage_mult > 0],
+    ["Мощь ульты", rb.ult_mult > 0 ? `+${Math.round(rb.ult_mult * 100)}%` : "0%", rb.ult_mult > 0],
+    ["Без подруг", r.allyIdleDmgPct > 0 ? `+${r.allyIdleDmgPct}%` : "0%", r.allyIdleDmgPct > 0],
+  ];
+
+  const rouletteCfg = (CONFIG && CONFIG.raid_event && CONFIG.raid_event.roulette_bonuses) || [];
+  const nameMap = {};
+  rouletteCfg.forEach((b) => { nameMap[b.id] = b.name; });
+  const spinCounts = {};
+  (r.rouletteHistory || []).forEach((bid) => { spinCounts[bid] = (spinCounts[bid] || 0) + 1; });
+  const spinChips = Object.entries(spinCounts).map(([bid, cnt]) => {
+    const nm = escHtml(nameMap[bid] || bid);
+    return `<span class="bonus-card-pill is-lvl">${nm}${cnt > 1 ? ` x${cnt}` : ""}</span>`;
+  });
+
+  const upgChips = Object.entries(state.cardLevels || {})
+    .filter(([cid, lv]) => lv > 1 && CONFIG.cards && CONFIG.cards[cid])
+    .map(([cid, lv]) => `<span class="bonus-card-pill is-lvl">${escHtml(CONFIG.cards[cid].name)} +${lv - 1}</span>`);
+
+  const extraCounts = {};
+  (r.extraCards || []).forEach((cid) => { extraCounts[cid] = (extraCounts[cid] || 0) + 1; });
+  const extraChips = Object.entries(extraCounts)
+    .filter(([cid]) => CONFIG.cards && CONFIG.cards[cid])
+    .map(([cid, cnt]) => `<span class="bonus-card-pill">+${escHtml(CONFIG.cards[cid].name)}${cnt > 1 ? ` x${cnt}` : ""}</span>`);
+
+  box.innerHTML = `
+    <div>
+      <div class="bonus-section-title">АКТИВНЫЕ СТАТЫ (СОХРАНЕНЫ В БД)</div>
+      <div class="bonus-stat-grid">
+        ${statItems.map(([k, v, on]) => `<div class="bonus-stat-pill ${on ? "is-active" : ""}"><span>${escHtml(k)}</span><strong>${escHtml(v)}</strong></div>`).join("")}
+      </div>
+    </div>
+    <div>
+      <div class="bonus-section-title">РУЛЕТКА (${(r.rouletteHistory || []).length}/${r.kentsKilled || 0})</div>
+      <div class="bonus-chips-wrap">${spinChips.length ? spinChips.join("") : '<span class="muted">Пока нет баффов рулетки.</span>'}</div>
+    </div>
+    <div>
+      <div class="bonus-section-title">ПРОКАЧКА КАРТ (${upgChips.length})</div>
+      <div class="bonus-chips-wrap">${upgChips.length ? upgChips.join("") : '<span class="muted">Карты ещё не улучшались.</span>'}</div>
+    </div>
+    <div>
+      <div class="bonus-section-title">ДОБАВЛЕННЫЕ В ИВЕНТЕ КАРТЫ (${(r.extraCards || []).length})</div>
+      <div class="bonus-chips-wrap">${extraChips.length ? extraChips.join("") : '<span class="muted">Доп. карты ещё не выбраны.</span>'}</div>
+    </div>
+  `;
+  modal.classList.remove("hidden");
+}
+
+function postRaidHitToFeed(dmg, { isCrit = false, isUlt = false, cardName = "" } = {}) {
+  if (!TOKEN || !dmg || dmg <= 0 || typeof fetch !== "function") return;
+  try {
+    fetch("/api/game/raid/hit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: TOKEN, dmg: Math.round(dmg), is_crit: !!isCrit, is_ult: !!isUlt, card_name: cardName || "" })
+    }).catch(() => {});
+  } catch (_) {}
+}
+
+function playLiveRaiderHitAnim(hit) {
+  const layer = $("boss-live-hit-layer");
+  if (!layer || !hit) return;
+  const node = document.createElement("div");
+  node.className = `live-raider-hit ${hit.is_crit || hit.is_ult ? "is-crit" : ""}`;
+  const uid = Math.max(0, parseInt(hit.user_id, 10) || 0);
+  const noAvaMap = (typeof window !== "undefined" && window.__raidNoAva) || null;
+  const isKnownNoAva = !uid || !!(noAvaMap && noAvaMap[uid]);
+  const fallbackLabel = `ID ${uid}`;
+  const shownName = isKnownNoAva ? fallbackLabel : (hit.display_name || fallbackLabel);
+  const imgSrc = isKnownNoAva
+    ? "/game/assets/icons/icon_sword.png"
+    : `/api/game/avatar/${uid}${TOKEN ? `?token=${encodeURIComponent(TOKEN)}` : ""}`;
+  const imgCls = `live-raider-avatar${isKnownNoAva ? " is-fallback" : ""}`;
+  node.innerHTML = `
+    <img class="${imgCls}" src="${imgSrc}" alt="" onerror="this.onerror=null;window.__raidNoAva=window.__raidNoAva||{};window.__raidNoAva['${uid}']=1;this.src='/game/assets/icons/icon_sword.png';this.classList.add('is-fallback');const n=this.parentElement&&this.parentElement.querySelector('.live-raider-name');if(n)n.textContent='ID ${uid}';" />
+    <div class="live-raider-slash"></div>
+    <div class="live-raider-meta">
+      <span class="live-raider-name">${escHtml(shownName)}</span>
+      <strong>-${Number(hit.dmg || 0).toLocaleString("ru-RU")}${hit.is_crit ? " КРИТ!" : (hit.is_ult ? " УЛЬТА!" : "")}</strong>
+    </div>
+  `;
+  layer.appendChild(node);
+  shakeBoss();
+  setTimeout(() => { if (typeof node.remove === "function") node.remove(); }, 1380);
+}
+
+async function pollRaidFeed() {
+  if (!state || state.mode !== "raid" || typeof fetch !== "function") return;
+  try {
+    const q = `since=${encodeURIComponent(String(lastRaidFeedSeq || 0))}${TOKEN ? `&token=${encodeURIComponent(TOKEN)}` : ""}`;
+    const resp = await fetch(`/api/game/raid/feed?${q}`);
+    const d = await resp.json();
+    if (!d || !d.ok) return;
+    if (typeof d.latest_seq === "number" && d.latest_seq > lastRaidFeedSeq) {
+      lastRaidFeedSeq = d.latest_seq;
+    }
+    if (d.raid) {
+      RAID_STATE = d.raid;
+      renderRaidMenuBanner();
+      if (state && state.mode === "raid" && state.boss && !state.boss.isKent) {
+        const srvHp = Math.max(0, d.raid.current_hp ?? state.boss.hp);
+        const srvMax = Math.max(1, d.raid.max_hp || state.boss.max_hp || 500000);
+        state.boss.hp = Math.min(state.boss.hp, srvHp);
+        state.boss.max_hp = srvMax;
+        state.boss.maxHp = srvMax;
+        const bPct = Math.max(0, Math.min(100, (state.boss.hp / state.boss.max_hp) * 100));
+        if ($("boss-hp-fill")) $("boss-hp-fill").style.width = `${bPct}%`;
+        if ($("boss-hp-text")) $("boss-hp-text").textContent = `${state.boss.hp} / ${state.boss.max_hp}`;
+      }
+    }
+    const hits = Array.isArray(d.hits) ? d.hits.slice(-4) : [];
+    if (state && state.mode === "raid" && state.boss && !state.boss.isKent && hits.length) {
+      hits.forEach((h, idx) => {
+        setTimeout(() => playLiveRaiderHitAnim(h), idx * 360);
+      });
+    }
+  } catch (_) {}
+}
+
+function startRaidFeedPolling() {
+  stopRaidFeedPolling();
+  if (typeof setInterval === "function") {
+    raidFeedTimer = setInterval(pollRaidFeed, 2600);
+  }
+}
+
+function stopRaidFeedPolling() {
+  if (raidFeedTimer && typeof clearInterval === "function") {
+    clearInterval(raidFeedTimer);
+    raidFeedTimer = null;
+  }
+}
+
+function syncBossRaidPhaseUI(b) {
+  if (!b || b.isKent || !RAID_STATE) return;
+  const maxHp = Math.max(1, RAID_STATE.max_hp || 500000);
+  const curPh = getRaidPhase(RAID_STATE.current_hp, maxHp);
+  if (curPh && curPh.phase !== b.phaseNum) {
+    b.phaseNum = curPh.phase;
+    b.stage = curPh.phase;
+    if (curPh.art) {
+      b.art = curPh.art;
+      b.avatar = curPh.art;
+    }
+    b.subtitle = curPh.name;
+    b.mechanic_desc = curPh.mech;
+    b.mechanics = Array.isArray(curPh.mechanics) ? curPh.mechanics.slice() : [];
+    b.barks = Array.isArray(curPh.barks) ? curPh.barks.slice() : [];
+    b.moves = curPh.moves;
+    b.moveIndex = 0;
+    pickNextBossMove();
+    logMsg(`Владосос перешёл в ${curPh.name}!`);
+    enqueueRaidStoryUpTo(curPh.phase);
+  }
+}
+
+function applyRaidBossDamage(actualDmg, hitOpts = {}) {
+  if (!state || state.mode !== "raid" || !state.raid || !state.boss || state.boss.isKent || actualDmg <= 0) return;
+  const prevRun = state.raid.runDamage || 0;
+  const nextRun = prevRun + actualDmg;
+  state.raid.runDamage = nextRun;
+  const cap = (RAID_PARTICIPANT && RAID_PARTICIPANT.today_best_damage) || 0;
+  const worldDmg = Math.max(0, nextRun - Math.max(prevRun, cap));
+  if (worldDmg > 0) {
+    state.boss.hp = Math.max(0, state.boss.hp - worldDmg);
+    RAID_STATE.current_hp = Math.max(0, (RAID_STATE.current_hp ?? state.boss.maxHp) - worldDmg);
+    syncBossRaidPhaseUI(state.boss);
+  }
+  postRaidHitToFeed(actualDmg, hitOpts);
+}
+
+function applyBossDamageAndSync(b, dmg, hitOpts = {}) {
+  if (!b || dmg <= 0) return;
+  state.totalDamage += dmg;
+  if (state.mode === "raid" && state.raid && !b.isKent) {
+    applyRaidBossDamage(dmg, hitOpts);
+  } else {
+    b.hp = Math.max(0, b.hp - dmg);
+  }
+}
+
+let raidSyncInFlight = null;
+
+async function saveRaidRouletteSpinToServer(bonusId) {
+  if (!TOKEN || !bonusId || typeof fetch !== "function") return;
+  if (raidSyncInFlight) {
+    try { await raidSyncInFlight; } catch (_) {}
+  }
+  try {
+    const resp = await fetch("/api/game/raid/roulette", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: TOKEN,
+        bonus_id: bonusId,
+        card_levels: state ? state.cardLevels : {},
+        extra_cards: (state && state.raid && state.raid.extraCards) || []
+      })
+    });
+    const d = await resp.json();
+    if (d && d.ok && d.participant) {
+      RAID_PARTICIPANT = d.participant;
+    }
+  } catch (_) {}
+}
+
+function syncRaidToServer(runFinished = false) {
+  const p = _doSyncRaidToServer(runFinished).finally(() => {
+    if (raidSyncInFlight === p) raidSyncInFlight = null;
+  });
+  raidSyncInFlight = p;
+  return p;
+}
+
+async function _doSyncRaidToServer(runFinished = false) {
+  if (!state || state.mode !== "raid" || !state.raid || !TOKEN) return;
+  try {
+    const resp = await fetch("/api/game/raid/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: TOKEN,
+        run_damage: state.raid.runDamage || 0,
+        kents_killed: state.raid.kentsKilled || 0,
+        unlocked_pct: Math.max(0, 100 - (state.raid.kentsKilled || 0) * 5),
+        run_finished: !!runFinished,
+        card_levels: state.cardLevels || {},
+        extra_cards: state.raid.extraCards || []
+      })
+    });
+    const d = await resp.json();
+    if (d && d.ok) {
+      if (d.raid) RAID_STATE = d.raid;
+      if (d.leaderboard) RAID_LEADERBOARD = d.leaderboard;
+      if (d.participant) RAID_PARTICIPANT = d.participant;
+      else if (typeof d.best_run_damage === "number") {
+        RAID_PARTICIPANT = { ...(RAID_PARTICIPANT || {}), best_run_damage: d.best_run_damage };
+      }
+      renderRaidMenuBanner();
+    }
+  } catch (_) {}
+}
+
+async function startRaidRun() {
+  if (!CONFIG || !CONFIG.raid_event) return;
+  if (CONFIG.admin_settings && CONFIG.admin_settings.maintenance && !PLAYER.is_admin) return;
+  await refreshRaidStateFromServer();
+  if (RAID_STATE && RAID_STATE.active === false) {
+    logMsg("Ивент сейчас отключён.");
+    return;
+  }
+  if (RAID_STATE && (RAID_STATE.current_hp ?? 1) <= 0) {
+    window.GameSFX.win();
+    showRaidVictoryWithEpilogue();
+    return;
+  }
+  clearSavedRun();
+  window.GameSFX.click();
+  const prog = (RAID_PARTICIPANT && RAID_PARTICIPANT.raid_progress) || {};
+  const savedExtraCards = Array.isArray(prog.extra_cards) ? prog.extra_cards.filter((c) => CONFIG.cards && CONFIG.cards[c]) : [];
+  const starterDeck = [...getStartingDeckList(false), ...savedExtraCards];
+  const cardLevels = {};
+  starterDeck.forEach((cid) => {
+    const savedLv = prog.card_levels && prog.card_levels[cid];
+    cardLevels[cid] = savedLv ? Math.max(1, Math.min(3, Number(savedLv))) : 1;
+  });
+  const baseBonuses = {
+    max_hp: 0, dmg_pct: 0, crit: 0, energy: 0, turn_block: 0,
+    lifesteal: 0, on_hit_poison: 0, ally_cd_reduce: 0, rage_mult: 0, ult_mult: 0,
+    ...(prog.bonuses || {})
+  };
+  const rouletteHistory = Array.isArray(prog.roulette_history) ? prog.roulette_history.slice() : [];
+  const heroMaxHp = CONFIG.hero.max_hp + (baseBonuses.max_hp || 0);
+  const maxHp = Math.max(1, RAID_STATE.max_hp || 500000);
+  const curHp = Math.max(0, RAID_STATE.current_hp ?? maxHp);
+  const globalBracket = getRaidBracket(curHp, maxHp);
+  const dbKents = (RAID_PARTICIPANT && RAID_PARTICIPANT.kents_killed) || 0;
+
+  state = {
+    mode: "raid",
+    endlessWave: 1,
+    stageIndex: 0,
+    waveIndex: 0,
+    score: 0,
+    totalTurns: 0,
+    totalDamage: 0,
+    forceTutorial: false,
+    deck: starterDeck,
+    cardLevels,
+    cardCooldowns: {},
+    raid: {
+      runDamage: 0,
+      kentsKilled: dbKents,
+      kentOrder: getPlayerKentOrder(),
+      turnsOnVlad: 0,
+      caughtUpMode: dbKents >= globalBracket,
+      afterRewardTarget: "resume_vlad",
+      _endAction: null,
+      ritaUses: 0,
+      allyIdleDmgPct: 0,
+      lizaUsedThisTurn: false,
+      ritaUsedThisTurn: false,
+      rouletteHistory,
+      extraCards: savedExtraCards.slice(),
+      seenStory: Array.isArray(prog.seen_story) ? prog.seen_story.slice() : [],
+      bonuses: baseBonuses
+    },
+    hero: {
+      hp: heroMaxHp,
+      maxHp: heroMaxHp,
+      block: 0,
+      energy: CONFIG.hero.energy_per_turn,
+      maxEnergy: CONFIG.hero.energy_per_turn,
+      rage: 0,
+      reflectTurns: 0,
+      poison: 0,
+      burn: 0,
+      vulnerableTurns: 0,
+      depressionTurns: 0,
+      cardTax: 0,
+      healCut: false,
+      energyPenaltyNext: 0,
+      handPenaltyNext: 0,
+      combo: 0,
+      critBuffTurns: 0,
+      critNextBonus: 0,
+      berserkReady: false,
+      synergy: { toxic: 0, attack: 0, guard: 0 },
+      passiveUsed: false
+    },
+    allies: {
+      liza: { cd: CONFIG.allies.liza.initial_cd ?? 1, uses: 0, ultReady: false },
+      rita: { cd: CONFIG.allies.rita.initial_cd ?? 1, uses: 0, ultReady: false }
+    },
+    boss: null,
+    drawPile: [],
+    hand: [],
+    discardPile: [],
+    lockedCardIdx: -1,
+    battleTurn: 0,
+    busy: false
+  };
+  startRaidEncounter(dbKents < globalBracket);
+  startRaidFeedPolling();
+  if (RAID_PARTICIPANT && RAID_PARTICIPANT.trimmed_roulettes > 0) {
+    logMsg(`Проверка рулетки: лишние баффы (${RAID_PARTICIPANT.trimmed_roulettes}) сняты до числа убитых кентов!`);
+  }
+  const targetStoryPhase = (dbKents < globalBracket) ? 0 : getRaidPhase(curHp, maxHp).phase;
+  const missingSpins = Math.max(0, dbKents - rouletteHistory.length);
+  if (missingSpins > 0) {
+    state.busy = true;
+    renderBattle();
+    openRaidRoulette({
+      catchupLeft: missingSpins,
+      catchupTotal: missingSpins,
+      onDone: () => {
+        state.busy = false;
+        state.hero.energy = state.hero.maxEnergy + (state.raid.bonuses.energy || 0);
+        state.hero.block = state.raid.bonuses.turn_block || 0;
+        renderBattle();
+        enqueueRaidStoryUpTo(targetStoryPhase, () => openRaidTutorialIfFirst());
+      }
+    });
+  } else {
+    enqueueRaidStoryUpTo(targetStoryPhase, () => openRaidTutorialIfFirst());
+  }
+}
+
+function getRaidTutKey() {
+  const uid = (PLAYER && PLAYER.user_id) ? PLAYER.user_id : "guest";
+  return `tanya_raid_tut_seen_${uid}`;
+}
+
+function getRaidStorySeenKey() {
+  const uid = (PLAYER && PLAYER.user_id) ? PLAYER.user_id : "guest";
+  return `tanya_raid_story_seen_${uid}`;
+}
+
+function getRaidStorySeenSet() {
+  const out = new Set();
+  try {
+    const raw = localStorage.getItem(getRaidStorySeenKey());
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) arr.forEach((x) => { if (x) out.add(String(x)); });
+    }
+  } catch (_) {}
+  const srv = RAID_PARTICIPANT && RAID_PARTICIPANT.raid_progress && RAID_PARTICIPANT.raid_progress.seen_story;
+  if (Array.isArray(srv)) srv.forEach((x) => { if (x) out.add(String(x)); });
+  if (state && state.raid && Array.isArray(state.raid.seenStory)) {
+    state.raid.seenStory.forEach((x) => { if (x) out.add(String(x)); });
+  }
+  return out;
+}
+
+function markRaidStorySeen(key) {
+  if (!key) return;
+  const seen = getRaidStorySeenSet();
+  seen.add(key);
+  const list = Array.from(seen);
+  if (state && state.raid) state.raid.seenStory = list;
+  if (RAID_PARTICIPANT) {
+    if (!RAID_PARTICIPANT.raid_progress) RAID_PARTICIPANT.raid_progress = {};
+    RAID_PARTICIPANT.raid_progress.seen_story = list;
+  }
+  try {
+    localStorage.setItem(getRaidStorySeenKey(), JSON.stringify(list));
+  } catch (_) {}
+  if (TOKEN && typeof fetch === "function") {
+    fetch("/api/game/raid/roulette", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: TOKEN, bonus_id: "", seen_story: list })
+    }).catch(() => {});
+  }
+}
+
+function enqueueRaidStoryUpTo(targetPhaseNum = 0, onDone = null) {
+  const rev = CONFIG && CONFIG.raid_event;
+  if (!rev || !rev.story) {
+    if (onDone) onDone();
+    return;
+  }
+  const order = Array.isArray(rev.story_order) && rev.story_order.length
+    ? rev.story_order
+    : ["intro", "phase_1", "phase_2", "phase_3", "phase_4", "phase_5"];
+  const maxIdx = Math.min(order.length - 1, Math.max(0, Number(targetPhaseNum) || 0));
+  const seen = getRaidStorySeenSet();
+  const pending = [];
+  for (let i = 0; i <= maxIdx; i++) {
+    const k = order[i];
+    if (k && rev.story[k] && !seen.has(k)) pending.push(k);
+  }
+  if (!pending.length) {
+    if (onDone) onDone();
+    return;
+  }
+  let pos = 0;
+  const playNext = () => {
+    if (pos >= pending.length) {
+      if (onDone) onDone();
+      return;
+    }
+    const key = pending[pos++];
+    const isLast = pos >= pending.length;
+    openStoryScene(rev.story[key], isLast ? "В БОЙ!" : "ДАЛЬШЕ →", () => {
+      markRaidStorySeen(key);
+      playNext();
+    });
+  };
+  playNext();
+}
+
+function maybeSpawnEnemyBark(b, chance = 0.45) {
+  if (!b || !Array.isArray(b.barks) || !b.barks.length) return;
+  if (b._lastBarkTurn === state.battleTurn) return;
+  if (Math.random() > chance) return;
+  const layer = $("boss-float-layer");
+  if (!layer) return;
+  b._lastBarkTurn = state.battleTurn;
+  const line = b.barks[Math.floor(Math.random() * b.barks.length)];
+  const span = document.createElement("span");
+  span.className = "float-num float-bark";
+  span.textContent = `"${line}"`;
+  span.style.left = "50%";
+  span.style.transform = "translateX(-50%)";
+  layer.appendChild(span);
+  setTimeout(() => { if (typeof span.remove === "function") span.remove(); }, 4250);
+}
+
+function openRaidTutorialIfFirst() {
+  try {
+    if (localStorage.getItem(getRaidTutKey()) === "1") return;
+  } catch (_) {}
+  const modal = $("modal-raid-tut");
+  if (modal) modal.classList.remove("hidden");
+}
+
+function closeRaidTutorial() {
+  try {
+    localStorage.setItem(getRaidTutKey(), "1");
+  } catch (_) {}
+  const modal = $("modal-raid-tut");
+  if (modal) modal.classList.add("hidden");
+}
+
+function startRaidEncounter(summonKent = false) {
+  const rev = CONFIG.raid_event;
+  if (!summonKent && RAID_STATE && (RAID_STATE.current_hp ?? 1) <= 0) {
+    finishRun(true);
+    return;
+  }
+  const hadPrevKent = !!(state.boss && state.boss.isKent);
+  if (summonKent) {
+    const kents = rev.kents || [];
+    const order = (state.raid.kentOrder && state.raid.kentOrder.length) ? state.raid.kentOrder : getPlayerKentOrder();
+    const idx = order[(state.raid.kentsKilled || 0) % order.length] % kents.length;
+    const k = kents[idx];
+    state.boss = {
+      id: k.id,
+      name: k.name,
+      rating: k.rating,
+      rating_label: k.rating_label,
+      stage: 1,
+      waveIndex: 0,
+      isCreep: true,
+      isKent: true,
+      isRaidBoss: false,
+      art: k.art,
+      avatar: k.art,
+      subtitle: `${k.rating_label} · Кент Владососа`,
+      mechanic_desc: k.mech,
+      trait: k.desc,
+      bio: k.desc,
+      barks: Array.isArray(k.barks) ? k.barks.slice() : [],
+      hp: k.max_hp,
+      max_hp: k.max_hp,
+      maxHp: k.max_hp,
+      block: 0,
+      poison: 0,
+      burn: 0,
+      weakTurns: 0,
+      vulnTurns: 0,
+      evadeTurns: 0,
+      stunned: false,
+      atkBonus: 0,
+      moves: k.moves,
+      moveIndex: 0,
+      nextMove: null,
+      score_reward: 120
+    };
+  } else {
+    const b = rev.boss;
+    const maxHp = Math.max(1, RAID_STATE.max_hp || 500000);
+    const curHp = Math.max(0, RAID_STATE.current_hp ?? maxHp);
+    const ph = getRaidPhase(curHp, maxHp);
+    state.raid.turnsOnVlad = 0;
+    state.raid.caughtUpMode = (state.raid.kentsKilled || 0) >= getRaidBracket(curHp, maxHp);
+    state.boss = {
+      id: b.id,
+      name: b.name,
+      rating: 20,
+      rating_label: b.rating_label,
+      stage: ph.phase,
+      waveIndex: 0,
+      isCreep: false,
+      isKent: false,
+      isRaidBoss: true,
+      antistun: !!b.antistun,
+      stunImmuneTurns: 0,
+      phaseNum: ph.phase,
+      art: ph.art || b.art,
+      avatar: ph.art || b.art,
+      subtitle: ph.name,
+      mechanic_desc: ph.mech,
+      mechanics: Array.isArray(ph.mechanics) ? ph.mechanics.slice() : [],
+      trait: b.bio,
+      bio: b.bio,
+      barks: Array.isArray(ph.barks) ? ph.barks.slice() : [],
+      hp: curHp,
+      max_hp: maxHp,
+      maxHp: maxHp,
+      block: (ph.mechanics || []).some((m) => m.id === "p1_start_shield")
+        ? ((ph.mechanics.find((m) => m.id === "p1_start_shield") || {}).val || 24)
+        : 0,
+      poison: 0,
+      burn: 0,
+      weakTurns: 0,
+      vulnTurns: 0,
+      evadeTurns: 0,
+      stunned: false,
+      atkBonus: 0,
+      moves: ph.moves,
+      moveIndex: 0,
+      nextMove: null,
+      score_reward: 500
+    };
+  }
+
+  if (hadPrevKent && !summonKent && state.hero) {
+    state.hero.poison = 0;
+    state.hero.burn = 0;
+    state.hero.vulnerableTurns = 0;
+    state.hero.depressionTurns = 0;
+    state.hero.cardTax = 0;
+    state.hero.healCut = false;
+    state.hero.energyPenaltyNext = 0;
+    state.hero.handPenaltyNext = 0;
+    state.hero.combo = 0;
+    state.hero.critBuffTurns = 0;
+    state.hero.critNextBonus = 0;
+    state.hero.berserkReady = false;
+    state.hero.reflectTurns = 0;
+  }
+  if (state.raid) {
+    state.raid.lizaUsedThisTurn = false;
+    state.raid.ritaUsedThisTurn = false;
+    state.raid._endAction = null;
+  }
+  state.battleTurn = 1;
+  state.totalTurns += 1;
+  state.busy = false;
+  selectedHandIdx = null;
+  previewingUlt = false;
+  state.lockedCardIdx = -1;
+  state.hero.block = state.raid.bonuses.turn_block || 0;
+  state.hero.energy = state.hero.maxEnergy + (state.raid.bonuses.energy || 0);
+  state.drawPile = shuffle([...state.deck]);
+  state.hand = [];
+  state.discardPile = [];
+  drawCards(4);
+  pickNextBossMove();
+  $("boss-poop-stamp").classList.add("hidden");
+  showScreen("battle");
+  renderBattle();
+  if (summonKent) {
+    logMsg(`Владосос призвал шестёрку: ${state.boss.name}! Победи его, чтобы крутить рулетку и выбрать карту!`);
+  } else if (!state.raid.caughtUpMode) {
+    const rem = Math.max(1, getRaidBracket(RAID_STATE.current_hp, RAID_STATE.max_hp) - (state.raid.kentsKilled || 0));
+    logMsg(`РЕЙД: Владосос (${state.boss.subtitle})! Осталось непобитых кентов: ${rem} (5 ходов до следующего).`);
+  } else {
+    logMsg(`РЕЙД: Владосос (${state.boss.subtitle})!`);
+  }
+}
+
+function openRaidRoulette({ catchupLeft = 0, catchupTotal = 0, onDone = null } = {}) {
+  const bonuses = (CONFIG && CONFIG.raid_event && CONFIG.raid_event.roulette_bonuses) || [];
+  const modal = $("roulette-modal");
+  const track = $("roulette-track");
+  const resBox = $("roulette-result");
+  const defaultAfter = () => {
+    if (RAID_STATE && (RAID_STATE.current_hp ?? 1) <= 0) {
+      finishRun(true);
+      return;
+    }
+    state.raid.afterRewardTarget = "vlad";
+    openRewardScreen({ isCreep: true, name: "Кент повержен!", rating: 0 }, 0);
+  };
+  const finishCb = onDone || defaultAfter;
+  if (!modal || !track || !bonuses.length) {
+    finishCb();
+    return;
+  }
+  if ($("roulette-tag")) {
+    $("roulette-tag").textContent = catchupLeft > 0
+      ? "ПРОВЕРКА РУЛЕТКИ · ДОКРУТКА ЗА КЕНТОВ"
+      : "КЕНТ ПОВЕРЖЕН · РУЛЕТКА БОНУСОВ";
+  }
+  if ($("roulette-title")) {
+    $("roulette-title").textContent = catchupLeft > 0
+      ? `ДОКРУТКА РУЛЕТКИ (${catchupTotal - catchupLeft + 1}/${catchupTotal})`
+      : "КРУТИМ БАРАБАН";
+  }
+  resBox.classList.add("hidden");
+  track.innerHTML = "";
+  track.style.transition = "none";
+  track.style.transform = "translateX(0px)";
+
+  const winIdx = 22;
+  const winner = bonuses[Math.floor(Math.random() * bonuses.length)];
+  for (let i = 0; i < 28; i++) {
+    const b = (i === winIdx) ? winner : bonuses[Math.floor(Math.random() * bonuses.length)];
+    const item = document.createElement("div");
+    item.className = `roulette-item ${i === winIdx ? "is-win" : ""}`;
+    item.innerHTML = `<strong>${escHtml(b.name)}</strong>`;
+    track.appendChild(item);
+  }
+
+  modal.classList.remove("hidden");
+  const itemW = 118;
+  const targetX = -(winIdx * itemW - 110);
+  setTimeout(() => {
+    sfx("cardSelect");
+    track.style.transition = "transform 2.4s cubic-bezier(0.12, 0.85, 0.18, 1)";
+    track.style.transform = `translateX(${targetX}px)`;
+  }, 40);
+
+  setTimeout(() => {
+    sfx("win");
+    const rb = state.raid.bonuses;
+    if (!Array.isArray(state.raid.rouletteHistory)) state.raid.rouletteHistory = [];
+    state.raid.rouletteHistory.push(winner.id);
+    if (winner.stat === "max_hp") {
+      rb.max_hp = (rb.max_hp || 0) + winner.val;
+      state.hero.maxHp += winner.val;
+      state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + winner.val);
+    } else {
+      rb[winner.stat] = (rb[winner.stat] || 0) + winner.val;
+    }
+    saveRaidRouletteSpinToServer(winner.id);
+    if ($("roulette-win-name")) $("roulette-win-name").textContent = winner.name;
+    if ($("roulette-win-desc")) $("roulette-win-desc").textContent = winner.desc;
+    resBox.classList.remove("hidden");
+    $("btn-roulette-claim").onclick = () => {
+      sfx("click");
+      modal.classList.add("hidden");
+      if (catchupLeft > 1) {
+        openRaidRoulette({ catchupLeft: catchupLeft - 1, catchupTotal, onDone: finishCb });
+      } else {
+        finishCb();
+      }
+    };
+  }, 2500);
+}
+
+function startEncounter(stageIdx, waveIndex = 0) {
+  const isEndless = state.mode === "endless";
+  let stageTpl = CONFIG.bosses[stageIdx];
+  let isCreep = false;
+  let tpl = stageTpl;
+
+  if (isEndless) {
+    const allWaves = [];
+    CONFIG.bosses.forEach((b) => {
+      (b.creeps || []).forEach((cr) => allWaves.push({ stageTpl: b, isCreep: true, tpl: cr }));
+      allWaves.push({ stageTpl: b, isCreep: false, tpl: b });
+    });
+    const wave = state.endlessWave || 1;
+    const pick = allWaves[(wave - 1) % allWaves.length];
+    stageTpl = pick.stageTpl;
+    isCreep = pick.isCreep;
+    const hpScale = 1 + (wave - 1) * 0.14;
+    const dmgScale = 1 + (wave - 1) * 0.08;
+    const scoreScale = 1 + (wave - 1) * 0.15;
+    tpl = {
+      ...pick.tpl,
+      max_hp: Math.max(10, Math.round(pick.tpl.max_hp * hpScale)),
+      score_reward: Math.round((pick.tpl.score_reward || 60) * scoreScale),
+      moves: (pick.tpl.moves || []).map((m) => ({
+        ...m,
+        dmg: m.dmg > 0 ? Math.max(1, Math.round(m.dmg * dmgScale)) : 0,
+        block: m.block > 0 ? Math.round(m.block * dmgScale) : 0
+      })),
+      phase2: pick.tpl.phase2 ? {
+        ...pick.tpl.phase2,
+        shield: Math.round((pick.tpl.phase2.shield || 0) * dmgScale),
+        extra_move: pick.tpl.phase2.extra_move ? {
+          ...pick.tpl.phase2.extra_move,
+          dmg: pick.tpl.phase2.extra_move.dmg > 0 ? Math.round(pick.tpl.phase2.extra_move.dmg * dmgScale) : 0,
+          block: pick.tpl.phase2.extra_move.block > 0 ? Math.round(pick.tpl.phase2.extra_move.block * dmgScale) : 0
+        } : null
+      } : null
+    };
+  } else {
+    const creeps = stageTpl.creeps || [];
+    isCreep = waveIndex < creeps.length;
+    tpl = isCreep ? creeps[waveIndex] : stageTpl;
+  }
+
+  state.stageIndex = stageIdx;
+  state.waveIndex = waveIndex;
+  state.pendingReward = null;
+  if (!state.cardCooldowns) state.cardCooldowns = {};
+  if (state.raid) {
+    state.raid.lizaUsedThisTurn = false;
+    state.raid.ritaUsedThisTurn = false;
+  }
+  state.battleTurn = 1;
+  state.totalTurns += 1;
+  state.busy = false;
+  selectedHandIdx = null;
+  previewingUlt = false;
+  state.lockedCardIdx = -1;
+
+  // Сброс временных дебаффов между боями
+  state.hero.block = 0;
+  state.hero.poison = 0;
+  state.hero.burn = 0;
+  state.hero.vulnerableTurns = 0;
+  state.hero.depressionTurns = 0;
+  state.hero.cardTax = 0;
+  state.hero.healCut = false;
+  state.hero.energyPenaltyNext = 0;
+  state.hero.handPenaltyNext = 0;
+  state.hero.reflectTurns = 0;
+  state.hero.combo = 0;
+  state.hero.critBuffTurns = 0;
+  state.hero.critNextBonus = 0;
+  state.hero.berserkReady = false;
+  state.hero.synergy = { toxic: 0, attack: 0, guard: 0 };
+  state.hero.energy = state.hero.maxEnergy;
+  if (waveIndex === 0) state.hero.passiveUsed = false;
+
+  if (stageIdx > 0 && waveIndex === 0) {
+    state.allies.liza.cd = Math.max(0, state.allies.liza.cd - 1);
+    state.allies.rita.cd = Math.max(0, state.allies.rita.cd - 1);
+  } else if (stageIdx === 0 && waveIndex === 0) {
+    state.allies.liza.cd = CONFIG.allies.liza.initial_cd ?? 1;
+    state.allies.rita.cd = CONFIG.allies.rita.initial_cd ?? 1;
+  }
+
+  const creepMech = tpl.mechanic || null;
+  state.boss = {
+    ...tpl,
+    moves: (tpl.moves || []).map((m) => ({ ...m })),
+    phase2Cfg: !isCreep && tpl.phase2 ? tpl.phase2 : null,
+    mechanic: creepMech,
+    isCreep,
+    waveIndex,
+    stage: stageTpl.stage,
+    rating: stageTpl.rating,
+    hp: tpl.max_hp,
+    block: (creepMech && creepMech.id === "start_shield") ? (creepMech.val || 6) : 0,
+    atkBonus: 0,
+    tempAtkBonus: (creepMech && creepMech.id === "haste_turn1") ? (creepMech.val || 3) : 0,
+    poison: 0,
+    weakTurns: 0,
+    vulnTurns: 0,
+    evadeTurns: (creepMech && creepMech.id === "evade_start") ? (creepMech.val || 2) : 0,
+    reflectTurns: 0,
+    poisonOnHitUsed: false,
+    stunned: false,
+    phase2: false,
+    moveIndex: 0,
+    nextMove: null
+  };
+
+  state.drawPile = shuffle(state.deck);
+  state.hand = [];
+  state.discardPile = [];
+  drawCards(4);
+  dealAnimationNeeded = true;
+  pickNextBossMove();
+
+  const headerLabel = isCreep ? `${tpl.name} (${tpl.subtitle})` : `${tpl.name} (${tpl.rating}/10)`;
+  logMsg(`${headerLabel}: ${tpl.intro}`);
+  showScreen("battle");
+  renderBattle();
+  saveRunProgress();
+
+  if (isEndless) return;
+
+  // На кнопке "ОБУЧЕНИЕ" сразу стартует живой интерактивный разбор первого боя
+  if (stageIdx === 0 && waveIndex === 0 && state.forceTutorial) {
+    state.forceTutorial = false;
+    openTutorial(0);
+    return;
+  }
+
+  // В начале каждой волны: пролог/шестёрка -> вторая шестёрка -> выход босса этапа
+  const story = CONFIG.story || {};
+  let scene = null;
+  if (stageIdx === 0 && waveIndex === 0) {
+    const prol = story.prologue;
+    const creep1 = story.creeps && story.creeps[tpl.id];
+    const mergedLines = [
+      ...((prol && prol.lines) || []),
+      ...((creep1 && creep1.lines) || [])
+    ];
+    if (mergedLines.length) {
+      scene = {
+        tag: (prol && prol.tag) || "ПРОЛОГ · VHS·94",
+        title: (prol && prol.title) || "Сходка у Немировича 147",
+        lines: mergedLines
+      };
+    }
+  } else if (isCreep) {
+    scene = (story.creeps && story.creeps[tpl.id]) || null;
+  } else {
+    scene = (story.chapters && story.chapters[stageTpl.id]) || null;
+  }
+
+  if (scene && scene.lines && scene.lines.length) {
+    openStoryScene(scene, "В БОЙ!", () => {
+      if (stageIdx === 0 && waveIndex === 0 && !hasSeenTutorial()) {
+        openTutorial(0);
+      }
+    });
+  } else if (stageIdx === 0 && waveIndex === 0 && !hasSeenTutorial()) {
+    openTutorial(0);
+  }
+}
+
+function sortHandCards() {
+  if (!state || !Array.isArray(state.hand) || uiPrefs.handSort === "none") return;
+  const lockedId = (state.lockedCardIdx >= 0 && state.lockedCardIdx < state.hand.length)
+    ? state.hand[state.lockedCardIdx]
+    : null;
+  const typeOrder = { attack: 0, debuff: 1, defense: 2, support: 3, heal: 4 };
+  state.hand.sort((a, b) => {
+    const ca = getCardView(a);
+    const cb = getCardView(b);
+    if (uiPrefs.handSort === "cost_desc") {
+      const diff = getCardCost(cb) - getCardCost(ca);
+      if (diff !== 0) return diff;
+    } else if (uiPrefs.handSort === "cost_asc") {
+      const diff = getCardCost(ca) - getCardCost(cb);
+      if (diff !== 0) return diff;
+    } else if (uiPrefs.handSort === "type") {
+      const ta = typeOrder[ca.type] ?? 9;
+      const tb = typeOrder[cb.type] ?? 9;
+      if (ta !== tb) return ta - tb;
+      const diff = getCardCost(cb) - getCardCost(ca);
+      if (diff !== 0) return diff;
+    }
+    return String(a).localeCompare(String(b));
+  });
+  state.lockedCardIdx = lockedId ? state.hand.indexOf(lockedId) : -1;
+}
+

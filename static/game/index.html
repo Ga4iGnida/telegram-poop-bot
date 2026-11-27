@@ -153,6 +153,13 @@
           <span id="player-best-label" class="muted">Рекорд: 0</span>
         </div>
 
+        <div id="menu-meta-bar" class="menu-meta-bar hidden">
+          <span id="menu-lv-badge" class="meta-chip meta-chip-lv">Ур. 1</span>
+          <div class="menu-xp-wrap"><div id="menu-xp-fill" class="menu-xp-fill"></div><span id="menu-xp-txt">0 / 1000 XP</span></div>
+          <span id="menu-tugriki-badge" class="meta-chip meta-chip-tug">0 Тугр.</span>
+          <span id="menu-sp-badge" class="meta-chip meta-chip-sp">0 SP</span>
+        </div>
+
         <div id="admin-event-banner" class="event-banner hidden"></div>
 
         <div class="menu-buttons">
@@ -179,7 +186,14 @@
             <button id="btn-leaderboard" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_trophy.png" class="px-ico-md" alt="" /></span><span>РЕЙТИНГ</span></button>
             <button id="btn-watch-intro" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_music.png" class="px-ico-md" alt="" /></span><span>ИНТРО · VHS</span></button>
           </div>
-          <button id="btn-menu-settings" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_settings.png" class="px-ico-md" alt="" /></span><span>НАСТРОЙКИ</span></button>
+          <div class="menu-row-2">
+            <button id="btn-profile" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_rage.png" class="px-ico-md" alt="" /></span><span>ПРОФИЛЬ И ДЕРЕВО</span></button>
+            <button id="btn-shop" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_crown.png" class="px-ico-md" alt="" /></span><span>МАГАЗИН И КЕЙСЫ</span></button>
+          </div>
+          <div class="menu-row-2">
+            <button id="btn-achievements" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_trophy.png" class="px-ico-md" alt="" /></span><span id="btn-ach-label">ДОСТИЖЕНИЯ</span></button>
+            <button id="btn-menu-settings" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_settings.png" class="px-ico-md" alt="" /></span><span>НАСТРОЙКИ</span></button>
+          </div>
         </div>
       </div>
     </section>
@@ -615,6 +629,68 @@
         </div>
       </div>
     </section>
+    <!-- SCREEN 7: PROFILE & POE SKILL TREE -->
+    <section id="screen-profile" class="screen">
+      <div class="screen-header">
+        <button class="btn-small" data-goto="menu">← Назад</button>
+        <h2>Профиль и Дерево</h2>
+      </div>
+      <div id="profile-hero-header" class="profile-hero-header"></div>
+      <div id="profile-tabs" class="db-filters">
+        <button class="db-filter-btn active" data-ptab="stats">Статистика</button>
+        <button class="db-filter-btn" data-ptab="tree">Дерево (PoE)</button>
+        <button class="db-filter-btn" data-ptab="asc">Восхождения</button>
+        <button class="db-filter-btn" data-ptab="wardrobe">Гардероб</button>
+      </div>
+      <div id="profile-tab-body" class="profile-tab-body"></div>
+    </section>
+
+    <!-- SCREEN 8: SHOP, DAILY SHOWCASE & GENSHIN CASES -->
+    <section id="screen-shop" class="screen">
+      <div class="screen-header">
+        <button class="btn-small" data-goto="menu">← Назад</button>
+        <h2>Магазин и Кейсы</h2>
+        <span id="shop-tugriki-pill" class="meta-chip meta-chip-tug">0 Тугр.</span>
+      </div>
+      <div id="shop-tabs" class="db-filters">
+        <button class="db-filter-btn active" data-stab="daily">Дневная витрина</button>
+        <button class="db-filter-btn" data-stab="cases">Кейсы (Pity)</button>
+        <button class="db-filter-btn" data-stab="heroes">Герои</button>
+      </div>
+      <div id="shop-tab-body" class="shop-tab-body"></div>
+    </section>
+
+    <!-- SCREEN 9: ACHIEVEMENTS -->
+    <section id="screen-achievements" class="screen">
+      <div class="screen-header">
+        <button class="btn-small" data-goto="menu">← Назад</button>
+        <h2>Достижения</h2>
+      </div>
+      <div id="ach-tabs" class="db-filters">
+        <button class="db-filter-btn active" data-atab="all">Все</button>
+        <button class="db-filter-btn" data-atab="combat">Боевые</button>
+        <button class="db-filter-btn" data-atab="story">Сюжет</button>
+        <button class="db-filter-btn" data-atab="collection">Коллекция</button>
+        <button class="db-filter-btn" data-atab="events">Ивенты</button>
+      </div>
+      <div id="ach-list" class="ach-list"></div>
+    </section>
+  </div>
+
+  <!-- Genshin-style Case Opening Modal -->
+  <div id="case-open-modal" class="modal hidden">
+    <div class="modal-box case-open-box">
+      <div id="case-open-tag" class="poster-tag">ОТКРЫТИЕ КЕЙСА</div>
+      <div id="case-comet-stage" class="case-comet-stage">
+        <div id="case-comet-beam" class="case-comet-beam"></div>
+        <div id="case-comet-star" class="case-comet-star"></div>
+      </div>
+      <div id="case-cards-stage" class="case-cards-stage hidden"></div>
+      <div class="case-open-actions">
+        <button id="btn-case-reveal-all" class="btn-secondary hidden">ОТКРЫТЬ ВСЕ</button>
+        <button id="btn-case-close" class="btn-primary hidden">ЗАБРАТЬ</button>
+      </div>
+    </div>
   </div>
 
   <!-- Patch Notes / Update Modal -->
@@ -645,7 +721,14 @@
     </div>
   </div>
 
-  <script src="/game/sfx.js?v=20261127_9"></script>
-  <script src="/game/game.js?v=20261127_9"></script>
+  <script src="/game/sfx.js?v=20261127_10"></script>
+  <script src="/game/js/state_vfx.js?v=20261127_10"></script>
+  <script src="/game/js/story_dossier.js?v=20261127_10"></script>
+  <script src="/game/js/deck.js?v=20261127_10"></script>
+  <script src="/game/js/raid.js?v=20261127_10"></script>
+  <script src="/game/js/battle.js?v=20261127_11"></script>
+  <script src="/game/js/profile_tree.js?v=20261127_11"></script>
+  <script src="/game/js/shop_cases.js?v=20261127_11"></script>
+  <script src="/game/js/boot.js?v=20261127_11"></script>
 </body>
 </html>

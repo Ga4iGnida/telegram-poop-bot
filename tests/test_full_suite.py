@@ -17,8 +17,13 @@ os.environ.setdefault("ADMIN_ID", "999000111")
 os.environ.setdefault("ADMIN_USERNAME", "test_admin")
 
 # 1. Python syntax
-for fname in ["game_data.py", "database.py", "main.py"]:
-    py_compile.compile(str(BOT_DIR / fname), doraise=True)
+for fpath in (
+    list((BOT_DIR / "game_data").glob("*.py"))
+    + list((BOT_DIR / "db").glob("*.py"))
+    + list((BOT_DIR / "routes").glob("*.py"))
+    + [BOT_DIR / "database.py", BOT_DIR / "main.py"]
+):
+    py_compile.compile(str(fpath), doraise=True)
 print("[1/6] PY_COMPILE OK")
 
 import database
@@ -66,7 +71,7 @@ for p in sorted(set(paths_to_check)):
 print(f"[2/6] ASSETS & FONTS OK ({len(set(paths_to_check))} files)")
 
 # 3. Verify UTF-8 Cyrillic integrity, zero Beko leftover, and all 16 creep story inserts
-for fpath in [BOT_DIR / "game_data.py", BOT_DIR / "static" / "game" / "index.html", BOT_DIR / "static" / "game" / "game.js", BOT_DIR / "static" / "game" / "style.css"]:
+for fpath in list((BOT_DIR / "game_data").glob("*.py")) + list((BOT_DIR / "static" / "game" / "js").glob("*.js")) + [BOT_DIR / "static" / "game" / "index.html", BOT_DIR / "static" / "game" / "game.js", BOT_DIR / "static" / "game" / "style.css"]:
     txt = fpath.read_text(encoding="utf-8")
     assert "\ufffd" not in txt, f"Replacement character found in {fpath}"
     low = txt.lower()
@@ -112,7 +117,7 @@ print("[3/6] UTF-8, NO BEKO, 16 CREEPS & 15 RAID MECHANICS + STORY OK")
 # 4. Verify JavaScript syntax & E2E logic if Node is available
 node_check = subprocess.run(["where", "node"], capture_output=True, text=True)
 if node_check.returncode == 0:
-    for jsf in ["static/game/sfx.js", "static/game/game.js"]:
+    for jsf in ["static/game/sfx.js", "static/game/game.js"] + [f"static/game/js/{m}" for m in ["state_vfx.js", "story_dossier.js", "deck.js", "raid.js", "battle.js", "profile_tree.js", "shop_cases.js", "boot.js"]]:
         r = subprocess.run(["node", "--check", str(BOT_DIR / jsf)], capture_output=True, text=True)
         assert r.returncode == 0, f"JS syntax error in {jsf}: {r.stderr}"
     # Run headless simulation of game.js DOM interactions in Node
@@ -191,7 +196,7 @@ assert.ok(context.window.GameSFX && typeof context.window.GameSFX.setMusicVolume
 assert.strictEqual(context.window.GameSFX.setSfxVolume(0.8), 0.8);
 assert.strictEqual(context.window.GameSFX.setMusicVolume(0.6), 0.6);
 ['click','cardSelect','cardCancel','deal','hit','heavyHit','shield','heal','poison','debuff','energy','stun','ult','bossHit','bossBuff','endTurn','storyNext','win','lose','ally','allyUlt'].forEach(fn => context.window.GameSFX[fn]());
-vm.runInNewContext(fs.readFileSync('static/game/game.js', 'utf8'), context);
+for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'battle.js', 'profile_tree.js', 'shop_cases.js', 'boot.js']) { vm.runInNewContext(fs.readFileSync('static/game/js/' + mf, 'utf8'), context); }
 (async () => {
   await listeners['DOMContentLoaded']();
   assert.strictEqual(elements['dossier-list'].children.length, 8);
@@ -510,7 +515,7 @@ const context = {
 context.window.document = context.document;
 context.globalThis = context;
 vm.runInNewContext(fs.readFileSync('static/game/sfx.js', 'utf8'), context);
-vm.runInNewContext(fs.readFileSync('static/game/game.js', 'utf8'), context);
+for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'battle.js', 'profile_tree.js', 'shop_cases.js', 'boot.js']) { vm.runInNewContext(fs.readFileSync('static/game/js/' + mf, 'utf8'), context); }
 (async () => {
   await listeners['DOMContentLoaded']();
   // 1) Behind player (kents_killed=0 vs bracket 2) enters Raid -> shows intro story -> tutorial -> immediately faces kent_order[0] (index 1 = Лёша)!
@@ -931,7 +936,7 @@ print("[6/8] INLINE QUERY & LEADERBOARD CALLBACK TESTS OK")
 
 # 7. Bot mode selector, Game Admin DB overrides, score reset keeping names & emoji audit
 emoji_rx = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
-for fpath in [BOT_DIR / "game_data.py", BOT_DIR / "static" / "game" / "index.html", BOT_DIR / "static" / "game" / "game.js", BOT_DIR / "static" / "game" / "style.css"]:
+for fpath in list((BOT_DIR / "game_data").glob("*.py")) + list((BOT_DIR / "static" / "game" / "js").glob("*.js")) + [BOT_DIR / "static" / "game" / "index.html", BOT_DIR / "static" / "game" / "game.js", BOT_DIR / "static" / "game" / "style.css"]:
     txt = fpath.read_text(encoding="utf-8")
     matches = emoji_rx.findall(txt)
     assert not matches, f"System emoji found in {fpath}: {matches[:5]}"
