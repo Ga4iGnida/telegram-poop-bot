@@ -47,7 +47,7 @@ from .heroes import HERO_TANYA, HEROES, ALLIES, MAX_ALLY_LEVEL, ally_xp_to_next
 from .cards import CARDS, SYNERGIES
 from .items import ITEMS
 from .story import BOSSES, STORY, TUTORIAL_STEPS
-from .events import RAID_EVENT
+from .events import RAID_EVENT, RAID_EVENTS
 from .skills_tree import (
     MAX_PROFILE_LEVEL,
     HERO_UNLOCK_COST,
@@ -304,13 +304,22 @@ def get_admin_settings() -> dict:
     }
 
 
+def _active_raid_event_id() -> str:
+    """Активный ивент из БД; при недоступной БД — соевый фолбэк на Соню."""
+    try:
+        from database import get_active_event_id
+        return get_active_event_id()
+    except Exception:
+        return "sonya_syphilis"
+
+
 def get_client_game_config(overrides: dict | None = None) -> dict:
     """Возвращает конфиг игры с учётом динамических правок баланса и настроек из БД."""
     global _CFG_CACHE
     if overrides is None:
         try:
             import database as _db
-            raw_key = _db.get_setting("game_overrides", "")
+            raw_key = f"{_db.get_setting('game_overrides', '')}|{_active_raid_event_id()}"
         except Exception:
             raw_key = ""
         cached = _CFG_CACHE
@@ -466,7 +475,8 @@ def get_client_game_config(overrides: dict | None = None) -> dict:
             "score": score_mult,
         },
         "admin_settings": admin_settings,
-        "raid_event": copy.deepcopy(RAID_EVENT),
+        "raid_event": copy.deepcopy(RAID_EVENTS.get(_active_raid_event_id()) or RAID_EVENT),
+        "raid_events": [copy.deepcopy(cfg) for cfg in RAID_EVENTS.values()],
         "meta_config": {
             "max_level": MAX_PROFILE_LEVEL,
             "max_card_level": MAX_CARD_LEVEL,

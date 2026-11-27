@@ -366,6 +366,59 @@ function attackWithEnemySummons() {
   });
 }
 
+function enemySummonDeath(s) {
+  if (!s) return;
+  const poison = Number(summonTagVal(s, "deathrattle_hero_poison")) || 0;
+  if (poison > 0 && state.hero) {
+    tryArtemCounter(() => { state.hero.poison += poison; });
+    spawnFloat("hero-float-layer", `+${poison} ЯД`, "dmg");
+    logMsg(`${s.name} взорвался: +${poison} Яда!`);
+  }
+}
+
+// Фазовые призывы босса (Соня): срабатывают на старте фазы и на смене фаз.
+function applyBossPhaseMechanics(b) {
+  if (!b || b.isKent) return;
+  if (getBossMechVal(b, "s1_soniks_summon") !== null) {
+    spawnEnemySummon({ id: "soniks_jar", name: "Банка Соников 5%", atk: 5, hp: 12, tags: { taunt: 1, deathrattle_hero_poison: 4 } });
+  }
+  if (getBossMechVal(b, "s2_red_line_summon") !== null) {
+    const v = Number(getBossMechVal(b, "s2_red_line_summon")) || 0.4;
+    spawnEnemySummon({ id: "red_line_report", name: "Красная строчка отчёта", atk: 0, hp: 18, tags: { taunt: 1, dmg_shield: v } });
+  }
+  if (getBossMechVal(b, "s4_gossip_summons") !== null) {
+    spawnEnemySummon({ id: "gossip_1", name: "Сплетня #1", atk: 3, hp: 10, tags: { taunt: 1, gossip: 1 } });
+    spawnEnemySummon({ id: "gossip_2", name: "Сплетня #2", atk: 3, hp: 10, tags: { taunt: 1, gossip: 1 } });
+  }
+}
+
+// Стартовые механики кентов Сони (щит/суммоны) из их массива mechanics.
+function applyEnemyInitialMechanics(b) {
+  if (!b || !Array.isArray(b.mechanics)) return;
+  b.mechanics.forEach((mc) => {
+    if (!mc || !mc.id) return;
+    if (mc.id === "p1_start_shield") {
+      b.block += Number(mc.val) || 0;
+    } else if (mc.id === "s2_red_line_summon") {
+      spawnEnemySummon({ id: "red_line_report", name: "Красная строчка отчёта", atk: 0, hp: 18, tags: { taunt: 1, dmg_shield: Number(mc.val) || 0.4 } });
+    } else if (mc.id === "summon_taunt") {
+      spawnEnemySummon({ id: "kvd_note", name: "Справка из КВД", atk: 0, hp: Number(mc.val) || 16, tags: { taunt: 1 } });
+    } else if (mc.id === "summon_dmg_shield") {
+      spawnEnemySummon({ id: "postavka_boxes", name: "Коробки на приёмке", atk: 0, hp: 12, tags: { taunt: 1, dmg_shield: Number(mc.val) || 0.4 } });
+    }
+  });
+}
+
+function healBossHp(b, amount) {
+  if (!b || !amount || amount <= 0) return;
+  b.hp = Math.min(b.max_hp, (b.hp || 0) + amount);
+  if (state && state.raid && state.raid.isSolo) {
+    const cap = Math.max(1, state.raid.soloCfg.hp);
+    state.raid.soloHp = Math.min(cap, (state.raid.soloHp || 0) + amount);
+    b.hp = state.raid.soloHp;
+  }
+}
+
 function renderSummons() {
   const bar = $("summon-bar");
   if (!bar) return;
@@ -562,6 +615,7 @@ function tryArtemCounter(applyDebuffFn) {
   }
   const pohuiChance = T("pohui_guarantee") > 0 ? 1 : 0.5;
   if (hid === "artem" && Math.random() < pohuiChance) {
+    state.hero.pohuism = (state.hero.pohuism || 0) + 1;
     addHeroBlock(6);
     dealDamageToBoss(4, { pierce: true, direct: false, applyDepression: false, canCrit: false });
     const pBurn = T("pohui_burn");
@@ -586,6 +640,7 @@ function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepressi
       spawnFloat("boss-float-layer", `-${dealt} → ${t.name}`, "dmg");
       logMsg(`Удар принял таунт ${t.name}: -${dealt} HP${t.hp <= 0 ? " — повержен!" : "."}`);
       if (t.hp <= 0) {
+        enemySummonDeath(t);
         ensureEnemySummons().splice(tauntIdx, 1);
         renderSummons();
       }
@@ -641,6 +696,15 @@ function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepressi
   const heavyArmVal = (b.mechanic && b.mechanic.id === "heavy_armor" && b.mechanic.val) || getBossMechVal(b, "p2_heavy_armor");
   if (direct && heavyArmVal) {
     dmg = Math.max(1, dmg - (Number(heavyArmVal) || 4));
+  }
+  if (direct) {
+    const shieldSummon = ensureEnemySummons().find((s) => s.hp > 0 && summonTagVal(s, "dmg_shield"));
+    const shieldPct = shieldSummon ? Number(summonTagVal(shieldSummon, "dmg_shield")) || 0 : 0;
+    if (shieldPct > 0) dmg = Math.max(1, Math.round(dmg * (1 - shieldPct)));
+  }
+  if (direct && b.nextDmgMult) {
+    dmg = Math.round(dmg * b.nextDmgMult);
+    b.nextDmgMult = 0;
   }
   dmg = Math.max(1, dmg);
 
@@ -806,6 +870,13 @@ function dealDamageToHero(rawDmg, { pierceHalf = false } = {}) {
   h.block = Math.max(0, h.block - blocked);
   const hpLost = Math.max(0, dmg - blocked);
   h.hp = Math.max(0, h.hp - hpLost);
+
+  const lifestealPct = getBossMechVal(b, "s4_lifesteal");
+  if (lifestealPct && hpLost > 0 && b.hp > 0) {
+    const heal = Math.max(1, Math.round(hpLost * Number(lifestealPct)));
+    healBossHp(b, heal);
+    spawnFloat("boss-float-layer", `+${heal} HP`, "heal");
+  }
 
   triggerAnim($("boss-portrait-box"), "anime-boss-pounce");
 
@@ -1403,7 +1474,7 @@ function playHandCard(idx) {
     h.vulnerableTurns = Math.max(h.vulnerableTurns, 1);
     h.cardTax = (h.cardTax || 0) + 1;
     spawnFloat("hero-float-layer", "НАЛОГ + УЯЗВ.!", "dmg");
-    logMsg("Владосос заметил серию из 3+ карт: Уязвимость и Налог +1 ОД!");
+    logMsg(`${b.name} заметил серию карт: Уязвимость и Налог +1 ОД!`);
   }
   triggerSynergyCategory(getCardSynergyCategory(cardId));
   state.lastPlayedCardId = cardId;
@@ -1621,6 +1692,13 @@ function triggerUlt() {
     state.hero.rage = Math.max(0, Math.min(100, Math.round(state.hero.rage * (1 + T("rage_mult")))));
   }
   if (ult.block) addHeroBlock(ult.block);
+  if (hid === "artem" && state.boss && state.boss.id === "sonya_boss" && state.boss.phaseNum === 5 && getBossMechVal(state.boss, "s5_sonya_vuln") !== null) {
+    state.boss.nextDmgMult = Number(getBossMechVal(state.boss, "s5_sonya_vuln")) || 1.5;
+    spawnFloat("boss-float-layer", "×1.5 УЯЗВ.", "crit");
+    playAnimeFX("stun", "boss-float-layer", { label: "ИСТЕРИКА!", color: "#ffcf5c" });
+    tryStunBoss(state.boss, "СТАН!");
+    logMsg("Соня в истерике: следующая ульта ×1.5 и Стан на 1 ход!");
+  }
   showUltFx(dealtTotal);
   playAnimeFX("heavy", "boss-float-layer", { label: "УЛЬТА!" });
   spawnFloat("boss-float-layer", `-${dealtTotal} УЛЬТА!`, "crit");
@@ -1941,6 +2019,12 @@ async function endTurn() {
       }
     }
 
+    if (getBossMechVal(b, "s3_burn_cleanse") !== null && b.burn > 0) {
+      b.burn = 0;
+      spawnFloat("boss-float-layer", "ОЖОГ СНЯТ", "shield");
+      logMsg(`${b.name} снимает с себя весь Ожог.`);
+    }
+
     if (b.burn > 0) {
       const bdmg = Math.max(1, Math.round(b.burn * (1 + T("poison_pct"))));
       applyBossDamageAndSync(b, bdmg, { cardName: "Ожог" });
@@ -1978,7 +2062,15 @@ async function endTurn() {
     await new Promise((r) => setTimeout(r, 520));
 
     let didLockAttack = false;
+    let sonyaWeakProc = false;
     const p2EnergyPunish = (h.energy === 0) ? getBossMechVal(b, "p2_empty_energy_punish") : 0;
+    b.phaseTurn = (b.phaseTurn || 0) + 1;
+    if (getBossMechVal(b, "s4_infection") && b.hp > 0) {
+      const infVal = Number(getBossMechVal(b, "s4_infection")) || 3;
+      tryArtemCounter(() => { h.poison += infVal; });
+      tryArtemCounter(() => { h.burn = Math.max(h.burn || 0, infVal); });
+      spawnFloat("hero-float-layer", `+${infVal} ЯД +${infVal} ЖАР`, "dmg");
+    }
     if (b.stunned) {
       b.stunned = false;
       if (b.antistun) b.stunImmuneTurns = 1;
@@ -2125,6 +2217,12 @@ async function endTurn() {
           break;
       }
 
+      if (getBossMechVal(b, "s1_no_shield_weak") !== null && (m.dmg || 0) > 0 && (h.block || 0) <= 0 && (h.pohuism || 0) === 0) {
+        sonyaWeakProc = true;
+        spawnFloat("boss-float-layer", "СЛАБОСТЬ -35%", "crit");
+        logMsg(`${b.name} бьёт по голому Артёму — Слабость -35% АТК на 1 ход!`);
+      }
+
       // «Штраф»: босс теряет HP за каждое действие с уроном/баффом/бронёй (раз за ход, стаки не спадают)
       if ((m.dmg || 0) > 0 || (m.block || 0) > 0 || (m.atk_up || 0) > 0) {
         const pen = Number(b.penalty) || 0;
@@ -2212,6 +2310,9 @@ async function endTurn() {
         if (getBossMechVal(b, "p3_card_shackle") && state.battleTurn % 2 === 1) {
           didLockAttack = true;
         }
+        if (ensureEnemySummons().some((s) => s.hp > 0 && summonTagVal(s, "gossip"))) {
+          didLockAttack = true;
+        }
         if (getBossMechVal(b, "p4_cleanse_debuff")) {
           if (b.poison > 0) b.poison = Math.max(0, b.poison - 2);
           if (b.weakTurns > 0) b.weakTurns = Math.max(0, b.weakTurns - 1);
@@ -2269,10 +2370,17 @@ async function endTurn() {
       const activeIds = state.activeAllies || Object.keys(state.allies || {});
       state.raid.allyIdleDmgPct = (state.raid.allyIdleDmgPct || 0) + activeIds.filter((aid) => !used[aid]).length;
       state.raid.allyUsedThisTurn = {};
+      state.raid._endAction = null;
+      if (getBossMechVal(b, "s2_energy_null_t2") !== null && (b.phaseTurn || 0) === 2) {
+        h.energy = 0;
+        spawnFloat("hero-float-layer", "ЭНЕРГИЯ 0", "dmg");
+        logMsg("Соня обнулила заработанную энергию!");
+      }
+      if (!state.raid.isSolo) {
+        // Мировой рейд синкается с сервером; соло живёт на чекпойнтах.
       if (!b.isKent) {
         state.raid.turnsOnVlad = (state.raid.turnsOnVlad || 0) + 1;
       }
-      state.raid._endAction = null;
       await syncRaidToServer(false);
       if ((RAID_STATE.current_hp ?? 1) <= 0) {
         finished = true;
@@ -2297,6 +2405,7 @@ async function endTurn() {
           state.raid._endAction = "spawn_kent";
         }
       }
+      }
     }
     h.energyPenaltyNext = 0;
     const drawCount = Math.max(2, 4 - h.handPenaltyNext);
@@ -2308,8 +2417,10 @@ async function endTurn() {
     if (h.critBuffTurns > 0) h.critBuffTurns--;
     if (h.debuffImmuneTurns > 0) h.debuffImmuneTurns--;
     if (h.evadeTurns > 0) h.evadeTurns--;
+    if (h.pohuism > 0) h.pohuism--;
 
     if (b.weakTurns > 0) b.weakTurns--;
+    if (sonyaWeakProc) b.weakTurns = Math.max(b.weakTurns || 0, 1);
     if (b.vulnTurns > 0) b.vulnTurns--;
     if (b.evadeTurns > 0) b.evadeTurns--;
 
@@ -2341,7 +2452,7 @@ async function endTurn() {
       if (endAct === "spawn_kent") {
         state.busy = true;
         renderBattle();
-        logMsg("Владосос потерял 5% HP — выходит глобальный кент!");
+        logMsg(`${(state.boss && state.boss.name) || "Босс"} потерял 5% HP — выходит глобальный кент!`);
         setTimeout(() => startRaidEncounter(true), 450);
       } else {
         state.busy = false;
@@ -2360,6 +2471,12 @@ async function endTurn() {
 
 function advanceAfterReward() {
   state.pendingReward = null;
+  if (state.mode === "raid" && state.raid && state.raid.isSolo) {
+    const target = state.raid.afterRewardTarget || "kent";
+    state.raid.afterRewardTarget = "kent";
+    startRaidEncounter(target !== "vlad");
+    return;
+  }
   if (state.mode === "raid") {
     const target = (state.raid && state.raid.afterRewardTarget) || "resume_vlad";
     if (state.raid) state.raid.afterRewardTarget = "resume_vlad";
@@ -2410,9 +2527,24 @@ function checkBattleOutcome(victoryDelayMs = 700) {
       if (state.boss.isKent) {
         state.raid.kentsKilled = (state.raid.kentsKilled || 0) + 1;
         playAnimeFX("ko", "boss-float-layer", { label: "КЕНТ ПОВЕРЖЕН!" });
-        logMsg(`Кент повержен! (${state.raid.kentsKilled}/19 порогов). Крутим рулетку!`);
-        syncRaidToServer(false);
-        setTimeout(() => openRaidRoulette(), victoryDelayMs);
+        if (state.raid.isSolo) {
+          const kentCount = Number(state.raid.soloCfg.kent_count) || (state.raid.eventCfg.kents || []).length;
+          state.raid.afterRewardTarget = (state.raid.kentsKilled >= kentCount) ? "vlad" : "kent";
+          logMsg(`Кент повержен! (${state.raid.kentsKilled}/${kentCount}). Забирай награду.`);
+          setTimeout(async () => {
+            await postSoloCheckpoint({ boss_hp: null, phase_index: 0 });
+            openRewardScreen({ isCreep: true, name: "Кент повержен!", rating: 0 }, 0);
+          }, victoryDelayMs);
+        } else {
+          logMsg(`Кент повержен! (${state.raid.kentsKilled}/19 порогов). Крутим рулетку!`);
+          syncRaidToServer(false);
+          setTimeout(() => openRaidRoulette(), victoryDelayMs);
+        }
+      } else if (state.raid.isSolo) {
+        setTimeout(async () => {
+          await postSoloCheckpoint({ boss_hp: 0, phase_index: state.boss.phaseNum || 5 });
+          await finishRun(true);
+        }, victoryDelayMs);
       } else {
         setTimeout(async () => {
           await syncRaidToServer(false);
@@ -2421,7 +2553,7 @@ function checkBattleOutcome(victoryDelayMs = 700) {
           } else {
             state.boss.hp = Math.max(1, RAID_STATE.current_hp);
             state.busy = false;
-            logMsg(`Достигнут лимит урона за сегодня (UTC+7). У Владососа ещё ${state.boss.hp.toLocaleString("ru-RU")} HP.`);
+            logMsg(`Достигнут лимит урона за сегодня (UTC+7). У ${state.boss.name} ещё ${state.boss.hp.toLocaleString("ru-RU")} HP.`);
             renderBattle();
           }
         }, victoryDelayMs);
@@ -2477,10 +2609,13 @@ function openRewardScreen(defeatedEnemy, earned) {
   if (!Array.isArray(state.items)) state.items = [];
   const container = $("reward-options");
 
-  const restHeal = defeatedEnemy.isCreep ? 12 : 22;
+  const solo = !!(state.mode === "raid" && state.raid && state.raid.isSolo);
+  const restHeal = solo ? Math.max(1, Math.round(state.hero.maxHp * 0.2)) : (defeatedEnemy.isCreep ? 12 : 22);
   const restBtn = document.createElement("button");
   restBtn.className = "reward-choice";
-  restBtn.innerHTML = `
+  restBtn.innerHTML = solo
+    ? `<div class="item-tag">ОТДЫХ 20%</div><div><strong>Костёр</strong><div class="muted">Восстанавливает +${restHeal} HP (20% макс. HP).</div></div>`
+    : `
     <img src="/game/assets/cards/card_carbonara.jpg" onerror="this.src='/game/assets/card_back.jpg'" />
     <div>
       <strong>Кухня с Ритой (Отдых)</strong>
@@ -2492,6 +2627,31 @@ function openRewardScreen(defeatedEnemy, earned) {
     window.GameSFX.heal();
     advanceAfterReward();
   };
+
+  const removeWeakestBtn = solo ? document.createElement("button") : null;
+  if (removeWeakestBtn) {
+    removeWeakestBtn.className = "reward-choice";
+    removeWeakestBtn.innerHTML = `<div class="item-tag">ЧИСТКА КОЛОДЫ</div><div><strong>Убрать слабую карту</strong><div class="muted">Удаляет самую дешёвую (затем низкоуровневую) карту из колоды на этот забег.</div></div>`;
+    removeWeakestBtn.onclick = () => {
+      const deck = state.deck || [];
+      const costOf = (cid) => ((CONFIG.cards && CONFIG.cards[cid]) ? CONFIG.cards[cid].cost : 99);
+      let idx = 0;
+      for (let i = 1; i < deck.length; i++) {
+        const ci = costOf(deck[i]);
+        const cb = costOf(deck[idx]);
+        if (ci < cb || (ci === cb && (state.cardLevels[deck[i]] || 1) < (state.cardLevels[deck[idx]] || 1))) idx = i;
+      }
+      const [cid] = deck.splice(idx, 1);
+      [state.drawPile, state.hand, state.discardPile].forEach((pile) => {
+        if (!Array.isArray(pile)) return;
+        const j = pile.indexOf(cid);
+        if (j >= 0) pile.splice(j, 1);
+      });
+      window.GameSFX.click();
+      logMsg(`Из колоды убрана карта «${(CONFIG.cards[cid] && CONFIG.cards[cid].name) || cid}».`);
+      advanceAfterReward();
+    };
+  }
 
   const renderRewardChoices = () => {
     container.innerHTML = "";
@@ -2535,6 +2695,7 @@ function openRewardScreen(defeatedEnemy, earned) {
       container.appendChild(rerollBtn);
     }
     container.appendChild(restBtn);
+    if (removeWeakestBtn && (state.deck || []).length > 8) container.appendChild(removeWeakestBtn);
   };
   renderRewardChoices();
 
@@ -2592,17 +2753,54 @@ async function submitScoreToServer(won, stageReached, battleWon = false, enemyKi
   }
 }
 
+async function finishSoloRaid(won) {
+  const r = state.raid;
+  const runDmg = r.runDamage || 0;
+  let result = null;
+  if (TOKEN && typeof fetch === "function") {
+    try {
+      const resp = await fetch("/api/game/raid/solo/finish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: TOKEN, event_id: r.eventId, won: !!won, damage: runDmg })
+      });
+      result = await resp.json();
+    } catch (_) {}
+  }
+  const rewards = (result && result.rewards) || null;
+  const completions = (result && result.completions_count) || 0;
+  const bossName = (r.eventCfg && r.eventCfg.boss && r.eventCfg.boss.name) || (state.boss && state.boss.name) || "Босс";
+  window.GameSFX[won ? "win" : "lose"]();
+  $("end-badge").textContent = won ? "АРХИВ ПРОЙДЕН!" : "СОЛО-ЗАБЕГ ЗАВЕРШЁН";
+  $("end-title").textContent = won ? `${bossName} повержен в соло!` : `${bossName} дожал Артёма`;
+  $("end-desc").textContent = won
+    ? `Соло-архив закрыт за ${state.totalTurns} ходов. Награды: +${rewards ? rewards.xp : 0} XP, +${rewards ? rewards.tugriki : 0} Тугр.${rewards && rewards.clear_bonus ? ` (вкл. бонус за закрытие ${rewards.clear_bonus})` : ""}. Закрытий: ${completions}.`
+    : `Урон за заход: ${runDmg.toLocaleString("ru-RU")}. Забег не закрыт — прогресс сохранён на сервере.`;
+  $("end-stats-grid").innerHTML = `
+    <div class="stat-cell"><strong>${runDmg.toLocaleString("ru-RU")}</strong><div class="muted">Урон за заход</div></div>
+    <div class="stat-cell"><strong>${r.kentsKilled || 0}</strong><div class="muted">Кентов убито</div></div>
+    <div class="stat-cell"><strong>${rewards ? rewards.xp : 0}</strong><div class="muted">XP</div></div>
+    <div class="stat-cell"><strong>${rewards ? rewards.tugriki : 0}</strong><div class="muted">Тугрики</div></div>
+  `;
+  showScreen("end");
+}
+
 async function finishRun(won) {
   clearSavedRun();
   stopRaidFeedPolling();
+  if (state.mode === "raid" && state.raid && state.raid.isSolo) {
+    await finishSoloRaid(won);
+    return;
+  }
   if (state.mode === "raid") {
     const prevTodayBest = (RAID_PARTICIPANT && RAID_PARTICIPANT.today_best_damage) || 0;
     await syncRaidToServer(true, won);
     const runDmg = state.raid.runDamage || 0;
     const addedToday = Math.max(0, runDmg - prevTodayBest);
+    const bossName = (state.boss && state.boss.name) || (CONFIG.raid_event && CONFIG.raid_event.boss && CONFIG.raid_event.boss.name) || "Босс";
     window.GameSFX[won ? "win" : "lose"]();
-    $("end-badge").textContent = won ? "ВЛАДОСОС ПОВЕРЖЕН!" : "РЕЙД ЗАВЕРШЁН";
-    $("end-title").textContent = won ? "Владосос 20/10 опущен всем чатом!" : `${state.boss.name} дожал Таню`;
+    $("end-badge").textContent = won ? `${bossName.toUpperCase()} ПОВЕРЖЕН!` : "РЕЙД ЗАВЕРШЁН";
+    $("end-title").textContent = won ? `${bossName} опущен всем чатом!` : `${state.boss.name} дожал героя`;
     $("end-desc").textContent = `Урон за заход: ${runDmg.toLocaleString("ru-RU")}. В зачёт сегодня (UTC+7): +${addedToday.toLocaleString("ru-RU")} (учитывается 1 лучший заход в день; баффы и прокачка сохранены).`;
     $("end-stats-grid").innerHTML = `
       <div class="stat-cell"><strong>${runDmg.toLocaleString("ru-RU")}</strong><div class="muted">Урон за заход</div></div>

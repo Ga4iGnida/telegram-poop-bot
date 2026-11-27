@@ -104,24 +104,24 @@ assert len(all_creep_ids) == 16 and len(cfg["story"]["creeps"]) == 16
 creep_mechs = {cr["mechanic"]["id"] for b in cfg["bosses"] for cr in b["creeps"]}
 assert len(creep_mechs) == 16, f"Expected 16 unique creep mechanics, got {len(creep_mechs)}"
 raid_boss = cfg["raid_event"]["boss"]
-assert raid_boss.get("antistun") is True, "Expected Владосос antistun=True"
+assert raid_boss.get("antistun") is True, "Expected Sonya antistun=True"
 phase_mechs = []
 for ph in raid_boss["phases"]:
     mechs = ph.get("mechanics", [])
-    assert len(mechs) == 3, f"Expected 3 mechanics in raid phase {ph.get('phase')}, got {len(mechs)}"
+    assert len(mechs) >= 2, f"Expected 2+ mechanics in raid phase {ph.get('phase')}, got {len(mechs)}"
     assert len(ph.get("barks", [])) >= 3, f"Expected barks in raid phase {ph.get('phase')}"
     phase_mechs.extend(m["id"] for m in mechs)
-assert len(set(phase_mechs)) == 15, f"Expected 15 distinct phase mechanics across 5 phases, got {len(set(phase_mechs))}"
-assert all(len(k.get("barks", [])) >= 3 for k in cfg["raid_event"]["kents"]), "Expected barks on all 5 raid kents"
+assert len(set(phase_mechs)) == 13, f"Expected 13 distinct Sonya phase mechanics across 5 phases, got {len(set(phase_mechs))}"
+assert all(len(k.get("barks", [])) >= 3 for k in cfg["raid_event"]["kents"]), "Expected barks on all Sonya kents"
 assert cfg["raid_event"].get("story_order") == ["intro", "phase_1", "phase_2", "phase_3", "phase_4", "phase_5"]
 for sk in ["intro", "phase_1", "phase_2", "phase_3", "phase_4", "phase_5", "epilogue"]:
-    assert len(cfg["raid_event"]["story"][sk]["lines"]) >= 3, f"Missing raid story lines for {sk}"
+    assert len(cfg["raid_event"]["story"][sk]["lines"]) >= 2, f"Missing raid story lines for {sk}"
 print("[3/6] UTF-8, NO BEKO, 16 CREEPS & 15 RAID MECHANICS + STORY OK")
 
 # 4. Verify JavaScript syntax & E2E logic if Node is available
 node_check = subprocess.run(["where", "node"], capture_output=True, text=True)
 if node_check.returncode == 0:
-    for jsf in ["static/game/sfx.js", "static/game/game.js"] + [f"static/game/js/{m}" for m in ["state_vfx.js", "story_dossier.js", "deck.js", "raid.js", "battle.js", "profile_tree.js", "shop_cases.js", "boot.js"]]:
+    for jsf in ["static/game/sfx.js", "static/game/game.js"] + [f"static/game/js/{m}" for m in ["state_vfx.js", "story_dossier.js", "deck.js", "raid.js", "battle.js", "events_hub.js", "profile_tree.js", "shop_cases.js", "boot.js"]]:
         r = subprocess.run(["node", "--check", str(BOT_DIR / jsf)], capture_output=True, text=True)
         assert r.returncode == 0, f"JS syntax error in {jsf}: {r.stderr}"
     # Run headless simulation of game.js DOM interactions in Node
@@ -200,7 +200,7 @@ assert.ok(context.window.GameSFX && typeof context.window.GameSFX.setMusicVolume
 assert.strictEqual(context.window.GameSFX.setSfxVolume(0.8), 0.8);
 assert.strictEqual(context.window.GameSFX.setMusicVolume(0.6), 0.6);
 ['click','cardSelect','cardCancel','deal','hit','heavyHit','shield','heal','poison','debuff','energy','stun','ult','bossHit','bossBuff','endTurn','storyNext','win','lose','ally','allyUlt'].forEach(fn => context.window.GameSFX[fn]());
-for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'battle.js', 'profile_tree.js', 'shop_cases.js', 'boot.js']) { vm.runInNewContext(fs.readFileSync('static/game/js/' + mf, 'utf8'), context); }
+for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'battle.js', 'events_hub.js', 'profile_tree.js', 'shop_cases.js', 'boot.js']) { vm.runInNewContext(fs.readFileSync('static/game/js/' + mf, 'utf8'), context); }
 (async () => {
   await listeners['DOMContentLoaded']();
   // Stage 2: meta profile is absent in the mocked /config; inject it so Liza is Lv.5 (team ult unlocked).
@@ -686,7 +686,7 @@ function makeEl(id) {
 ids.forEach(id => elements[id] = makeEl(id));
 const listeners = {};
 const cfgJson = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
-let serverRaid = { event_id: 'vlad_husband', active: true, title: 'Бывший Муж Риты', boss_name: 'Владосос', max_hp: 500000, current_hp: 440000 }; // 12% down -> bracket 2!
+let serverRaid = { event_id: 'sonya_syphilis', active: true, title: 'Бывшая Артёма', boss_name: 'Соня Сифилисная', max_hp: 600000, current_hp: 540000 }; // 10% down -> bracket 2!
 let serverPart = { user_id: 1, kents_killed: 0, best_run_damage: 0, total_damage: 0, kent_order: [1, 3, 0, 2, 4, 1, 3, 0, 2, 4, 1, 3, 0, 2, 4, 1, 3, 0, 2, 4] };
 let serverLb = [
   { rank: 1, user_id: 10, display_name: 'Топ1', username: 't1', total_damage: 120000, best_run_damage: 60000, kents_killed: 8 },
@@ -750,17 +750,17 @@ const context = {
 context.window.document = context.document;
 context.globalThis = context;
 vm.runInNewContext(fs.readFileSync('static/game/sfx.js', 'utf8'), context);
-for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'battle.js', 'profile_tree.js', 'shop_cases.js', 'boot.js']) { vm.runInNewContext(fs.readFileSync('static/game/js/' + mf, 'utf8'), context); }
+for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'battle.js', 'events_hub.js', 'profile_tree.js', 'shop_cases.js', 'boot.js']) { vm.runInNewContext(fs.readFileSync('static/game/js/' + mf, 'utf8'), context); }
 (async () => {
   await listeners['DOMContentLoaded']();
   // 1) Behind player (kents_killed=0 vs bracket 2) enters Raid -> shows intro story -> tutorial -> immediately faces kent_order[0] (index 1 = Лёша)!
   await elements['btn-raid-event'].onclick();
   assert.ok(!elements['modal-story'].classList.contains('hidden'), 'Expected Raid intro story on first entry');
-  assert.ok(elements['story-modal-title'].textContent.includes('Хаванов'), 'Expected Хаванов in Raid intro title');
+  assert.ok(elements['story-modal-title'].textContent.includes('венерическ'), 'Expected Sonya in Raid intro title');
   elements['btn-story-skip'].onclick();
   if (!elements['modal-raid-tut'].classList.contains('hidden')) elements['btn-raid-tut-go'].onclick();
   assert.ok(elements['screen-battle'].classList.contains('active'));
-  assert.strictEqual(elements['boss-name'].textContent, 'Лёша');
+  assert.strictEqual(elements['boss-name'].textContent, 'Секретарь Инфекционки');
 
   // Stage 2 / Sonya raid: hero is always Artem, allies are any two non-Artem characters
   assert.strictEqual(vm.runInNewContext('state.heroId', context), 'artem', 'Sonya raid must run as Artem');
@@ -818,7 +818,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   elements['reward-options'].children[elements['reward-options'].children.length - 1].onclick();
   assert.ok(!elements['modal-story'].classList.contains('hidden'), 'Expected Phase 1 story when entering Vlad');
   elements['btn-story-skip'].onclick();
-  assert.strictEqual(elements['boss-name'].textContent, 'Владосос');
+  assert.strictEqual(elements['boss-name'].textContent, 'Соня Сифилисная');
   assert.strictEqual(serverPart.kents_killed, 1);
 
   // 4) 5 turns on Vlad (still behind bracket 2, playing cards & using allies) -> Reward screen -> pick card -> Kent #2 (kent_order[1] = index 3 = Женя)!
@@ -842,7 +842,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   // Stage 3: reward screen offers 3 run items; rest stays the last button (used here to heal before Kent #2)
   assert.strictEqual(elements['reward-options'].children.filter((b) => String(b.className || '').includes('item-choice')).length, 3, 'Expected 1-of-3 item choices');
   elements['reward-options'].children[elements['reward-options'].children.length - 1].onclick();
-  assert.strictEqual(elements['boss-name'].textContent, 'Женя', 'Expected Kent #2 after 5 Vlad turns + reward choice');
+  assert.strictEqual(elements['boss-name'].textContent, 'Тень Бывшей в Ленту', 'Expected Kent #2 after 5 Vlad turns + reward choice');
 
   // 5) Defeat Kent #2 -> Roulette -> Reward -> Vlad (now caught up: 2 == bracket 2!)
   vm.runInNewContext('state.hero.hp = state.hero.maxHp = 999', context);
@@ -880,7 +880,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   elements['btn-roulette-claim'].onclick();
   assert.ok(elements['screen-reward'].classList.contains('active'));
   elements['reward-options'].children[elements['reward-options'].children.length - 1].onclick();
-  assert.strictEqual(elements['boss-name'].textContent, 'Владосос');
+  assert.strictEqual(elements['boss-name'].textContent, 'Соня Сифилисная');
   assert.strictEqual(serverPart.kents_killed, 2);
 
   // 6) Verify the caught-up 5-turn reward grants a run item (spec 5.6)
@@ -906,13 +906,13 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   const itemOpt = elements['reward-options'].children.find((b) => String(b.className || '').includes('item-choice'));
   assert.ok(itemOpt, 'Expected item choices instead of card upgrades');
   itemOpt.onclick();
-  assert.strictEqual(elements['boss-name'].textContent, 'Владосос');
+  assert.strictEqual(elements['boss-name'].textContent, 'Соня Сифилисная');
   assert.strictEqual(vm.runInNewContext('(state.items || []).length', context), itemsBefore + 1, 'Expected run item added to state.items');
 
   // 7) Caught-up: another player drops Vlad 5% mid-run -> after end of turn Kent #3 (kent_order[2] = index 0 = Жора) spawns!
-  serverRaid.current_hp = 420000; // 16% lost -> bracket 3!
+  serverRaid.current_hp = 510000; // 15% lost -> bracket 3!
   await elements['btn-end-turn'].onclick();
-  assert.strictEqual(elements['boss-name'].textContent, 'Жора', 'Expected world 5% drop to spawn Kent at end of turn');
+  assert.strictEqual(elements['boss-name'].textContent, 'Касса с Непробитым Тайсоном', 'Expected world 5% drop to spawn Kent at end of turn');
 
   // 8) Test "Мои бонусы" modal + live hit feed calls in Vlad battle, then Top-3 Victory at 0% HP, then catch-up roulette on entry!
   assert.ok(!elements['raid-battle-bar'].classList.contains('hidden'), 'Expected raid battle bar visible');
@@ -935,7 +935,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   assert.ok(elements['screen-menu'].classList.contains('active'));
 
   // 9) Catch-up roulette queue (kents_killed=2 vs 0 spins saved) + persistent upgrades/extra cards
-  serverRaid.current_hp = 440000;
+  serverRaid.current_hp = 540000;
   serverPart.kents_killed = 2;
   serverPart.raid_progress = { roulette_history: [], bonuses: { atk: 0, shield: 0, max_hp: 0, heal_turn: 0, crit: 0, lifesteal: 0, start_shield: 0, energy_2: 0 }, card_levels: { chair_pgvgv: 2 }, extra_cards: ['vape_poison'], seen_story: ['intro', 'phase_1'] };
   context._rouletteCalls = 0;
@@ -951,7 +951,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   assert.strictEqual(context._rouletteCalls, 2, 'Expected second catch-up roulette spin saved');
   elements['btn-roulette-claim'].onclick();
   for (let m = 0; m < 4; m++) await Promise.resolve();
-  assert.ok(elements['screen-battle'].classList.contains('active') && elements['boss-name'].textContent === 'Владосос', 'Expected Vlad battle after catch-up spins complete');
+  assert.ok(elements['screen-battle'].classList.contains('active') && elements['boss-name'].textContent === 'Соня Сифилисная', 'Expected Vlad battle after catch-up spins complete');
 
   // 10) Mid-battle raid save/resume: own storage key, restored raid state, UTC+7 day guard
   const raidKey = vm.runInNewContext('getRaidSaveKey()', context);
@@ -966,7 +966,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   vm.runInNewContext('saveRunProgress()', context);
   const savedRaid = JSON.parse(context.localStorage.getItem(raidKey));
   assert.ok(savedRaid && savedRaid.mode === 'raid' && savedRaid.raid && savedRaid.raid.bonuses, 'Raid save must persist raid state under its own key');
-  assert.strictEqual(savedRaid.raid.eventId, 'vlad_husband', 'Raid save must remember event id');
+  assert.strictEqual(savedRaid.raid.eventId, 'sonya_syphilis', 'Raid save must remember event id');
   assert.ok(savedRaid.dayKey, 'Raid save must carry UTC+7 day key');
   assert.strictEqual(savedRaid.raid.runDamage, snap.runDamage);
   assert.strictEqual(context._savePosts, savePostsBefore, 'Raid save must not POST /api/game/save');
@@ -997,6 +997,141 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
     e2e_raid = subprocess.run(["node", "-e", node_raid_e2e, str(cfg_tmp)], capture_output=True, text=True)
     cfg_tmp.unlink(missing_ok=True)
     assert e2e_raid.returncode == 0 and "RAID_E2E_OK" in e2e_raid.stdout, f"Node Raid E2E failed: {e2e_raid.stdout} {e2e_raid.stderr}"
+
+    # Solo archive E2E: events hub (both tabs), solo start, kent checkpoint + campfire,
+    # boss finish with rewards, and resume restoring kents/items/hero HP.
+    node_solo_e2e = r"""
+const fs = require('fs');
+const assert = require('assert');
+const vm = require('vm');
+const html = fs.readFileSync('static/game/index.html', 'utf8');
+const ids = [...html.matchAll(/id="([^"]+)"/g)].map(m => m[1]);
+const initClasses = {};
+for (const tag of html.matchAll(/<[^>]+id="([^"]+)"[^>]*>/g)) {
+  const cm = tag[0].match(/class="([^"]+)"/);
+  if (cm) initClasses[tag[1]] = cm[1].split(/\s+/).filter(Boolean);
+}
+const elements = {};
+function makeEl(id) {
+  return {
+    id, classList: { _set: new Set(initClasses[id] || []),
+      add(...c){ c.forEach(x=>this._set.add(x)); }, remove(...c){ c.forEach(x=>this._set.delete(x)); },
+      toggle(x, force){ const on = force !== undefined ? Boolean(force) : !this._set.has(x); if (on) this._set.add(x); else this._set.delete(x); return on; },
+      contains(x){ return this._set.has(x); } },
+    style: {}, dataset: {}, children: [], _innerHTML: '',
+    set innerHTML(v){ this._innerHTML = v; this.children = []; }, get innerHTML(){ return this._innerHTML; },
+    textContent: '', disabled: false, src: '', value: '', offsetWidth: 100,
+    getBoundingClientRect(){ return { left: 40, top: 320, width: 112, height: 146, bottom: 466, right: 152 }; },
+    appendChild(c){ this.children.push(c); return c; }, remove(){}, onclick: null
+  };
+}
+ids.forEach(id => elements[id] = makeEl(id));
+const listeners = {};
+const cfgJson = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
+const vladCfg = (cfgJson.raid_events || []).find(e => e.id === 'vlad_husband');
+const itemId = cfgJson.items[0].id;
+let soloRunState = { kents_killed: 0, phase_index: 0, boss_hp: null, hero_hp: null, items: [] };
+let progressCalls = 0, finishCalls = 0, lastProgress = null, lastFinish = null;
+const hubPayload = {
+  ok: true,
+  active: [{ event_id: 'sonya_syphilis', title: 'Бывшая Артёма', boss_name: 'Соня Сифилисная', max_hp: 600000, current_hp: 600000, status: 'active', kent_count: 4, solo_config: { hp: 1800, kent_count: 5, clear_tugriki: 700 }, leaderboard: [{ rank: 1, user_id: 10, display_name: 'Топ1', username: 't1', total_damage: 120000, kents_killed: 8 }], my: { completions_count: 1, run_state: null } }],
+  archive: [{ event_id: 'vlad_husband', title: 'Бывший Муж Риты', boss_name: 'Владосос', max_hp: 500000, current_hp: 0, status: 'archived', kent_count: 5, solo_config: { hp: 1800, kent_count: 5, clear_tugriki: 700 }, hall_of_fame: [{ rank: 1, user_id: 10, display_name: 'Топ1', username: 't1', total_damage: 120000 }, { rank: 2, user_id: 20, display_name: 'Топ2', username: 't2', total_damage: 80000 }, { rank: 3, user_id: 30, display_name: 'Топ3', username: 't3', total_damage: 50000 }], my: { completions_count: 1, run_state: null } }]
+};
+const context = {
+  console, setTimeout: (fn) => { if (typeof fn === 'function') fn(); return 1; }, clearTimeout: () => {},
+  URLSearchParams: class { get(){ return 'tok'; } },
+  localStorage: { _s: {}, getItem(k){ return Object.prototype.hasOwnProperty.call(this._s,k)?this._s[k]:null; }, setItem(k,v){ this._s[k]=String(v); }, removeItem(k){ delete this._s[k]; } },
+  fetch: async (url, opts) => {
+    if (url.includes('/api/game/config')) return { json: async () => ({ ok: true, player: { user_id: 1, username: 'u', display_name: 'Руся', stats: null }, raid: null, raid_participant: null, raid_leaderboard: [], game: cfgJson, leaderboard: [] }) };
+    if (url.includes('/api/game/events/hub')) return { json: async () => hubPayload };
+    if (url.includes('/api/game/raid/solo/start')) return { json: async () => ({ ok: true, run: { run_state: { ...soloRunState }, completions_count: 0 } }) };
+    if (url.includes('/api/game/raid/solo/progress')) {
+      progressCalls += 1; lastProgress = JSON.parse(opts.body);
+      soloRunState = { kents_killed: lastProgress.kents_killed, phase_index: lastProgress.phase_index, boss_hp: lastProgress.boss_hp, hero_hp: lastProgress.hero_hp, items: lastProgress.items };
+      return { json: async () => ({ ok: true, run: { run_state: { ...soloRunState }, completions_count: 0 } }) };
+    }
+    if (url.includes('/api/game/raid/solo/finish')) {
+      finishCalls += 1; lastFinish = JSON.parse(opts.body);
+      return { json: async () => ({ ok: true, rewards: { xp: 120, tugriki: 800, clear_bonus: 700 }, completions_count: 1 }) };
+    }
+    return { json: async () => ({ ok: true, leaderboard: [] }) };
+  },
+  document: {
+    getElementById: (id) => elements[id] || (elements[id] = makeEl(id)),
+    createElement: (tag) => makeEl(tag),
+    querySelectorAll: () => [],
+    hidden: false,
+    body: { classList: makeEl('body').classList },
+    documentElement: { style: { _vars: {}, setProperty(k,v){ this._vars[k]=v; } } },
+    addEventListener: () => {}
+  },
+  window: { location: { search: '?token=tok' }, innerWidth: 360, innerHeight: 680, addEventListener: (ev, fn) => { listeners[ev] = fn; } }
+};
+context.window.document = context.document;
+context.globalThis = context;
+vm.runInNewContext(fs.readFileSync('static/game/sfx.js', 'utf8'), context);
+for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'battle.js', 'events_hub.js', 'profile_tree.js', 'shop_cases.js', 'boot.js']) { vm.runInNewContext(fs.readFileSync('static/game/js/' + mf, 'utf8'), context); }
+const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+(async () => {
+  await listeners['DOMContentLoaded']();
+
+  // 1) Hub renders both tabs (active Sonya + archive Vlad frozen Top-3).
+  await vm.runInNewContext('showEventsHub()', context);
+  assert.ok(elements['screen-events'].classList.contains('active'), 'Expected events screen');
+  assert.ok(elements['events-hub-body'].innerHTML.includes('Соня Сифилисная'), 'Active tab must show Sonya');
+  vm.runInNewContext('setEventsHubTab("archive")', context);
+  assert.ok(elements['events-hub-body'].innerHTML.includes('Владосос'), 'Archive tab must show Vlad');
+  assert.ok(elements['events-hub-body'].innerHTML.includes('Неизменяемый Топ-3'), 'Archive must show frozen Top-3 caption');
+  assert.ok(elements['events-hub-body'].innerHTML.includes('ПЕРЕПРОЙТИ В СОЛО'), 'Archive must offer solo replay');
+
+  // 2) Start solo run from hub: Artem, vlad roster, 1800 HP pool.
+  await vm.runInNewContext('startSoloFromHub("vlad_husband")', context);
+  assert.strictEqual(vm.runInNewContext('state.mode', context), 'raid');
+  assert.strictEqual(vm.runInNewContext('!!state.raid.isSolo', context), true, 'Solo flag must be set');
+  assert.strictEqual(vm.runInNewContext('state.heroId', context), 'artem');
+  assert.strictEqual(vm.runInNewContext('state.raid.kentsKilled', context), 0);
+  assert.strictEqual(vm.runInNewContext('state.raid.soloCfg.hp', context), 1800);
+  assert.strictEqual(elements['boss-name'].textContent, 'Жора', 'Solo uses fixed vlad roster order');
+
+  // 3) Force-kill a kent -> checkpoint POST + item/campfire reward screen.
+  vm.runInNewContext('state.hero.hp = state.hero.maxHp = 999; state.boss.hp = 0; checkBattleOutcome(0);', context);
+  await flush();
+  assert.ok(progressCalls >= 1, 'Kent death must POST solo progress checkpoint');
+  assert.strictEqual(lastProgress.kents_killed, 1);
+  assert.strictEqual(lastProgress.boss_hp, null, 'Kent checkpoint has no boss hp');
+  assert.ok(elements['screen-reward'].classList.contains('active'), 'Expected item reward screen after kent');
+  const rewardText = elements['reward-options'].children.map((c) => String(c.innerHTML || '')).join(' ');
+  assert.ok(rewardText.includes('Костёр'), 'Solo reward must offer campfire');
+  assert.ok(rewardText.includes('Убрать слабую карту'), 'Solo reward must offer deck thinning');
+
+  // 4) Campfire returns to battle and next kent spawns.
+  const campBtn = elements['reward-options'].children.find((c) => String(c.innerHTML || '').includes('Костёр'));
+  campBtn.onclick();
+  assert.ok(elements['screen-battle'].classList.contains('active'), 'Campfire must return to battle');
+  assert.strictEqual(elements['boss-name'].textContent, 'Лёша', 'Next vlad kent after reward');
+
+  // 5) Force boss phase and win -> finish POST won:true + rewards + completions.
+  vm.runInNewContext('state.raid.kentsKilled = state.raid.soloCfg.kent_count; startRaidEncounter(false); state.boss.hp = 0; checkBattleOutcome(0);', context);
+  await flush();
+  assert.ok(finishCalls >= 1, 'Boss death must POST solo finish');
+  assert.strictEqual(lastFinish.won, true, 'Finish must report won:true');
+  assert.ok(elements['screen-end'].classList.contains('active'), 'Expected end screen after solo win');
+  assert.ok(elements['end-desc'].textContent.includes('XP') && elements['end-desc'].textContent.includes('Тугр'), 'End screen must show rewards');
+  assert.ok(elements['end-desc'].textContent.includes('Закрытий: 1'), 'End screen must show completions count');
+
+  // 6) Resume restores kents, items and hero HP from server run_state.
+  soloRunState = { kents_killed: 2, phase_index: 0, boss_hp: null, hero_hp: 42, items: [itemId] };
+  await vm.runInNewContext('startSoloFromHub("vlad_husband")', context);
+  assert.strictEqual(vm.runInNewContext('state.raid.kentsKilled', context), 2, 'Resume must restore kents killed');
+  assert.strictEqual(vm.runInNewContext('state.hero.hp', context), 42, 'Resume must restore hero HP');
+  assert.ok(vm.runInNewContext('(state.items || []).includes(' + JSON.stringify(itemId) + ')', context), 'Resume must restore run items');
+  console.log('SOLO_E2E_OK');
+})();
+"""
+    cfg_tmp.write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
+    e2e_solo = subprocess.run(["node", "-e", node_solo_e2e, str(cfg_tmp)], capture_output=True, text=True)
+    cfg_tmp.unlink(missing_ok=True)
+    assert e2e_solo.returncode == 0 and "SOLO_E2E_OK" in e2e_solo.stdout, f"Node Solo E2E failed: {e2e_solo.stdout} {e2e_solo.stderr}"
     print("[4/6] NODE JS SYNTAX & HEADLESS E2E OK")
 else:
     print("[4/6] SKIP NODE (not installed)")
@@ -1336,21 +1471,21 @@ try:
     database.save_game_deck(333, '{"cards":[],"legendary":null}')
     assert database.get_game_deck(333) == '{"cards":[],"legendary":null}'
     assert database.get_game_run(-333) is None, "Decks must live in player_decks, not game_saves"
-    rp_1 = database.get_raid_participant("vlad_husband", 444, create_if_missing=True, username="p4", display_name="Игрок 4")
-    assert rp_1 and len(rp_1["kent_order"]) >= 19 and rp_1["kents_killed"] == 0
-    rp_1_again = database.get_raid_participant("vlad_husband", 444)
+    rp_1 = database.get_raid_participant("sonya_syphilis", 444, create_if_missing=True, username="p4", display_name="Игрок 4")
+    assert rp_1 and len(rp_1["kent_order"]) >= 15 and rp_1["kents_killed"] == 0
+    rp_1_again = database.get_raid_participant("sonya_syphilis", 444)
     assert rp_1_again["kent_order"] == rp_1["kent_order"], "Player kent_order must persist identically in DB"
-    sync_1 = database.sync_raid_damage("vlad_husband", 444, "p4", "Игрок 4", run_damage=30000, kents_killed=2, card_levels={"chair_pgvgv": 3}, extra_cards=["coffee_energy"])
+    sync_1 = database.sync_raid_damage("sonya_syphilis", 444, "p4", "Игрок 4", run_damage=30000, kents_killed=2, card_levels={"chair_pgvgv": 3}, extra_cards=["coffee_energy"])
     assert sync_1["kents_killed"] == 2 and sync_1["participant"]["kent_order"] == rp_1["kent_order"]
     assert sync_1["participant"]["raid_progress"]["card_levels"]["chair_pgvgv"] == 3
-    sync_2 = database.sync_raid_damage("vlad_husband", 444, "p4", "Игрок 4", run_damage=1000, kents_killed=0)
+    sync_2 = database.sync_raid_damage("sonya_syphilis", 444, "p4", "Игрок 4", run_damage=1000, kents_killed=0)
     assert sync_2["kents_killed"] == 2, "Cumulative kents_killed must not regress when new run starts"
     assert sync_2["participant"]["raid_progress"]["card_levels"]["chair_pgvgv"] == 3, "Saved card upgrades must survive new runs"
     with sqlite3.connect(database.DB_PATH) as conn_t:
         excess_prog = json.dumps({"roulette_history": ["max_hp_15", "dmg_pct_20", "dmg_pct_20", "crit_15"], "bonuses": {}, "card_levels": {}, "extra_cards": []})
-        conn_t.execute("UPDATE raid_participants SET raid_state_json = ? WHERE event_id = 'vlad_husband' AND user_id = 444;", (excess_prog,))
+        conn_t.execute("UPDATE raid_participants SET raid_state_json = ? WHERE event_id = 'sonya_syphilis' AND user_id = 444;", (excess_prog,))
         conn_t.commit()
-    rp_trimmed = database.get_raid_participant("vlad_husband", 444)
+    rp_trimmed = database.get_raid_participant("sonya_syphilis", 444)
     assert rp_trimmed["trimmed_roulettes"] == 2 and len(rp_trimmed["raid_progress"]["roulette_history"]) == 2
     assert sum(rp_trimmed["raid_progress"]["bonuses"].values()) > 0, "Expected bonuses recomputed after excess roulette trim"
     all_uids = database.get_all_game_player_ids()
@@ -1610,6 +1745,8 @@ def test_raid_admin_damage_and_inactive_sync():
     try:
         database.DB_PATH = tmp_db
         database.init_db()
+        # Архивный Владосос: для проверки админ-урона временно возвращаем ивент в активные.
+        database.set_event_status("vlad_husband", "active")
         database.sync_raid_damage("vlad_husband", 701, "r1", "Рейдер", run_damage=5000, kents_killed=1)
         database.admin_set_raid_participant_damage("vlad_husband", 701, 12345)
         part = database.get_raid_participant("vlad_husband", 701)

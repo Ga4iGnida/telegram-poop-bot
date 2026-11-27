@@ -222,7 +222,82 @@ _META_TABLES_DDL = [
         PRIMARY KEY (user_id, slot)
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS raid_solo_runs (
+        user_id BIGINT,
+        event_id TEXT,
+        run_state TEXT DEFAULT '{}',
+        completions_count INTEGER DEFAULT 0,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, event_id)
+    )
+    """,
 ]
+
+
+def _raid_hall_of_fame_json(event_id: str) -> str:
+    """Топ-3 участников ивента для вечной заморозки (total_damage DESC, best_run DESC, user_id ASC)."""
+    rows = _db_run(
+        """
+            SELECT user_id, username, display_name, total_damage FROM raid_participants
+            WHERE event_id = %s AND total_damage > 0
+            ORDER BY total_damage DESC, best_run_damage DESC, user_id ASC LIMIT 3;
+        """,
+        """
+            SELECT user_id, username, display_name, total_damage FROM raid_participants
+            WHERE event_id = ? AND total_damage > 0
+            ORDER BY total_damage DESC, best_run_damage DESC, user_id ASC LIMIT 3;
+        """,
+        (event_id,),
+        fetch=True,
+    ) or []
+    return json.dumps(
+        [
+            {
+                "rank": idx,
+                "user_id": int(r[0]),
+                "username": r[1] or "",
+                "display_name": r[2] or "Игрок",
+                "total_damage": int(r[3] or 0),
+            }
+            for idx, r in enumerate(rows, 1)
+        ],
+        ensure_ascii=False,
+    )
+
+
+def _migrate_raid_archive():
+    """Однократная архивация Владососа с заморозкой Зала Славы.
+
+    WHERE отсекает уже архивные строки, поэтому повторные рестарты (и админ-сбросы
+    рейда) не перемораживают Top-3 заново.
+    """
+    sonya = _db_run(
+        "SELECT 1 FROM raid_events WHERE event_id = %s;",
+        "SELECT 1 FROM raid_events WHERE event_id = ?;",
+        ("sonya_syphilis",),
+        fetch=True,
+    )
+    if not sonya:
+        return
+    frozen = _raid_hall_of_fame_json("vlad_husband")
+    _db_run(
+        """
+            UPDATE raid_events SET status = 'archived', active = 0,
+                hall_of_fame = CASE WHEN hall_of_fame IS NULL OR hall_of_fame IN ('', '[]')
+                    THEN %s ELSE hall_of_fame END,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE event_id = %s AND (status IS NULL OR status != 'archived' OR active = 1);
+        """,
+        """
+            UPDATE raid_events SET status = 'archived', active = 0,
+                hall_of_fame = CASE WHEN hall_of_fame IS NULL OR hall_of_fame IN ('', '[]')
+                    THEN ? ELSE hall_of_fame END,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE event_id = ? AND (status IS NULL OR status != 'archived' OR active = 1);
+        """,
+        (frozen, "vlad_husband"),
+    )
 
 
 def init_db():
@@ -338,9 +413,17 @@ def init_db():
                     cur.execute("ALTER TABLE raid_participants ADD COLUMN IF NOT EXISTS unlocked_pct INTEGER DEFAULT 100;")
                     cur.execute("ALTER TABLE raid_participants ADD COLUMN IF NOT EXISTS kent_order TEXT DEFAULT '';")
                     cur.execute("ALTER TABLE raid_participants ADD COLUMN IF NOT EXISTS raid_state_json TEXT DEFAULT '';")
+                    cur.execute("ALTER TABLE raid_events ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active';")
+                    cur.execute("ALTER TABLE raid_events ADD COLUMN IF NOT EXISTS hall_of_fame TEXT DEFAULT '[]';")
+                    cur.execute("ALTER TABLE raid_events ADD COLUMN IF NOT EXISTS solo_config TEXT DEFAULT '{}';")
                     cur.execute("""
                         INSERT INTO raid_events (event_id, active, title, boss_name, max_hp, current_hp)
                         VALUES ('vlad_husband', 1, 'Бывший Муж Риты', 'Владосос', 500000, 500000)
+                        ON CONFLICT (event_id) DO NOTHING;
+                    """)
+                    cur.execute("""
+                        INSERT INTO raid_events (event_id, active, title, boss_name, max_hp, current_hp)
+                        VALUES ('sonya_syphilis', 1, 'Бывшая Артёма', 'Соня Сифилисная', 600000, 600000)
                         ON CONFLICT (event_id) DO NOTHING;
                     """)
                     cur.execute("""
@@ -467,6 +550,17 @@ def init_db():
                 INSERT OR IGNORE INTO raid_events (event_id, active, title, boss_name, max_hp, current_hp)
                 VALUES ('vlad_husband', 1, 'Бывший Муж Риты', 'Владосос', 500000, 500000)
             """)
+            re_cols = {r[1] for r in conn.execute("PRAGMA table_info(raid_events)").fetchall()}
+            if "status" not in re_cols:
+                conn.execute("ALTER TABLE raid_events ADD COLUMN status TEXT DEFAULT 'active'")
+            if "hall_of_fame" not in re_cols:
+                conn.execute("ALTER TABLE raid_events ADD COLUMN hall_of_fame TEXT DEFAULT '[]'")
+            if "solo_config" not in re_cols:
+                conn.execute("ALTER TABLE raid_events ADD COLUMN solo_config TEXT DEFAULT '{}'")
+            conn.execute("""
+                INSERT OR IGNORE INTO raid_events (event_id, active, title, boss_name, max_hp, current_hp)
+                VALUES ('sonya_syphilis', 1, 'Бывшая Артёма', 'Соня Сифилисная', 600000, 600000)
+            """)
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS raid_daily (
                     event_id TEXT,
@@ -499,6 +593,11 @@ def init_db():
                 conn.execute("ALTER TABLE player_talents ADD COLUMN ascendancy_map TEXT DEFAULT '{}'")
             conn.commit()
         logging.info("📁 SQLite: таблицы готовы.")
+
+    try:
+        _migrate_raid_archive()
+    except Exception as e:
+        logging.error(f"Ошибка миграции архива ивентов: {e}")
 
     # Создаём базовые профили для Лизы (@gromovae1v) и Тани (@durman_zxz)
     from .bot_admin import get_target_profile, create_target_profile

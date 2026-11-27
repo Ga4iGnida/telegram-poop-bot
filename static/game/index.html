@@ -168,11 +168,12 @@
           <button id="btn-raid-event" class="btn-secondary btn-raid-event"><span class="btn-ico"><img src="/game/assets/icons/icon_crown.png" class="px-ico-md" alt="" /></span><span id="btn-raid-label">ИВЕНТ: БЫВШИЙ МУЖ РИТЫ</span></button>
           <div id="menu-raid-bar" class="menu-raid-bar">
             <div class="menu-raid-meta">
-              <span id="menu-raid-title">Владосос 20/10</span>
-              <span id="menu-raid-hp-txt">500 000 / 500 000</span>
+              <span id="menu-raid-title">Соня Сифилисная</span>
+              <span id="menu-raid-hp-txt">600 000 / 600 000</span>
             </div>
             <div class="hp-bar-wrap raid-hp-mini"><div id="menu-raid-hp-fill" class="hp-fill hp-boss"></div></div>
           </div>
+          <button id="btn-events-hub" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_trophy.png" class="px-ico-md" alt="" /></span><span>ИВЕНТЫ · АРХИВ</span></button>
           <button id="btn-endless" class="btn-secondary btn-endless"><span class="btn-ico"><img src="/game/assets/icons/icon_rage.png" class="px-ico-md" alt="" /></span><span>БЕСКОНЕЧНЫЙ РЕЖИМ</span></button>
           <div class="menu-row-2">
             <button id="btn-deckbuilder" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_shield.png" class="px-ico-md" alt="" /></span><span id="btn-deck-label">КОЛОДА (10/10)</span></button>
@@ -240,7 +241,7 @@
       </div>
       <div id="story-tabs" class="db-tabs">
         <button class="db-filter-btn active" data-story-tab="main">ОСНОВНОЙ СЮЖЕТ</button>
-        <button class="db-filter-btn" data-story-tab="raid">ИВЕНТ: МУЖ РИТЫ</button>
+        <button class="db-filter-btn" data-story-tab="raid">ИВЕНТ</button>
       </div>
       <div id="story-chronicle-list" class="scroll-list"></div>
     </section>
@@ -253,7 +254,7 @@
       </div>
       <div id="dossier-tabs" class="db-tabs">
         <button class="db-filter-btn active" data-dossier-tab="main">ОСНОВНОЕ ДОСЬЕ</button>
-        <button class="db-filter-btn" data-dossier-tab="raid">ИВЕНТ: МУЖ РИТЫ</button>
+        <button class="db-filter-btn" data-dossier-tab="raid">ИВЕНТ</button>
       </div>
       <div id="dossier-list" class="scroll-list"></div>
     </section>
@@ -267,9 +268,22 @@
       <div id="lb-tabs" class="lb-tabs">
         <button class="db-filter-btn active" data-lbtab="global">Сюжет</button>
         <button class="db-filter-btn" data-lbtab="endless">Бесконечный</button>
-        <button class="db-filter-btn" data-lbtab="raid">Рейд: Владосос</button>
+        <button class="db-filter-btn" data-lbtab="raid">Рейд</button>
       </div>
       <div id="leaderboard-list" class="scroll-list"></div>
+    </section>
+
+    <!-- SCREEN 3B: EVENTS HUB -->
+    <section id="screen-events" class="screen">
+      <div class="panel-header">
+        <h2><img src="/game/assets/icons/icon_crown.png" class="px-ico-lg" alt="" /> ИВЕНТЫ</h2>
+        <button class="btn-small" data-goto="menu">← Назад</button>
+      </div>
+      <div id="events-tabs" class="lb-tabs">
+        <button class="db-filter-btn active" data-events-tab="active">Активный ивент</button>
+        <button class="db-filter-btn" data-events-tab="archive">Архив</button>
+      </div>
+      <div id="events-hub-body" class="scroll-list"></div>
     </section>
 
     <!-- SCREEN 4: BATTLE ARENA -->
@@ -402,25 +416,29 @@
     <div id="modal-raid-tut" class="modal hidden">
       <div class="modal-box">
         <div class="modal-head">
-          <h3><img src="/game/assets/icons/icon_crown.png" class="px-ico-md" alt="" /> ПРАВИЛА ИВЕНТА: ВЛАДОСОС</h3>
+          <h3><img src="/game/assets/icons/icon_crown.png" class="px-ico-md" alt="" /> ПРАВИЛА ИВЕНТА</h3>
           <button id="btn-close-raid-tut" class="btn-small">X</button>
         </div>
         <div class="enemy-moves-list" style="gap:8px;margin-top:6px;">
           <div class="dossier-item">
             <strong>1. Общий босс и рейтинг</strong>
-            <div class="muted">У Владососа 500 000 общего HP и 5 фаз (смена каждые 20%). В рейтинг за день (UTC+7) идёт твой <b>максимальный урон за один заход</b>.</div>
+            <div class="muted">У босса ивента общий HP-пул и 5 фаз (смена каждые 20%). В рейтинг за день (UTC+7) идёт твой <b>максимальный урон за один заход</b>.</div>
           </div>
           <div class="dossier-item">
             <strong>2. Глобальные кенты и рулетка</strong>
-            <div class="muted">Каждые 5% снятого HP Владососа открывается глобальный кент (случайный порядок в БД для каждого игрока). Если есть непобитые кенты — сначала бьёшь кента, потом 5 ходов Владососа и снова кент. Победа над кентом запускает рулетку и выбор карты.</div>
+            <div class="muted">По мере снятия HP общего пула открываются глобальные кенты (случайный порядок в БД для каждого игрока). Если есть непобитые кенты — сначала бьёшь кента, потом 5 ходов босса и снова кент. Победа над кентом запускает рулетку и выбор карты.</div>
           </div>
           <div class="dossier-item">
             <strong>3. Выбор карты каждые 5 ходов</strong>
-            <div class="muted">Каждые 5 ходов боя с Владососом открывается меню выбора новой карты (сразу попадает в добор), прокачки или отдыха.</div>
+            <div class="muted">Каждые 5 ходов боя с боссом открывается меню выбора новой карты (сразу попадает в добор), прокачки или отдыха.</div>
           </div>
           <div class="dossier-item">
             <strong>4. Бонус без подруг (+1% за подругу)</strong>
             <div class="muted">За каждый ход без вызова Лизы или Риты урон растёт на <b>+1% за каждую неиспользованную подругу</b>. При первом использовании любой подружки бонус сбрасывается до <b>0%</b>!</div>
+          </div>
+          <div class="dossier-item">
+            <strong>5. Архив в соло</strong>
+            <div class="muted">Прошлый ивент можно перепройти одному в разделе «ИВЕНТЫ · АРХИВ»: HP босса 1 800, 5 кентов и чекпойнты прогресса. Забег занимает 30–40 минут.</div>
           </div>
         </div>
         <button id="btn-raid-tut-go" class="btn-primary" style="width:100%;margin-top:10px;">ПОНЯТНО, В БОЙ!</button>
@@ -717,25 +735,26 @@
   <div id="modal-raid-victory" class="modal modal-raid-victory hidden">
     <div id="crown-burst-layer" class="crown-burst-layer" aria-hidden="true"></div>
     <div class="modal-box raid-victory-box">
-      <div class="poster-tag">ИВЕНТ ПРОЙДЕН · 0% HP ВЛАДОСОСА</div>
+      <div class="poster-tag">ИВЕНТ ПРОЙДЕН · БОСС ПОВЕРЖЕН</div>
       <div class="raid-victory-hero-wrap">
         <img src="/game/assets/icons/icon_crown.png" class="raid-victory-crown-hero" alt="Корона" />
       </div>
-      <h2>ВЛАДОСОС 20/10 ОПУЩЕН!</h2>
+      <h2>РЕЙД-БОСС ОПУЩЕН!</h2>
       <p class="muted">Общий рейд-босс повержен! Топ-3 героев по урону за рейд:</p>
       <div id="raid-victory-top3" class="raid-victory-top3"></div>
       <button id="btn-close-raid-victory" class="btn-primary raid-victory-close-btn">НАЗАД В МЕНЮ</button>
     </div>
   </div>
 
-  <script src="/game/sfx.js?v=20261128_3"></script>
-  <script src="/game/js/state_vfx.js?v=20261128_3"></script>
-  <script src="/game/js/story_dossier.js?v=20261128_3"></script>
-  <script src="/game/js/deck.js?v=20261128_3"></script>
-  <script src="/game/js/raid.js?v=20261128_3"></script>
-  <script src="/game/js/battle.js?v=20261128_3"></script>
-  <script src="/game/js/profile_tree.js?v=20261128_3"></script>
-  <script src="/game/js/shop_cases.js?v=20261128_3"></script>
-  <script src="/game/js/boot.js?v=20261128_3"></script>
+  <script src="/game/sfx.js?v=20261128_4"></script>
+  <script src="/game/js/state_vfx.js?v=20261128_4"></script>
+  <script src="/game/js/story_dossier.js?v=20261128_4"></script>
+  <script src="/game/js/deck.js?v=20261128_4"></script>
+  <script src="/game/js/raid.js?v=20261128_4"></script>
+  <script src="/game/js/battle.js?v=20261128_4"></script>
+  <script src="/game/js/events_hub.js?v=20261128_4"></script>
+  <script src="/game/js/profile_tree.js?v=20261128_4"></script>
+  <script src="/game/js/shop_cases.js?v=20261128_4"></script>
+  <script src="/game/js/boot.js?v=20261128_4"></script>
 </body>
 </html>

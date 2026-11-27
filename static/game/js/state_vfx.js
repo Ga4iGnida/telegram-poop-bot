@@ -290,7 +290,8 @@ const screens = {
   end: $("screen-end"),
   profile: $("screen-profile"),
   shop: $("screen-shop"),
-  achievements: $("screen-achievements")
+  achievements: $("screen-achievements"),
+  events: $("screen-events")
 };
 
 function syncMusicMood(screenName = null) {
@@ -543,14 +544,14 @@ function collectPreloadUrls() {
     "poop", "rage", "settings", "shield", "sound", "sound_off", "sword", "trophy"
   ];
   icons.forEach((ic) => urls.add(`/game/assets/icons/icon_${ic}.png`));
-  if (CONFIG && CONFIG.raid_event) {
-    if (CONFIG.raid_event.boss && CONFIG.raid_event.boss.art) urls.add(CONFIG.raid_event.boss.art);
-    if (CONFIG.raid_event.boss && CONFIG.raid_event.boss.phases) {
-      CONFIG.raid_event.boss.phases.forEach((p) => { if (p && p.art) urls.add(p.art); });
-    }
-    if (CONFIG.raid_event.secret_ult && CONFIG.raid_event.secret_ult.art) urls.add(CONFIG.raid_event.secret_ult.art);
-    (CONFIG.raid_event.kents || []).forEach((k) => { if (k && k.art) urls.add(k.art); });
-  }
+  const raidEvs = (CONFIG && Array.isArray(CONFIG.raid_events)) ? CONFIG.raid_events : (CONFIG && CONFIG.raid_event ? [CONFIG.raid_event] : []);
+  raidEvs.forEach((rev) => {
+    if (!rev) return;
+    if (rev.boss && rev.boss.art) urls.add(rev.boss.art);
+    (rev.boss && rev.boss.phases ? rev.boss.phases : []).forEach((p) => { if (p && p.art) urls.add(p.art); });
+    if (rev.secret_ult && rev.secret_ult.art) urls.add(rev.secret_ult.art);
+    (rev.kents || []).forEach((k) => { if (k && k.art) urls.add(k.art); });
+  });
   if (CONFIG && CONFIG.cards) {
     Object.values(CONFIG.cards).forEach((c) => { if (c && c.art) urls.add(c.art); });
   }

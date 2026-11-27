@@ -15,6 +15,8 @@ from game_data import (
     verify_game_token,
     get_client_game_config,
     get_admin_settings,
+    RAID_EVENTS,
+    ITEMS,
 )
 from database import (
     is_postgres,
@@ -36,6 +38,11 @@ from database import (
     save_raid_progress_state,
     sync_raid_damage,
     get_raid_leaderboard,
+    get_active_event_id,
+    get_raid_solo_run,
+    start_raid_solo_run,
+    save_raid_solo_progress,
+    finish_raid_solo_run,
 )
 
 from routes.api_meta import build_meta_bundle, register_meta_routes
@@ -74,6 +81,32 @@ def _is_admin_http_request(request) -> bool:
             return True
     payload = verify_game_token(token)
     return bool(payload and _m()._is_admin_identity(payload.get("uid"), str(payload.get("un", ""))))
+
+
+def _resolve_event_id(raw) -> str | None:
+    """Пустой event_id → активный ивент; неизвестный — None (роут отдаёт 400)."""
+    eid = str(raw or "").strip()
+    if not eid:
+        return get_active_event_id()
+    return eid if eid in RAID_EVENTS else None
+
+
+def _clamp_solo_payload(event_id: str, data: dict) -> dict:
+    """Валидация чекпойнта соло-забега по статик-конфигу ивента (суммоны/предметы не читерские)."""
+    cfg = RAID_EVENTS[event_id]
+    solo = cfg.get("solo_config") or {}
+    kent_count = int(solo.get("kent_count") or len(cfg.get("kents") or []))
+    boss_hp_cap = int(solo.get("hp") or 0) or 999999
+    valid_items = {str(it.get("id")) for it in ITEMS}
+    raw_items = data.get("items")
+    items = [str(x) for x in raw_items if str(x) in valid_items][:25] if isinstance(raw_items, list) else []
+    return {
+        "kents_killed": _safe_int(data.get("kents_killed"), 0, kent_count, 0),
+        "phase_index": _safe_int(data.get("phase_index"), 0, 5, 0),
+        "boss_hp": _safe_int(data.get("boss_hp"), 0, boss_hp_cap, 0),
+        "hero_hp": _safe_int(data.get("hero_hp"), 0, 99999, 0),
+        "items": items,
+    }
 
 
 def _safe_int(val, lo: int, hi: int, default: int = 0) -> int:
@@ -171,6 +204,9 @@ async def game_index_handler(request):
 
 async def game_config_api(request):
     token = request.query.get("token", "")
+    event_id = _resolve_event_id(request.query.get("event_id"))
+    if not event_id:
+        return web.json_response({"ok": False, "error": "bad_event"}, status=400)
     user_payload = verify_game_token(token)
 
     def _build_payload():
@@ -213,15 +249,15 @@ async def game_config_api(request):
             },
             "saved_run": saved_run,
             "custom_deck": custom_deck,
-            "raid": get_raid_event("vlad_husband"),
+            "raid": get_raid_event(event_id),
             "raid_participant": get_raid_participant(
-                "vlad_husband",
+                event_id,
                 uid,
                 create_if_missing=True,
                 username=un,
                 display_name=user_payload.get("fn", "Игрок") if user_payload else "Игрок",
             ) if uid else None,
-            "raid_leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
+            "raid_leaderboard": get_raid_leaderboard(event_id, limit=50),
             "game": get_client_game_config(),
             "meta": build_meta_bundle(uid) if uid else None,
             "leaderboard": get_game_leaderboard(limit=50),
@@ -264,14 +300,18 @@ async def game_save_api(request):
 
 
 async def game_leaderboard_api(request):
+    event_id = _resolve_event_id(request.query.get("event_id"))
+    if not event_id:
+        return web.json_response({"ok": False, "error": "bad_event"}, status=400)
+
     def _load():
         lb_meta = get_game_leaderboard_meta(None)
         return {
             "ok": True,
             "leaderboard": get_game_leaderboard(limit=50),
             "endless_leaderboard": get_endless_leaderboard(limit=50),
-            "raid": get_raid_event("vlad_husband"),
-            "raid_leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
+            "raid": get_raid_event(event_id),
+            "raid_leaderboard": get_raid_leaderboard(event_id, limit=50),
             "total_players": lb_meta["total_players"],
             "player_rank": None
         }
@@ -422,15 +462,18 @@ async def game_deck_api(request):
 
 async def game_raid_state_api(request):
     token = request.query.get("token", "")
+    event_id = _resolve_event_id(request.query.get("event_id"))
+    if not event_id:
+        return web.json_response({"ok": False, "error": "bad_event"}, status=400)
     user_payload = verify_game_token(token)
     uid = int(user_payload["uid"]) if user_payload and user_payload.get("uid") else 0
     un = str(user_payload.get("un", "")) if user_payload else ""
     fn = str(user_payload.get("fn", "Игрок")) if user_payload else "Игрок"
     return web.json_response({
         "ok": True,
-        "raid": get_raid_event("vlad_husband"),
-        "participant": get_raid_participant("vlad_husband", uid, create_if_missing=True, username=un, display_name=fn) if uid else None,
-        "leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
+        "raid": get_raid_event(event_id),
+        "participant": get_raid_participant(event_id, uid, create_if_missing=True, username=un, display_name=fn) if uid else None,
+        "leaderboard": get_raid_leaderboard(event_id, limit=50),
     })
 
 
@@ -443,6 +486,9 @@ async def game_raid_sync_api(request):
         return web.json_response({"ok": False, "error": "bad_json"}, status=400)
     if not isinstance(data, dict):
         return web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    event_id = _resolve_event_id(data.get("event_id"))
+    if not event_id:
+        return web.json_response({"ok": False, "error": "bad_event"}, status=400)
     token = str(data.get("token", ""))
     user_payload = verify_game_token(token)
     if not user_payload or not user_payload.get("uid"):
@@ -459,8 +505,8 @@ async def game_raid_sync_api(request):
     except Exception:
         pass
     if _is_leaderboard_frozen():
-        ev = get_raid_event("vlad_husband")
-        part = get_raid_participant("vlad_husband", uid, create_if_missing=False)
+        ev = get_raid_event(event_id)
+        part = get_raid_participant(event_id, uid, create_if_missing=False)
         return web.json_response({
             "ok": True,
             "frozen": True,
@@ -469,7 +515,7 @@ async def game_raid_sync_api(request):
             "today_best_damage": part["today_best_damage"] if part else 0,
             "delta": 0,
             "participant": part,
-            "leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
+            "leaderboard": get_raid_leaderboard(event_id, limit=50),
         })
     raw_cl = data.get("card_levels")
     safe_cl = None
@@ -478,7 +524,7 @@ async def game_raid_sync_api(request):
     raw_ec = data.get("extra_cards")
     safe_ec = [str(x)[:48] for x in raw_ec[:40]] if isinstance(raw_ec, list) else None
     res = sync_raid_damage(
-        "vlad_husband",
+        event_id,
         uid,
         un,
         fn,
@@ -507,7 +553,7 @@ async def game_raid_sync_api(request):
         "delta": res["delta"],
         "participant": res["participant"],
         "meta_rewards": meta_rewards,
-        "leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
+        "leaderboard": get_raid_leaderboard(event_id, limit=50),
     })
 
 
@@ -520,6 +566,9 @@ async def game_raid_roulette_api(request):
         return web.json_response({"ok": False, "error": "bad_json"}, status=400)
     if not isinstance(data, dict):
         return web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    event_id = _resolve_event_id(data.get("event_id"))
+    if not event_id:
+        return web.json_response({"ok": False, "error": "bad_event"}, status=400)
     token = str(data.get("token", ""))
     user_payload = verify_game_token(token)
     if not user_payload or not user_payload.get("uid"):
@@ -538,7 +587,7 @@ async def game_raid_roulette_api(request):
     raw_ss = data.get("seen_story")
     safe_ss = [str(x)[:48] for x in raw_ss[:30]] if isinstance(raw_ss, list) else None
     p = save_raid_progress_state(
-        "vlad_husband",
+        event_id,
         uid,
         username=un,
         display_name=fn,
@@ -560,6 +609,8 @@ async def game_raid_hit_api(request):
         return web.json_response({"ok": False, "error": "bad_json"}, status=400)
     if not isinstance(data, dict):
         return web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    if _resolve_event_id(data.get("event_id")) is None:
+        return web.json_response({"ok": False, "error": "bad_event"}, status=400)
     token = str(data.get("token", ""))
     user_payload = verify_game_token(token)
     if not user_payload or not user_payload.get("uid"):
@@ -590,6 +641,9 @@ async def game_raid_hit_api(request):
 
 async def game_raid_feed_api(request):
     token = request.query.get("token", "")
+    event_id = _resolve_event_id(request.query.get("event_id"))
+    if not event_id:
+        return web.json_response({"ok": False, "error": "bad_event"}, status=400)
     user_payload = verify_game_token(token)
     uid = int(user_payload["uid"]) if user_payload and user_payload.get("uid") else 0
     try:
@@ -604,10 +658,128 @@ async def game_raid_feed_api(request):
     ][-10:]
     return web.json_response({
         "ok": True,
-        "raid": get_raid_event("vlad_husband"),
+        "raid": get_raid_event(event_id),
         "hits": hits,
         "latest_seq": _RAID_HIT_SEQ,
     })
+
+
+async def game_events_hub_api(request):
+    """Хаб ивентов: активные (живой рейд) + архив (Зал Славы и соло-перепрохождение)."""
+    token = request.query.get("token", "")
+    user_payload = verify_game_token(token)
+    uid = int(user_payload["uid"]) if user_payload and user_payload.get("uid") else 0
+
+    def _load():
+        active, archive = [], []
+        for eid, cfg in RAID_EVENTS.items():
+            ev = get_raid_event(eid)
+            solo = cfg.get("solo_config") or {}
+            item = {
+                "event_id": eid,
+                "title": ev["title"],
+                "boss_name": ev["boss_name"],
+                "max_hp": ev["max_hp"],
+                "current_hp": ev["current_hp"],
+                "status": ev["status"],
+                "kent_count": len(cfg.get("kents") or []),
+                "solo_config": {
+                    "hp": solo.get("hp"),
+                    "kent_count": solo.get("kent_count"),
+                    "clear_tugriki": solo.get("clear_tugriki"),
+                },
+            }
+            if ev["status"] == "archived":
+                item["hall_of_fame"] = ev["hall_of_fame"]
+            else:
+                item["leaderboard"] = get_raid_leaderboard(eid, limit=10)
+            if uid:
+                run = get_raid_solo_run(uid, eid)
+                item["my"] = {
+                    "completions_count": run["completions_count"] if run else 0,
+                    "run_state": run["run_state"] if run else None,
+                }
+            (archive if ev["status"] == "archived" else active).append(item)
+        return {"ok": True, "active": active, "archive": archive}
+
+    return web.json_response(await asyncio.to_thread(_load))
+
+
+async def _read_solo_body(request, rate_key: str):
+    """Общий пролог соло-роутов: json, event_id, токен, техработы, rate limit.
+
+    Возвращает (payload, uid, event_id, None) или (None, 0, "", error_response).
+    """
+    if request.content_length and request.content_length > 65536:
+        return None, 0, "", web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
+    try:
+        data = await request.json()
+    except Exception:
+        return None, 0, "", web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    if not isinstance(data, dict):
+        return None, 0, "", web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    event_id = _resolve_event_id(data.get("event_id"))
+    if not event_id:
+        return None, 0, "", web.json_response({"ok": False, "error": "bad_event"}, status=400)
+    user_payload = verify_game_token(str(data.get("token", "")))
+    if not user_payload or not user_payload.get("uid"):
+        return None, 0, "", web.json_response({"ok": False, "error": "unauthorized"}, status=403)
+    uid = int(user_payload["uid"])
+    if _is_maintenance_active() and not _m()._is_admin_identity(uid, str(user_payload.get("un", ""))):
+        return None, 0, "", web.json_response({"ok": False, "error": "maintenance"}, status=503)
+    if not _check_rate_limit(uid, rate_key, max_calls=30, window=10.0):
+        return None, 0, "", web.json_response({"ok": False, "error": "rate_limited"}, status=429)
+    return data, uid, event_id, None
+
+
+async def game_raid_solo_start_api(request):
+    data, uid, event_id, err = await _read_solo_body(request, "raid_solo_start")
+    if err:
+        return err
+    run = await asyncio.to_thread(start_raid_solo_run, uid, event_id)
+    return web.json_response({"ok": True, "run": run})
+
+
+async def game_raid_solo_progress_api(request):
+    data, uid, event_id, err = await _read_solo_body(request, "raid_solo_progress")
+    if err:
+        return err
+    run = await asyncio.to_thread(save_raid_solo_progress, uid, event_id, _clamp_solo_payload(event_id, data))
+    return web.json_response({"ok": True, "run": run})
+
+
+async def game_raid_solo_finish_api(request):
+    data, uid, event_id, err = await _read_solo_body(request, "raid_solo_finish")
+    if err:
+        return err
+    cfg = RAID_EVENTS[event_id]
+    solo = cfg.get("solo_config") or {}
+    won = bool(data.get("won", False))
+    max_damage = int(solo.get("hp") or 0) + sum(int(k.get("max_hp") or 0) for k in (cfg.get("kents") or []))
+    damage = _safe_int(data.get("damage"), 0, max(0, max_damage), 0)
+    clear_bonus = max(0, int(solo.get("clear_tugriki") or 0))
+    rewards = None
+    if won:
+        base = await asyncio.to_thread(
+            award_run_rewards,
+            uid,
+            damage=damage,
+            mode="event_archive",
+            won=True,
+            battle_won=True,
+            enemy_kind="boss",
+            bonus_tugriki=clear_bonus,
+            win_metric=str(solo.get("solo_win_metric") or ""),
+        )
+        rewards = {
+            "xp": base["gained_xp"],
+            "tugriki": base["gained_tugriki"] + base.get("gained_clear_bonus", 0),
+            "clear_bonus": base.get("gained_clear_bonus", 0),
+            "level": base["level"],
+            "leveled_up": base["leveled_up"],
+        }
+    completions = await asyncio.to_thread(finish_raid_solo_run, uid, event_id, won)
+    return web.json_response({"ok": True, "rewards": rewards, "completions_count": completions})
 
 
 async def game_avatar_api(request):
@@ -677,6 +849,10 @@ def register_web_routes(app: web.Application):
     app.router.add_post("/api/game/raid/roulette", game_raid_roulette_api)
     app.router.add_post("/api/game/raid/hit", game_raid_hit_api)
     app.router.add_get("/api/game/raid/feed", game_raid_feed_api)
+    app.router.add_get("/api/game/events/hub", game_events_hub_api)
+    app.router.add_post("/api/game/raid/solo/start", game_raid_solo_start_api)
+    app.router.add_post("/api/game/raid/solo/progress", game_raid_solo_progress_api)
+    app.router.add_post("/api/game/raid/solo/finish", game_raid_solo_finish_api)
     app.router.add_get("/api/game/avatar/{uid}", game_avatar_api)
     register_meta_routes(app)
     register_shop_routes(app)

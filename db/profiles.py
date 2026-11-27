@@ -347,6 +347,8 @@ def award_run_rewards(
     synergies_triggered: int = 0,
     summons_spawned: int = 0,
     starter_lv1: bool = False,
+    bonus_tugriki: int = 0,
+    win_metric: str = "",
 ) -> dict:
     damage = min(max(0, int(damage)), 100000)
     uid = int(user_id)
@@ -389,6 +391,8 @@ def award_run_rewards(
         stats["max_endless_wave"] = max(int(stats.get("max_endless_wave", 0)), int(endless_wave or stage))
     if mode == "event_active":
         stats["sonya_runs"] = int(stats.get("sonya_runs", 0)) + 1
+    if mode == "event_archive" and won and win_metric:
+        stats[win_metric] = int(stats.get(win_metric, 0)) + 1
 
     cleared_tanya = prof["story_cleared_tanya"] or (mode == "story" and won and int(stage) >= 8)
     ap_bonus = prof["ascendancy_points_bonus"]
@@ -399,7 +403,7 @@ def award_run_rewards(
     if mode == "story" and won and int(stage) >= 8 and not prof["story_cleared_tanya"]:
         first_clear_bonus = 600
 
-    new_bal = prof["tugriki"] + gained_tugriki + first_clear_bonus
+    new_bal = prof["tugriki"] + gained_tugriki + first_clear_bonus + max(0, int(bonus_tugriki or 0))
     _save_meta_fields(
         uid, xp, lv, new_bal, prof["unlocked_heroes"], cleared_tanya,
         prof["selected_cosmetics"], prof["owned_cosmetics"], stats, ap_bonus,
@@ -427,11 +431,14 @@ def award_run_rewards(
             inc["starter_lv1_story_win"] = 1
     if mode == "event_active":
         inc["sonya_runs"] = 1
+    if mode == "event_archive" and won and win_metric:
+        inc[win_metric] = 1
     sync_achievement_metrics(uid, inc, set_max=mx)
 
     return {
         "gained_xp": gained_xp,
         "gained_tugriki": gained_tugriki,
+        "gained_clear_bonus": max(0, int(bonus_tugriki or 0)),
         "leveled_up": leveled_up,
         "level": lv,
         "xp": xp,

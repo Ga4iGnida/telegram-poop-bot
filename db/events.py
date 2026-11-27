@@ -21,10 +21,41 @@ from .core import (
 
 from .bot_admin import get_setting
 
-def get_raid_event(event_id: str = "vlad_husband") -> dict:
+def _json_obj(raw) -> dict:
+    if isinstance(raw, dict):
+        return raw
+    try:
+        obj = json.loads(raw) if raw else {}
+        return obj if isinstance(obj, dict) else {}
+    except Exception:
+        return {}
+
+
+def _json_list(raw) -> list:
+    if isinstance(raw, list):
+        return raw
+    try:
+        obj = json.loads(raw) if raw else []
+        return obj if isinstance(obj, list) else []
+    except Exception:
+        return []
+
+
+def get_active_event_id() -> str:
     rows = _db_run(
-        "SELECT event_id, active, title, boss_name, max_hp, current_hp FROM raid_events WHERE event_id = %s;",
-        "SELECT event_id, active, title, boss_name, max_hp, current_hp FROM raid_events WHERE event_id = ?;",
+        "SELECT event_id FROM raid_events WHERE status = 'active' ORDER BY event_id LIMIT 1;",
+        "SELECT event_id FROM raid_events WHERE status = 'active' ORDER BY event_id LIMIT 1;",
+        (),
+        fetch=True,
+    )
+    return str(rows[0][0]) if rows and rows[0] and rows[0][0] else "sonya_syphilis"
+
+
+def get_raid_event(event_id: str | None = None) -> dict:
+    event_id = event_id or get_active_event_id()
+    rows = _db_run(
+        "SELECT event_id, active, title, boss_name, max_hp, current_hp, status, hall_of_fame, solo_config FROM raid_events WHERE event_id = %s;",
+        "SELECT event_id, active, title, boss_name, max_hp, current_hp, status, hall_of_fame, solo_config FROM raid_events WHERE event_id = ?;",
         (event_id,),
         fetch=True,
     )
@@ -37,18 +68,38 @@ def get_raid_event(event_id: str = "vlad_husband") -> dict:
             "boss_name": r[3] or "Владосос",
             "max_hp": int(r[4] or 500000),
             "current_hp": max(0, int(r[5] if r[5] is not None else 500000)),
+            "status": r[6] or ("active" if r[1] else "archived"),
+            "hall_of_fame": _json_list(r[7]),
+            "solo_config": _json_obj(r[8]),
         }
+    from game_data.events import RAID_EVENTS
+    cfg = RAID_EVENTS.get(event_id) or {}
+    boss = cfg.get("boss") or {}
     return {
         "event_id": event_id,
         "active": True,
-        "title": "Бывший Муж Риты",
-        "boss_name": "Владосос",
+        "title": cfg.get("title") or "Бывший Муж Риты",
+        "boss_name": boss.get("name") or "Владосос",
         "max_hp": 500000,
         "current_hp": 500000,
+        "status": "active",
+        "hall_of_fame": [],
+        "solo_config": dict(cfg.get("solo_config") or {}),
     }
 
 
-def update_raid_event(event_id: str = "vlad_husband", active: bool | None = None, max_hp: int | None = None, current_hp: int | None = None):
+def set_event_status(event_id: str, status: str):
+    """status и active пишутся вместе, чтобы хаб и легаси-код не расходились."""
+    st = "active" if status == "active" else "archived"
+    _db_run(
+        "UPDATE raid_events SET status = %s, active = %s, updated_at = CURRENT_TIMESTAMP WHERE event_id = %s;",
+        "UPDATE raid_events SET status = ?, active = ?, updated_at = CURRENT_TIMESTAMP WHERE event_id = ?;",
+        (st, 1 if st == "active" else 0, event_id),
+    )
+
+
+def update_raid_event(event_id: str | None = None, active: bool | None = None, max_hp: int | None = None, current_hp: int | None = None):
+    event_id = event_id or get_active_event_id()
     cur = get_raid_event(event_id)
     new_active = int(cur["active"] if active is None else bool(active))
     new_max = max(1000, int(cur["max_hp"] if max_hp is None else max_hp))
@@ -76,27 +127,50 @@ def update_raid_event(event_id: str = "vlad_husband", active: bool | None = None
     )
 
 
-def _generate_raid_kent_order() -> list[int]:
-    """Генерирует случайную последовательность из 20 кентов (4 перемешанных цикла 0..4)."""
+def _raid_kent_count(event_id: str) -> int:
+    """Число приспешников ивента из статик-конфига (Владосос 5, Соня 4)."""
+    from game_data.events import RAID_EVENTS
+    cfg = RAID_EVENTS.get(event_id) or {}
+    return max(1, len(cfg.get("kents") or [])) if cfg else 5
+
+
+def _generate_raid_kent_order(event_id: str | None = None) -> list[int]:
+    """4 перемешанных цикла 0..kent_count-1 (Влад: 20 записей, Соня: 16)."""
     import random
+    n = _raid_kent_count(event_id or get_active_event_id())
     out: list[int] = []
     for _ in range(4):
-        chunk = [0, 1, 2, 3, 4]
+        chunk = list(range(n))
         random.shuffle(chunk)
         out.extend(chunk)
     return out
 
 
-def _parse_raid_kent_order(raw: str | None) -> list[int]:
+def _parse_raid_kent_order(raw: str | None, event_id: str | None = None) -> list[int]:
     if not raw:
         return []
+    n = _raid_kent_count(event_id or get_active_event_id())
+    # Владовы легаси-строки могли быть на 1 запись короче полного круга (19 из 20).
+    min_len = 4 * n - 1 if n >= 5 else 4 * n
     try:
         arr = json.loads(raw)
-        if isinstance(arr, list) and len(arr) >= 19 and all(isinstance(x, int) and 0 <= x < 5 for x in arr):
+        if isinstance(arr, list) and len(arr) >= min_len and all(isinstance(x, int) and 0 <= x < n for x in arr):
             return arr
     except Exception:
         pass
     return []
+
+
+def _raid_kent_limit(event_id: str | None = None) -> int:
+    """Максимум засчитанных кентов: легаси-потолок 19 для Влада, 2*kent_count+9 для остальных."""
+    n = _raid_kent_count(event_id or get_active_event_id())
+    return 19 if n == 5 else 2 * n + 9
+
+
+def _raid_unlock_step(event_id: str | None = None) -> int:
+    """Шаг прогресс-бара в %%: Соня 100/4 = 25, Владосос сохраняет легаси 5% за кента."""
+    n = _raid_kent_count(event_id or get_active_event_id())
+    return 5 if n == 5 else 100 // n
 
 
 _ROULETTE_BONUS_STATS = {
@@ -185,19 +259,20 @@ def _save_raid_state_json(event_id: str, user_id: int, progress: dict):
 
 
 def get_raid_participant(
-    event_id: str,
-    user_id: int,
+    event_id: str | None = None,
+    user_id: int = 0,
     create_if_missing: bool = False,
     username: str = "",
     display_name: str = "",
 ) -> dict | None:
+    event_id = event_id or get_active_event_id()
     if not user_id:
         return None
     r = _query_raid_participant_row(event_id, user_id)
     if not r:
         if not create_if_missing:
             return None
-        order_json = json.dumps(_generate_raid_kent_order())
+        order_json = json.dumps(_generate_raid_kent_order(event_id))
         empty_prog = json.dumps(_normalize_raid_progress({}), ensure_ascii=False)
         _db_run(
             """
@@ -219,9 +294,9 @@ def get_raid_participant(
             return None
 
     kents_killed = int(r[6] or 0)
-    order = _parse_raid_kent_order(r[8])
+    order = _parse_raid_kent_order(r[8], event_id)
     if not order:
-        order = _generate_raid_kent_order()
+        order = _generate_raid_kent_order(event_id)
         order_json = json.dumps(order)
         _db_run(
             "UPDATE raid_participants SET kent_order = %s WHERE event_id = %s AND user_id = %s AND (kent_order IS NULL OR kent_order = '');",
@@ -255,8 +330,8 @@ def get_raid_participant(
 
 
 def save_raid_progress_state(
-    event_id: str,
-    user_id: int,
+    event_id: str | None = None,
+    user_id: int = 0,
     username: str = "",
     display_name: str = "",
     append_roulette_id: str | None = None,
@@ -265,6 +340,7 @@ def save_raid_progress_state(
     seen_story: list | None = None,
 ) -> dict:
     """Сохраняет баффы рулетки (строго <= kents_killed), уровни карт и добавленные карты в ивенте."""
+    event_id = event_id or get_active_event_id()
     with _get_raid_user_lock(user_id):
         p = get_raid_participant(event_id, user_id, create_if_missing=True, username=username, display_name=display_name)
         prog = _normalize_raid_progress(p["raid_progress"] if p else {})
@@ -322,7 +398,8 @@ def _raid_today_key() -> str:
     return datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
 
 
-def get_raid_daily_best(event_id: str, user_id: int, day_key: str | None = None) -> int:
+def get_raid_daily_best(event_id: str | None = None, user_id: int = 0, day_key: str | None = None) -> int:
+    event_id = event_id or get_active_event_id()
     if not user_id:
         return 0
     dk = day_key or _raid_today_key()
@@ -355,12 +432,29 @@ def _get_raid_user_lock(user_id: int) -> threading.RLock:
         return lk
 
 
+def _freeze_hall_of_fame(event_id: str):
+    """Морозит Top-3 и уводит ивент в архив; WHERE не даёт перезаписать уже замороженный Зал Славы."""
+    from .core import _raid_hall_of_fame_json
+    frozen = _raid_hall_of_fame_json(event_id)
+    _db_run(
+        """
+            UPDATE raid_events SET status = 'archived', active = 0, hall_of_fame = %s, updated_at = CURRENT_TIMESTAMP
+            WHERE event_id = %s AND active = 1 AND (hall_of_fame IS NULL OR hall_of_fame IN ('', '[]'));
+        """,
+        """
+            UPDATE raid_events SET status = 'archived', active = 0, hall_of_fame = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE event_id = ? AND active = 1 AND (hall_of_fame IS NULL OR hall_of_fame IN ('', '[]'));
+        """,
+        (frozen, event_id),
+    )
+
+
 def sync_raid_damage(
-    event_id: str,
-    user_id: int,
-    username: str,
-    display_name: str,
-    run_damage: int,
+    event_id: str | None = None,
+    user_id: int = 0,
+    username: str = "",
+    display_name: str = "",
+    run_damage: int = 0,
     kents_killed: int = 0,
     unlocked_pct: int = 100,
     run_finished: bool = False,
@@ -368,8 +462,9 @@ def sync_raid_damage(
     card_levels: dict | None = None,
     extra_cards: list | None = None,
 ) -> dict:
+    event_id = event_id or get_active_event_id()
     run_damage = max(0, int(run_damage or 0))
-    kents_killed = max(0, min(19, int(kents_killed or 0)))
+    kents_killed = max(0, min(_raid_kent_limit(event_id), int(kents_killed or 0)))
     dk = day_key or _raid_today_key()
     with _get_raid_user_lock(user_id):
         ev = get_raid_event(event_id)
@@ -393,8 +488,8 @@ def sync_raid_damage(
         new_total = (prev["total_damage"] if prev else 0) + delta
         new_runs = (prev["runs_count"] if prev else 0) + (1 if run_finished else 0)
         new_kents = max((prev["kents_killed"] if prev else 0), kents_killed)
-        new_unlocked = max(0, 100 - new_kents * 5)
-        order_list = (prev.get("kent_order") if prev else None) or _generate_raid_kent_order()
+        new_unlocked = max(0, 100 - new_kents * _raid_unlock_step(event_id))
+        order_list = (prev.get("kent_order") if prev else None) or _generate_raid_kent_order(event_id)
         order_json = json.dumps(order_list)
         prev_prog = json.dumps((prev.get("raid_progress") if prev else _normalize_raid_progress({})), ensure_ascii=False)
 
@@ -464,6 +559,9 @@ def sync_raid_damage(
                 (delta, event_id),
             )
             ev = get_raid_event(event_id)
+            if ev["current_hp"] <= 0 and ev["status"] == "active" and not ev["hall_of_fame"]:
+                _freeze_hall_of_fame(event_id)
+                ev = get_raid_event(event_id)
 
         if card_levels is not None or extra_cards is not None:
             participant = save_raid_progress_state(
@@ -484,7 +582,8 @@ def sync_raid_damage(
         }
 
 
-def get_raid_leaderboard(event_id: str = "vlad_husband", limit: int = 50) -> list[dict]:
+def get_raid_leaderboard(event_id: str | None = None, limit: int = 50) -> list[dict]:
+    event_id = event_id or get_active_event_id()
     rows = _db_run(
         """
             SELECT user_id, username, display_name, best_run_damage, total_damage, runs_count, kents_killed
@@ -518,7 +617,15 @@ def get_raid_leaderboard(event_id: str = "vlad_husband", limit: int = 50) -> lis
     ]
 
 
-def get_raid_top3_ids(event_id: str = "vlad_husband") -> dict[int, int]:
+def get_raid_top3_ids(event_id: str | None = None) -> dict[int, int]:
+    event_id = event_id or get_active_event_id()
+    ev = get_raid_event(event_id)
+    if ev["status"] == "archived" and ev["hall_of_fame"]:
+        return {
+            int(h["user_id"]): int(h.get("rank") or idx)
+            for idx, h in enumerate(ev["hall_of_fame"], 1)
+            if h.get("user_id")
+        }
     rows = _db_run(
         """
             SELECT user_id FROM raid_participants
@@ -538,7 +645,8 @@ def get_raid_top3_ids(event_id: str = "vlad_husband") -> dict[int, int]:
     return {int(r[0]): idx for idx, r in enumerate(rows, 1)}
 
 
-def reset_raid_event(event_id: str = "vlad_husband"):
+def reset_raid_event(event_id: str | None = None):
+    event_id = event_id or get_active_event_id()
     ev = get_raid_event(event_id)
     update_raid_event(event_id, current_hp=ev["max_hp"])
     _db_run(
@@ -553,7 +661,8 @@ def reset_raid_event(event_id: str = "vlad_husband"):
     )
 
 
-def admin_set_raid_participant_damage(event_id: str, user_id: int, best_run_damage: int):
+def admin_set_raid_participant_damage(event_id: str | None, user_id: int, best_run_damage: int):
+    event_id = event_id or get_active_event_id()
     dmg = max(0, int(best_run_damage))
     with _get_raid_user_lock(user_id):
         _db_run(
@@ -561,3 +670,97 @@ def admin_set_raid_participant_damage(event_id: str, user_id: int, best_run_dama
             "UPDATE raid_participants SET best_run_damage = ?, total_damage = ?, updated_at = CURRENT_TIMESTAMP WHERE event_id = ? AND user_id = ?;",
             (dmg, dmg, event_id, int(user_id)),
         )
+
+
+# --- Соло-архив (raid_solo_runs): чекпойнты по кентам и фазам босса ---
+
+def _fresh_solo_state() -> dict:
+    return {"kents_killed": 0, "phase_index": 0, "boss_hp": None, "hero_hp": None, "items": []}
+
+
+def _clamp_solo_int(val) -> int | None:
+    try:
+        return max(0, int(val))
+    except (TypeError, ValueError):
+        return None
+
+
+def _clamp_solo_state(state: dict) -> dict:
+    raw_items = state.get("items") if isinstance(state, dict) else None
+    items = [str(x)[:48] for x in raw_items if isinstance(x, str) and x][:30] if isinstance(raw_items, list) else []
+    return {
+        "kents_killed": _clamp_solo_int(state.get("kents_killed")) or 0,
+        "phase_index": _clamp_solo_int(state.get("phase_index")) or 0,
+        "boss_hp": _clamp_solo_int(state.get("boss_hp")),
+        "hero_hp": _clamp_solo_int(state.get("hero_hp")),
+        "items": items,
+    }
+
+
+def _upsert_solo_run(user_id: int, event_id: str, state: dict, completions: int):
+    _db_run(
+        """
+            INSERT INTO raid_solo_runs (user_id, event_id, run_state, completions_count, updated_at)
+            VALUES (%s, %s, %s, %s, CURRENT_TIMESTAMP)
+            ON CONFLICT (user_id, event_id) DO UPDATE SET
+                run_state = EXCLUDED.run_state,
+                completions_count = EXCLUDED.completions_count,
+                updated_at = CURRENT_TIMESTAMP;
+        """,
+        """
+            INSERT INTO raid_solo_runs (user_id, event_id, run_state, completions_count, updated_at)
+            VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT (user_id, event_id) DO UPDATE SET
+                run_state = excluded.run_state,
+                completions_count = excluded.completions_count,
+                updated_at = CURRENT_TIMESTAMP;
+        """,
+        (int(user_id), event_id, json.dumps(state, ensure_ascii=False), int(completions)),
+    )
+
+
+def get_raid_solo_run(user_id: int, event_id: str | None = None) -> dict | None:
+    event_id = event_id or get_active_event_id()
+    rows = _db_run(
+        "SELECT run_state, completions_count FROM raid_solo_runs WHERE user_id = %s AND event_id = %s;",
+        "SELECT run_state, completions_count FROM raid_solo_runs WHERE user_id = ? AND event_id = ?;",
+        (int(user_id), event_id),
+        fetch=True,
+    )
+    if not rows or not rows[0]:
+        return None
+    return {
+        "run_state": _clamp_solo_state(_json_obj(rows[0][0])),
+        "completions_count": int(rows[0][1] or 0),
+    }
+
+
+def start_raid_solo_run(user_id: int, event_id: str | None = None) -> dict:
+    event_id = event_id or get_active_event_id()
+    with _get_raid_user_lock(user_id):
+        cur = get_raid_solo_run(user_id, event_id)
+        if cur and (cur["run_state"]["kents_killed"] > 0 or cur["run_state"]["phase_index"] > 0):
+            return cur
+        completions = cur["completions_count"] if cur else 0
+        state = _fresh_solo_state()
+        _upsert_solo_run(user_id, event_id, state, completions)
+        return {"run_state": state, "completions_count": completions}
+
+
+def save_raid_solo_progress(user_id: int, event_id: str | None, state: dict) -> dict:
+    event_id = event_id or get_active_event_id()
+    with _get_raid_user_lock(user_id):
+        cur = get_raid_solo_run(user_id, event_id)
+        clean = _clamp_solo_state(state if isinstance(state, dict) else {})
+        completions = cur["completions_count"] if cur else 0
+        _upsert_solo_run(user_id, event_id, clean, completions)
+        return {"run_state": clean, "completions_count": completions}
+
+
+def finish_raid_solo_run(user_id: int, event_id: str | None = None, won: bool = False) -> int:
+    event_id = event_id or get_active_event_id()
+    with _get_raid_user_lock(user_id):
+        cur = get_raid_solo_run(user_id, event_id)
+        completions = (cur["completions_count"] if cur else 0) + (1 if won else 0)
+        _upsert_solo_run(user_id, event_id, _fresh_solo_state(), completions)
+        return completions

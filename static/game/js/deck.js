@@ -105,6 +105,8 @@ function buildRunSavePayload() {
 function saveRunProgress(localOnly) {
   if (!state || !state.hero || state.hero.hp <= 0) return;
   if (state.mode === "raid") {
+    // Соло-архив хранит прогресс чекпойнтами на сервере, локальный сейв ему не нужен.
+    if (state.raid && state.raid.isSolo) return;
     // Отдельный ключ: серверный сейв истории не должен затирать рейд на загрузке.
     try {
       const payload = buildRunSavePayload();

@@ -383,7 +383,7 @@ function renderDossier() {
         <img src="${escHtml(boss.art)}" onerror="this.src='/game/assets/card_back.jpg'" alt="${escHtml(boss.name)}" />
         <div class="dossier-meta">
           <div><strong>${escHtml(boss.name)} (Хаванов)</strong><span class="rating-chip">${boss.rating || 20}/10</span></div>
-          <div style="color:#d8b870;margin:2px 0;">${escHtml(boss.rating_label || "Бывший муж Риты")} · 5 фаз (500 000 HP)</div>
+          <div style="color:#d8b870;margin:2px 0;">${escHtml(boss.rating_label || "Босс ивента")} · 5 фаз (${(RAID_STATE && RAID_STATE.max_hp || 500000).toLocaleString("ru-RU")} HP)</div>
           <div class="muted">${escHtml(boss.bio || "")}</div>
         </div>
       `;
@@ -395,7 +395,7 @@ function renderDossier() {
         phaseNum: ph.phase || 1,
         avatar: ph.art || boss.art,
         subtitle: ph.name,
-        max_hp: 500000,
+        max_hp: (RAID_STATE && RAID_STATE.max_hp) || 500000,
         trait: boss.bio,
         intro: (ph.barks && ph.barks.length) ? `Реплики: «${ph.barks.join("» · «")}»` : "",
         moves: ph.moves || [],
@@ -495,7 +495,7 @@ function renderDossier() {
   });
 }
 
-let RAID_STATE = { event_id: "vlad_husband", active: true, title: "Бывший Муж Риты", boss_name: "Владосос", max_hp: 500000, current_hp: 500000 };
+let RAID_STATE = { event_id: "sonya_syphilis", active: true, title: "Бывшая Артёма", boss_name: "Соня Сифилисная", max_hp: 600000, current_hp: 600000 };
 let RAID_PARTICIPANT = null;
 let RAID_LEADERBOARD = [];
 let lbTab = "global";
@@ -513,15 +513,17 @@ function renderRaidMenuBanner() {
   const maxHp = Math.max(1, ev.max_hp || 500000);
   const curHp = Math.max(0, ev.current_hp ?? maxHp);
   const pct = Math.max(0, Math.min(100, (curHp / maxHp) * 100));
+  const evTitle = ev.title || "Ивент";
+  const bossName = ev.boss_name || "Босс";
   if ($("btn-raid-label")) {
-    $("btn-raid-label").textContent = curHp <= 0 ? "ИВЕНТ ПРОЙДЕН · ТОП-3 И КОРОНЫ" : "ИВЕНТ: БЫВШИЙ МУЖ РИТЫ";
+    $("btn-raid-label").textContent = curHp <= 0 ? "ИВЕНТ ПРОЙДЕН · ТОП-3 И КОРОНЫ" : `ИВЕНТ: ${evTitle.toUpperCase()}`;
   }
   if ($("menu-raid-title")) {
     if (curHp <= 0) {
-      $("menu-raid-title").textContent = "Владосос 20/10 ПОВЕРЖЕН!";
+      $("menu-raid-title").textContent = `${bossName} ПОВЕРЖЕН!`;
     } else {
       const myBest = RAID_PARTICIPANT ? RAID_PARTICIPANT.best_run_damage : 0;
-      $("menu-raid-title").textContent = myBest > 0 ? `Владосос 20/10 · Твой рекорд: ${myBest.toLocaleString("ru-RU")}` : "Владосос 20/10";
+      $("menu-raid-title").textContent = myBest > 0 ? `${bossName} · Твой рекорд: ${myBest.toLocaleString("ru-RU")}` : bossName;
     }
   }
   if ($("menu-raid-hp-txt")) $("menu-raid-hp-txt").textContent = `${curHp.toLocaleString("ru-RU")} / ${maxHp.toLocaleString("ru-RU")}`;
@@ -668,7 +670,7 @@ function renderLeaderboard() {
     if (!RAID_LEADERBOARD.length) {
       const empty = document.createElement("div");
       empty.className = "dossier-item";
-      empty.innerHTML = `<div class="dossier-meta">Пока никто не бил Владососа. Будь первым!</div>`;
+      empty.innerHTML = `<div class="dossier-meta">Пока никто не бил босса ивента. Будь первым!</div>`;
       list.appendChild(empty);
       return;
     }

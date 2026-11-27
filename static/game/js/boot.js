@@ -178,7 +178,10 @@ $("btn-cancel-selected").onclick = () => {
 };
 
 $("btn-play-again").onclick = () => {
-  if (state && state.mode === "raid") startRaidRun();
+  if (state && state.mode === "raid" && state.raid && state.raid.isSolo) {
+    if (typeof showEventsHub === "function") showEventsHub();
+    else showScreen("menu");
+  } else if (state && state.mode === "raid") startRaidRun();
   else if (state && state.mode === "endless") startEndlessRun();
   else startNewRun(false);
 };
@@ -189,7 +192,7 @@ $("btn-end-to-top").onclick = () => {
 };
 $("btn-share-score").onclick = () => {
   const modeName = (state && state.mode === "raid")
-    ? "Рейд: Владосос"
+    ? `Рейд: ${(state.boss && state.boss.name) || (RAID_STATE && RAID_STATE.boss_name) || "Ивент"}`
     : (state && state.mode === "endless")
       ? `Бесконечный режим (волна ${state.endlessWave || 1})`
       : "Сюжет";

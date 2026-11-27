@@ -110,8 +110,9 @@ function getPlayerKentOrder() {
   return out;
 }
 
-function getRaidPhase(hp, maxHp) {
-  const phases = (CONFIG && CONFIG.raid_event && CONFIG.raid_event.boss && CONFIG.raid_event.boss.phases) || [];
+function getRaidPhase(hp, maxHp, rev) {
+  const ev = rev || (CONFIG && CONFIG.raid_event);
+  const phases = (ev && ev.boss && ev.boss.phases) || [];
   const pct = (hp / Math.max(1, maxHp)) * 100;
   return phases.find((p) => pct > p.min_pct && pct <= p.max_pct) || phases[phases.length - 1] || phases[0];
 }
@@ -285,6 +286,7 @@ function playLiveRaiderHitAnim(hit) {
 
 async function pollRaidFeed() {
   if (!state || state.mode !== "raid" || typeof fetch !== "function") return;
+  if (state.raid && state.raid.isSolo) return;
   try {
     const q = `since=${encodeURIComponent(String(lastRaidFeedSeq || 0))}${TOKEN ? `&token=${encodeURIComponent(TOKEN)}` : ""}`;
     const resp = await fetch(`/api/game/raid/feed?${q}`);
@@ -318,6 +320,7 @@ async function pollRaidFeed() {
 
 function startRaidFeedPolling() {
   stopRaidFeedPolling();
+  if (state && state.raid && state.raid.isSolo) return;
   if (typeof setInterval === "function") {
     raidFeedTimer = setInterval(pollRaidFeed, 2600);
   }
@@ -331,12 +334,18 @@ function stopRaidFeedPolling() {
 }
 
 function syncBossRaidPhaseUI(b) {
-  if (!b || b.isKent || !RAID_STATE) return;
-  const maxHp = Math.max(1, RAID_STATE.max_hp || 500000);
-  const curPh = getRaidPhase(RAID_STATE.current_hp, maxHp);
+  if (!b || b.isKent) return;
+  const solo = !!(state && state.raid && state.raid.isSolo);
+  if (!solo && !RAID_STATE) return;
+  const rev = (solo && state.raid.eventCfg) || (CONFIG && CONFIG.raid_event) || {};
+  const maxHp = solo ? Math.max(1, state.raid.soloCfg.hp) : Math.max(1, RAID_STATE.max_hp || 500000);
+  const curHp = solo ? Math.max(0, Math.min(maxHp, state.raid.soloHp ?? maxHp)) : Math.max(0, RAID_STATE.current_hp ?? maxHp);
+  const curPh = getRaidPhase(curHp, maxHp, rev);
   if (curPh && curPh.phase !== b.phaseNum) {
     b.phaseNum = curPh.phase;
     b.stage = curPh.phase;
+    b.phaseTurn = 0;
+    if (solo) state.raid.phaseIndex = curPh.phase;
     if (curPh.art) {
       b.art = curPh.art;
       b.avatar = curPh.art;
@@ -348,8 +357,10 @@ function syncBossRaidPhaseUI(b) {
     b.moves = curPh.moves;
     b.moveIndex = 0;
     pickNextBossMove();
-    logMsg(`Владосос перешёл в ${curPh.name}!`);
-    enqueueRaidStoryUpTo(curPh.phase);
+    applyBossPhaseMechanics(b);
+    logMsg(`${b.name} перешёл в ${curPh.name}!`);
+    if (solo) postSoloCheckpoint({ boss_hp: state.raid.soloHp, phase_index: curPh.phase });
+    else enqueueRaidStoryUpTo(curPh.phase);
   }
 }
 
@@ -358,6 +369,12 @@ function applyRaidBossDamage(actualDmg, hitOpts = {}) {
   const prevRun = state.raid.runDamage || 0;
   const nextRun = prevRun + actualDmg;
   state.raid.runDamage = nextRun;
+  if (state.raid.isSolo) {
+    state.raid.soloHp = Math.max(0, (state.raid.soloHp || 0) - actualDmg);
+    state.boss.hp = state.raid.soloHp;
+    syncBossRaidPhaseUI(state.boss);
+    return;
+  }
   const cap = (RAID_PARTICIPANT && RAID_PARTICIPANT.today_best_damage) || 0;
   const worldDmg = Math.max(0, nextRun - Math.max(prevRun, cap));
   if (worldDmg > 0) {
@@ -413,6 +430,7 @@ function syncRaidToServer(runFinished = false, runWon = false) {
 
 async function _doSyncRaidToServer(runFinished = false, runWon = false) {
   if (!state || state.mode !== "raid" || !state.raid || !TOKEN) return;
+  if (state.raid.isSolo) return;
   try {
     const resp = await fetch("/api/game/raid/sync", {
       method: "POST",
@@ -582,6 +600,141 @@ async function startRaidRun() {
   }
 }
 
+function startSoloRaidRun(eventId, runData) {
+  if (!CONFIG) return;
+  const eventsList = Array.isArray(CONFIG.raid_events) ? CONFIG.raid_events : (CONFIG.raid_event ? [CONFIG.raid_event] : []);
+  const eventCfg = eventsList.find((e) => e && e.id === eventId) || CONFIG.raid_event;
+  const soloCfg = (eventCfg && eventCfg.solo_config) || {};
+  if (!eventCfg || !soloCfg.hp) return;
+  clearSavedRun();
+  window.GameSFX.click();
+  runData = runData || {};
+  const heroObj = (CONFIG.heroes && CONFIG.heroes.artem) || CONFIG.hero;
+  const soloAllies = typeof getActiveAllies === "function" ? getActiveAllies("artem") : ["liza", "rita"];
+  const starterDeck = getStartingDeckList(false);
+  (heroObj.unique_cards || []).forEach((uc) => { if (uc && uc.id && !starterDeck.includes(uc.id)) starterDeck.push(uc.id); });
+  const cardLevels = {};
+  const metaCards = (META && META.cards) || {};
+  starterDeck.forEach((cid) => {
+    const def = CONFIG.cards && CONFIG.cards[cid];
+    const maxLv = Math.min(10, (def && def.levels && def.levels.length) || 1);
+    cardLevels[cid] = Math.max(1, Math.min(maxLv, Number(metaCards[cid]) || 1));
+  });
+  const kents = eventCfg.kents || [];
+  const kentCount = Math.min(kents.length, Number(soloCfg.kent_count) || kents.length);
+  const kentsKilled = Math.max(0, Math.min(kentCount, Number(runData.kents_killed) || 0));
+  let soloHp = Number(runData.boss_hp);
+  if (!Number.isFinite(soloHp) || soloHp <= 0) {
+    const savedPhase = Number(runData.phase_index) || 0;
+    const ph = savedPhase > 0 ? (eventCfg.boss.phases || []).find((p) => p.phase === savedPhase) : null;
+    soloHp = ph ? Math.ceil((ph.max_pct / 100) * Number(soloCfg.hp)) : Number(soloCfg.hp);
+  }
+  const alliesState = {};
+  soloAllies.forEach((aid) => {
+    const aCfg = CONFIG.allies[aid] || {};
+    alliesState[aid] = { cd: Math.max(0, (aCfg.initial_cd ?? 1) - Math.round(T("ally_cd_reduce"))), uses: 0, ultReady: false };
+  });
+  const heroMaxHp = heroObj.max_hp;
+  state = {
+    mode: "raid",
+    heroId: "artem",
+    activeAllies: soloAllies,
+    endlessWave: 1,
+    stageIndex: 0,
+    waveIndex: 0,
+    score: 0,
+    totalTurns: 0,
+    totalDamage: 0,
+    forceTutorial: false,
+    deck: starterDeck,
+    cardLevels,
+    cardCooldowns: {},
+    costMods: {},
+    synergiesTriggered: 0,
+    summonsSpawned: 0,
+    enemySummons: [],
+    items: Array.isArray(runData.items) ? runData.items.filter((it) => CONFIG.items && CONFIG.items.some((d) => d && d.id === it)) : [],
+    raid: {
+      isSolo: true,
+      eventId: eventCfg.id,
+      eventCfg,
+      soloCfg,
+      soloHp,
+      runDamage: 0,
+      kentsKilled,
+      phaseIndex: Number(runData.phase_index) || 0,
+      kentOrder: [],
+      turnsOnVlad: 0,
+      caughtUpMode: false,
+      afterRewardTarget: "kent",
+      _endAction: null,
+      ritaUses: 0,
+      allyIdleDmgPct: 0,
+      allyUsedThisTurn: {},
+      rouletteHistory: [],
+      extraCards: [],
+      seenStory: [],
+      bonuses: { max_hp: 0, dmg_pct: 0, crit: 0, energy: 0, turn_block: 0, lifesteal: 0, on_hit_poison: 0, ally_cd_reduce: 0, rage_mult: 0, ult_mult: 0 }
+    },
+    hero: {
+      hp: Number.isFinite(Number(runData.hero_hp)) ? Math.max(1, Math.min(heroMaxHp, Number(runData.hero_hp))) : heroMaxHp,
+      maxHp: heroMaxHp,
+      block: 0,
+      energy: heroObj.energy_per_turn,
+      maxEnergy: heroObj.energy_per_turn,
+      rage: 0,
+      reflectTurns: 0,
+      poison: 0,
+      burn: 0,
+      vulnerableTurns: 0,
+      depressionTurns: 0,
+      cardTax: 0,
+      healCut: false,
+      energyPenaltyNext: 0,
+      handPenaltyNext: 0,
+      combo: 0,
+      critBuffTurns: 0,
+      critNextBonus: 0,
+      berserkReady: false,
+      synergy: { toxic: 0, attack: 0, guard: 0 },
+      passiveUsed: false,
+      pohuism: 0
+    },
+    allies: alliesState,
+    boss: null,
+    drawPile: [],
+    hand: [],
+    discardPile: [],
+    lockedCardIdx: -1,
+    battleTurn: 0,
+    busy: false
+  };
+  startRaidEncounter(kentsKilled < kentCount);
+}
+
+async function postSoloCheckpoint({ boss_hp = null, phase_index = null } = {}) {
+  if (!state || !state.raid || !state.raid.isSolo || !TOKEN || typeof fetch !== "function") return;
+  const r = state.raid;
+  const pi = phase_index != null
+    ? phase_index
+    : ((state.boss && !state.boss.isKent) ? (state.boss.phaseNum || 1) : (r.phaseIndex || 0));
+  try {
+    await fetch("/api/game/raid/solo/progress", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: TOKEN,
+        event_id: r.eventId,
+        kents_killed: r.kentsKilled || 0,
+        phase_index: pi,
+        boss_hp,
+        hero_hp: state.hero ? state.hero.hp : null,
+        items: state.items || []
+      })
+    });
+  } catch (_) {}
+}
+
 function getRaidTutKey() {
   const uid = (PLAYER && PLAYER.user_id) ? PLAYER.user_id : "guest";
   return `tanya_raid_tut_seen_${uid}`;
@@ -701,17 +854,24 @@ function closeRaidTutorial() {
 }
 
 function startRaidEncounter(summonKent = false) {
-  const rev = CONFIG.raid_event;
-  if (!summonKent && RAID_STATE && (RAID_STATE.current_hp ?? 1) <= 0) {
+  const solo = !!(state.raid && state.raid.isSolo);
+  const rev = (solo && state.raid.eventCfg) || CONFIG.raid_event;
+  if (!solo && !summonKent && RAID_STATE && (RAID_STATE.current_hp ?? 1) <= 0) {
     finishRun(true);
     return;
   }
   const hadPrevKent = !!(state.boss && state.boss.isKent);
+  state.enemySummons = [];
   if (summonKent) {
     const kents = rev.kents || [];
-    const order = (state.raid.kentOrder && state.raid.kentOrder.length) ? state.raid.kentOrder : getPlayerKentOrder();
-    const idx = order[(state.raid.kentsKilled || 0) % order.length] % kents.length;
-    const k = kents[idx];
+    let k;
+    if (solo) {
+      k = kents[Math.min(kents.length - 1, state.raid.kentsKilled || 0)];
+    } else {
+      const order = (state.raid.kentOrder && state.raid.kentOrder.length) ? state.raid.kentOrder : getPlayerKentOrder();
+      const idx = order[(state.raid.kentsKilled || 0) % order.length] % kents.length;
+      k = kents[idx];
+    }
     state.boss = {
       id: k.id,
       name: k.name,
@@ -724,8 +884,9 @@ function startRaidEncounter(summonKent = false) {
       isRaidBoss: false,
       art: k.art,
       avatar: k.art,
-      subtitle: `${k.rating_label} · Кент Владососа`,
+      subtitle: `${k.rating_label} · Кент ивента`,
       mechanic_desc: k.mech,
+      mechanics: Array.isArray(k.mechanics) ? k.mechanics.slice() : [],
       trait: k.desc,
       bio: k.desc,
       barks: Array.isArray(k.barks) ? k.barks.slice() : [],
@@ -740,6 +901,8 @@ function startRaidEncounter(summonKent = false) {
       evadeTurns: 0,
       stunned: false,
       atkBonus: 0,
+      phaseTurn: 0,
+      nextDmgMult: 0,
       moves: k.moves,
       moveIndex: 0,
       nextMove: null,
@@ -747,15 +910,17 @@ function startRaidEncounter(summonKent = false) {
     };
   } else {
     const b = rev.boss;
-    const maxHp = Math.max(1, RAID_STATE.max_hp || 500000);
-    const curHp = Math.max(0, RAID_STATE.current_hp ?? maxHp);
-    const ph = getRaidPhase(curHp, maxHp);
+    const maxHp = solo ? Math.max(1, state.raid.soloCfg.hp) : Math.max(1, RAID_STATE.max_hp || 500000);
+    const curHp = solo
+      ? Math.max(0, Math.min(maxHp, state.raid.soloHp ?? maxHp))
+      : Math.max(0, RAID_STATE.current_hp ?? maxHp);
+    const ph = getRaidPhase(curHp, maxHp, rev);
     state.raid.turnsOnVlad = 0;
-    state.raid.caughtUpMode = (state.raid.kentsKilled || 0) >= getRaidBracket(curHp, maxHp);
+    state.raid.caughtUpMode = solo ? false : (state.raid.kentsKilled || 0) >= getRaidBracket(curHp, maxHp);
     state.boss = {
       id: b.id,
       name: b.name,
-      rating: 20,
+      rating: b.rating ?? 20,
       rating_label: b.rating_label,
       stage: ph.phase,
       waveIndex: 0,
@@ -765,6 +930,8 @@ function startRaidEncounter(summonKent = false) {
       antistun: !!b.antistun,
       stunImmuneTurns: 0,
       phaseNum: ph.phase,
+      phaseTurn: 0,
+      nextDmgMult: 0,
       art: ph.art || b.art,
       avatar: ph.art || b.art,
       subtitle: ph.name,
@@ -828,13 +995,17 @@ function startRaidEncounter(summonKent = false) {
   $("boss-poop-stamp").classList.add("hidden");
   showScreen("battle");
   renderBattle();
+  if (state.boss.isKent) applyEnemyInitialMechanics(state.boss);
+  else applyBossPhaseMechanics(state.boss);
   if (summonKent) {
-    logMsg(`Владосос призвал шестёрку: ${state.boss.name}! Победи его, чтобы крутить рулетку и выбрать карту!`);
+    logMsg(`${rev.boss.name} призвал шестёрку: ${state.boss.name}! Победи его, чтобы получить награду!`);
+  } else if (solo) {
+    logMsg(`СОЛО-АРХИВ: ${state.boss.name} (${state.boss.subtitle})!`);
   } else if (!state.raid.caughtUpMode) {
     const rem = Math.max(1, getRaidBracket(RAID_STATE.current_hp, RAID_STATE.max_hp) - (state.raid.kentsKilled || 0));
-    logMsg(`РЕЙД: Владосос (${state.boss.subtitle})! Осталось непобитых кентов: ${rem} (5 ходов до следующего).`);
+    logMsg(`РЕЙД: ${rev.boss.name} (${state.boss.subtitle})! Осталось непобитых кентов: ${rem} (5 ходов до следующего).`);
   } else {
-    logMsg(`РЕЙД: Владосос (${state.boss.subtitle})!`);
+    logMsg(`РЕЙД: ${rev.boss.name} (${state.boss.subtitle})!`);
   }
 }
 

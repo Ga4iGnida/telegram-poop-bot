@@ -98,6 +98,8 @@ from database import (
     clear_game_run,
     get_raid_event,
     update_raid_event,
+    get_active_event_id,
+    set_event_status,
     get_raid_participant,
     save_raid_progress_state,
     sync_raid_damage,
@@ -1983,7 +1985,7 @@ def format_raid_leaderboard_text(
     requester_id: int | None = None,
     ev: dict | None = None,
 ) -> str:
-    ev = ev or get_raid_event("vlad_husband")
+    ev = ev or get_raid_event()
     cur_hp = int(ev.get("current_hp", 0) or 0)
     max_hp = max(1, int(ev.get("max_hp", 500000) or 500000))
     pct = round((cur_hp / max_hp) * 100, 1)
@@ -2215,8 +2217,8 @@ async def cb_game_leaderboard_refresh(callback: CallbackQuery):
     tab = "raid" if data.endswith(":raid") else ("endless" if data.endswith(":endless") else "global")
     is_tab_switch = data.startswith("game_leaderboard_tab:")
     if tab == "raid":
-        rows = get_raid_leaderboard("vlad_husband", limit=15)
-        ev = get_raid_event("vlad_husband")
+        rows = get_raid_leaderboard(limit=15)
+        ev = get_raid_event()
         text = format_raid_leaderboard_text(rows, requester_id=uid, ev=ev)
     elif tab == "endless":
         rows = get_endless_leaderboard(limit=15)
@@ -2432,15 +2434,15 @@ def _read_spec_info(spec: str) -> tuple[str, object, str, int | float, int | flo
         return lbl, st.get(field, ""), "str", 0, 180
 
     if kind == "raid":
-        ev = get_raid_event("vlad_husband")
+        ev = get_raid_event()
         field = parts[1]
         if field == "max_hp":
-            return "Ивент · Макс. HP Владососа", ev["max_hp"], "int", 1000, 10000000
-        return "Ивент · Текущее HP Владососа", ev["current_hp"], "int", 0, 10000000
+            return f"Ивент · Макс. HP {ev['boss_name']}", ev["max_hp"], "int", 1000, 10000000
+        return f"Ивент · Текущее HP {ev['boss_name']}", ev["current_hp"], "int", 0, 10000000
 
     if kind == "raiddmg":
         uid = int(parts[1])
-        rp = get_raid_participant("vlad_husband", uid) or {}
+        rp = get_raid_participant(user_id=uid) or {}
         return f"Рейд · Урон #{uid}", rp.get("best_run_damage", 0), "int", 0, 10000000
 
     if kind == "meta":
@@ -2484,14 +2486,14 @@ def _write_spec_value(spec: str, new_val) -> tuple[bool, str]:
     if kind == "raid":
         field = parts[1]
         if field == "max_hp":
-            update_raid_event("vlad_husband", max_hp=parsed)
+            update_raid_event(max_hp=parsed)
         else:
-            update_raid_event("vlad_husband", current_hp=parsed)
+            update_raid_event(current_hp=parsed)
         return True, f"{label} -> <b>{html.escape(str(parsed))}</b>"
 
     if kind == "raiddmg":
         uid = int(parts[1])
-        admin_set_raid_participant_damage("vlad_husband", uid, parsed)
+        admin_set_raid_participant_damage(None, uid, parsed)
         return True, f"{label} -> <b>{html.escape(str(parsed))}</b>"
 
     if kind == "meta":
@@ -2547,7 +2549,7 @@ def _render_gadmin_home() -> tuple[str, InlineKeyboardMarkup]:
         "👇 <b>Выберите раздел управления:</b>"
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="⚔️ Ивент: Владосос (БД)", callback_data="gadmin:raid")],
+        [InlineKeyboardButton(text="⚔️ Ивенты (БД)", callback_data="gadmin:raid")],
         [InlineKeyboardButton(text="📣 Рассылка игрокам", callback_data="gadmin:broadcast")],
         [InlineKeyboardButton(text="⚙️ Баланс в БД (ХП, Урон, ОД)", callback_data="gadmin:balance")],
         [InlineKeyboardButton(text="👥 Игроки и очки в БД", callback_data="gadmin:players:0")],
@@ -3402,15 +3404,15 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
         return
 
     if action == "raid_toggle":
-        ev = get_raid_event("vlad_husband")
-        update_raid_event("vlad_husband", active=not ev["active"])
+        ev = get_raid_event()
+        set_event_status(ev["event_id"], "archived" if ev["active"] else "active")
         text, kb = _render_gadmin_raid()
         await _edit_callback_screen(callback, text, kb)
         await callback.answer("Статус ивента переключён!")
         return
 
     if action == "raid_reset_ok":
-        reset_raid_event("vlad_husband")
+        reset_raid_event()
         text, kb = _render_gadmin_raid()
         await _edit_callback_screen(callback, text, kb)
         await callback.answer("Ивент сброшен в БД!")
@@ -3456,14 +3458,14 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
             [InlineKeyboardButton(text="⚠️ Да, сбросить HP и участников", callback_data="gadmin:raid_reset_ok")],
             [InlineKeyboardButton(text="❌ Отмена", callback_data="gadmin:raid")],
         ])
-        await _edit_callback_screen(callback, "⚠️ Сбросить HP Владососа до максимума и очистить рейд-рейтинг?", kb)
+        await _edit_callback_screen(callback, "⚠️ Сбросить HP босса до максимума и очистить рейд-рейтинг?", kb)
         await callback.answer()
         return
 
 
 def _render_gadmin_raid() -> tuple[str, InlineKeyboardMarkup]:
-    ev = get_raid_event("vlad_husband")
-    lb = get_raid_leaderboard("vlad_husband", limit=5)
+    ev = get_raid_event()
+    lb = get_raid_leaderboard(limit=5)
     st_lbl = "🟢 АКТИВЕН" if ev["active"] else "🔴 ВЫКЛЮЧЕН"
     pct = round((ev["current_hp"] / max(1, ev["max_hp"])) * 100, 1)
     lines = [
