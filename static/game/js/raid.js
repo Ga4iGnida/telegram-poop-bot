@@ -80,8 +80,10 @@ function startNewRun(forceTut = false, mode = "story") {
     battleTurn: 0,
     busy: false
   };
+  state.endless = null;
 
-  startEncounter(0, 0);
+  if (mode === "endless") startEndlessRun();
+  else startEncounter(0, 0);
 }
 
 function getRaidBracket(curHp, maxHp) {
@@ -1089,13 +1091,20 @@ function openRaidRoulette({ catchupLeft = 0, catchupTotal = 0, onDone = null } =
   }, 2500);
 }
 
-function startEncounter(stageIdx, waveIndex = 0) {
+function startEncounter(stageIdx, waveIndex = 0, eliteCfg = null) {
   const isEndless = state.mode === "endless";
   let stageTpl = CONFIG.bosses[stageIdx];
   let isCreep = false;
+  let isElite = false;
+  let creepIdx = -1;
   let tpl = stageTpl;
 
   if (isEndless) {
+    // Круг из 5 узлов (спека §8.2): kind = wave | elite | boss, сложность растёт циклами.
+    const ecfg = (CONFIG && CONFIG.endless) || {};
+    const e = state.endless || {};
+    const cycle = Math.max(1, e.cycle || 1);
+    const kind = e.kind || "wave";
     const allWaves = [];
     CONFIG.bosses.forEach((b) => {
       (b.creeps || []).forEach((cr) => allWaves.push({ stageTpl: b, isCreep: true, tpl: cr }));
@@ -1105,32 +1114,76 @@ function startEncounter(stageIdx, waveIndex = 0) {
     const pick = allWaves[(wave - 1) % allWaves.length];
     stageTpl = pick.stageTpl;
     isCreep = pick.isCreep;
-    const hpScale = 1 + (wave - 1) * 0.14;
-    const dmgScale = 1 + (wave - 1) * 0.08;
-    const scoreScale = 1 + (wave - 1) * 0.15;
+    let base = pick.tpl;
+    if (kind === "boss") {
+      stageTpl = CONFIG.bosses[(cycle - 1) % CONFIG.bosses.length];
+      isCreep = false;
+      base = stageTpl;
+    } else if (kind === "elite") {
+      isCreep = true;
+      isElite = true;
+      base = pick.tpl;
+    }
+    const hpScale = kind === "boss" ? 1.6 + (cycle - 1) * 0.5
+      : kind === "elite" ? 1.4 + (cycle - 1) * 0.45
+        : 1 + (cycle - 1) * 0.35;
+    const hpMul = kind === "elite" ? 0.6 : 1;
+    const dmgScale = 1 + (cycle - 1) * 0.18 + (kind === "wave" ? 0 : 0.06);
+    const scoreScale = 1 + (cycle - 1) * 0.25;
     tpl = {
-      ...pick.tpl,
-      max_hp: Math.max(10, Math.round(pick.tpl.max_hp * hpScale)),
-      score_reward: Math.round((pick.tpl.score_reward || 60) * scoreScale),
-      moves: (pick.tpl.moves || []).map((m) => ({
+      ...base,
+      max_hp: Math.max(10, Math.round(base.max_hp * hpMul * hpScale)),
+      score_reward: Math.round((base.score_reward || 60) * scoreScale),
+      moves: (base.moves || []).map((m) => ({
         ...m,
         dmg: m.dmg > 0 ? Math.max(1, Math.round(m.dmg * dmgScale)) : 0,
         block: m.block > 0 ? Math.round(m.block * dmgScale) : 0
       })),
-      phase2: pick.tpl.phase2 ? {
-        ...pick.tpl.phase2,
-        shield: Math.round((pick.tpl.phase2.shield || 0) * dmgScale),
-        extra_move: pick.tpl.phase2.extra_move ? {
-          ...pick.tpl.phase2.extra_move,
-          dmg: pick.tpl.phase2.extra_move.dmg > 0 ? Math.round(pick.tpl.phase2.extra_move.dmg * dmgScale) : 0,
-          block: pick.tpl.phase2.extra_move.block > 0 ? Math.round(pick.tpl.phase2.extra_move.block * dmgScale) : 0
+      phase2: base.phase2 ? {
+        ...base.phase2,
+        shield: Math.round((base.phase2.shield || 0) * dmgScale),
+        extra_move: base.phase2.extra_move ? {
+          ...base.phase2.extra_move,
+          dmg: base.phase2.extra_move.dmg > 0 ? Math.round(base.phase2.extra_move.dmg * dmgScale) : 0,
+          block: base.phase2.extra_move.block > 0 ? Math.round(base.phase2.extra_move.block * dmgScale) : 0
         } : null
       } : null
     };
+    const mut = kind === "boss" ? ((ecfg.mutators || []).find((m) => m.id === e.mutator) || null) : null;
+    if (mut && Array.isArray(mut.summons)) {
+      tpl.startSummons = mut.summons.map((s) => ({
+        ...s, id: `${s.id}_c${cycle}`, atk: (s.atk || 0) + cycle, hp: Math.round((s.hp || 1) * hpScale)
+      }));
+    } else if (kind === "elite") {
+      tpl.startSummons = [
+        { id: `endless_elite_a_${cycle}`, name: "Заводной стажёр", atk: 3 + cycle, hp: 12 + cycle * 4, tags: { taunt: 1 } },
+        { id: `endless_elite_b_${cycle}`, name: "Подмастерье смены", atk: 4 + cycle, hp: 10 + cycle * 3 }
+      ];
+    } else if (kind === "wave" && Math.random() < 0.4) {
+      tpl.startSummons = [{ id: `endless_add_${cycle}`, name: "Подмастерье смены", atk: 2 + cycle, hp: 8 + cycle * 3 }];
+    }
   } else {
+    // Шаги этапа: 0 — крип #1, 1 — развилка (элита А / событие Б / лагерь В), 2 — крип #2, 3 — босс.
+    if (state.fork && state.fork.st !== stageIdx) state.fork = null;
     const creeps = stageTpl.creeps || [];
-    isCreep = waveIndex < creeps.length;
-    tpl = isCreep ? creeps[waveIndex] : stageTpl;
+    creepIdx = waveIndex === 0 ? 0 : (waveIndex === 2 ? 1 : -1);
+    isCreep = creepIdx >= 0 || !!eliteCfg;
+    if (eliteCfg) {
+      isElite = true;
+      tpl = {
+        id: `elite_${stageTpl.id}`,
+        name: eliteCfg.name || `Бригада ${stageTpl.name}`,
+        subtitle: eliteCfg.subtitle || "Элита этапа",
+        max_hp: Math.max(20, Math.round(stageTpl.max_hp * (eliteCfg.hp_pct || 0.5))),
+        score_reward: Math.round(((creeps[1] && creeps[1].score_reward) || 80) * 1.4),
+        avatar: stageTpl.avatar,
+        intro: "Бригада перекрыла дорогу — просто так не пройти.",
+        trait: "Элита этапа: свита из 1-2 суммонов, награда — Редкий+ предмет.",
+        moves: creeps.flatMap((c) => (c.moves || []).map((m) => ({ ...m, dmg: m.dmg > 0 ? Math.max(1, Math.round(m.dmg * 0.8)) : 0 })))
+      };
+    } else {
+      tpl = isCreep ? creeps[creepIdx] : stageTpl;
+    }
   }
 
   state.stageIndex = stageIdx;
@@ -1161,6 +1214,7 @@ function startEncounter(stageIdx, waveIndex = 0) {
   state.hero.depressionTurns = 0;
   state.hero.cardTax = 0;
   state.hero.healCut = false;
+  state.hero.healCutPct = 0;
   state.hero.energyPenaltyNext = 0;
   state.hero.handPenaltyNext = 0;
   state.hero.reflectTurns = 0;
@@ -1192,6 +1246,8 @@ function startEncounter(stageIdx, waveIndex = 0) {
     phase2Cfg: !isCreep && tpl.phase2 ? tpl.phase2 : null,
     mechanic: creepMech,
     isCreep,
+    isElite,
+    creepIdx,
     waveIndex,
     stage: stageTpl.stage,
     rating: stageTpl.rating,
@@ -1211,6 +1267,17 @@ function startEncounter(stageIdx, waveIndex = 0) {
     moveIndex: 0,
     nextMove: null
   };
+  // Свита элиты выходит сразу; _summonBossRef — чтобы renderBattle не сбросил суммонов.
+  state._summonBossRef = state.boss;
+  if (isEndless && state.endless && state.endless.kind === "boss") {
+    applyEndlessMutatorToBattle(state.endless.mutator);
+  }
+  if (Array.isArray(tpl.startSummons)) {
+    tpl.startSummons.forEach((s) => spawnEnemySummon(s));
+  }
+  if (eliteCfg && Array.isArray(eliteCfg.summons)) {
+    eliteCfg.summons.forEach((s) => spawnEnemySummon(s));
+  }
 
   state.drawPile = shuffle(state.deck);
   state.hand = [];
@@ -1221,6 +1288,9 @@ function startEncounter(stageIdx, waveIndex = 0) {
 
   const headerLabel = isCreep ? `${tpl.name} (${tpl.subtitle})` : `${tpl.name} (${tpl.rating}/10)`;
   logMsg(`${headerLabel}: ${tpl.intro}`);
+  if (stageIdx === 8 && waveIndex === 0) {
+    logMsg("АКТ I ЗАКРЫТ! Открыт АКТ II — бывшие по лору Дым'Ока.");
+  }
   showScreen("battle");
   renderBattle();
   saveRunProgress();

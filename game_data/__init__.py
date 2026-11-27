@@ -46,7 +46,7 @@ def verify_game_token(token: str, max_age: int = 86400 * 7) -> dict | None:
 from .heroes import HERO_TANYA, HEROES, ALLIES, MAX_ALLY_LEVEL, ally_xp_to_next
 from .cards import CARDS, SYNERGIES
 from .items import ITEMS
-from .story import BOSSES, STORY, TUTORIAL_STEPS
+from .story import BOSSES, STORY, TUTORIAL_STEPS, STORY_EVENTS, STORY_ELITES, ENDLESS
 from .events import RAID_EVENT, RAID_EVENTS
 from .skills_tree import (
     MAX_PROFILE_LEVEL,
@@ -467,6 +467,8 @@ def get_client_game_config(overrides: dict | None = None) -> dict:
         "synergies": copy.deepcopy(SYNERGIES),
         "items": copy.deepcopy(ITEMS),
         "story": STORY,
+        "story_fork": {"events": copy.deepcopy(STORY_EVENTS), "elites": copy.deepcopy(STORY_ELITES)},
+        "endless": copy.deepcopy(ENDLESS),
         "tutorial": TUTORIAL_STEPS,
         "multipliers": {
             "enemy_hp": enemy_hp_mult,

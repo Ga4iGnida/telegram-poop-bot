@@ -145,6 +145,45 @@ def test_story_reward_table_and_first_clear(isolated_db):
     assert database.get_or_create_meta_profile(uid)["tugriki"] == 175 + 240 + 600 + 240, "No second first-clear bonus"
 
 
+def test_act2_finale_grants_ap_once(isolated_db):
+    uid = 777008
+    database.award_run_rewards(uid, damage=500, mode="story", won=False, stage=8, battle_won=True, enemy_kind="boss")
+    prof = database.get_or_create_meta_profile(uid)
+    assert prof["story_cleared_tanya"], "Stage 8 boss kill must unlock Act II for any hero"
+    assert prof["stats"].get("act2_cleared") is None
+    ap_before = prof["ascendancy_points_bonus"]
+    assert ap_before == 2, "Act I clear grants the +2 AP milestone"
+
+    database.award_run_rewards(uid, damage=500, mode="story", won=True, stage=12)
+    prof = database.get_or_create_meta_profile(uid)
+    assert prof["stats"]["act2_cleared"] == 1
+    assert prof["ascendancy_points_bonus"] == ap_before + 2, "Act II finale must grant +2 AP"
+
+    database.award_run_rewards(uid, damage=500, mode="story", won=True, stage=12)
+    prof = database.get_or_create_meta_profile(uid)
+    assert prof["ascendancy_points_bonus"] == ap_before + 2, "Act II AP milestone must be idempotent"
+
+
+def test_endless_boss_chest_and_wave20_milestone(isolated_db):
+    uid = 777009
+    rew = database.award_run_rewards(uid, damage=400, mode="endless", won=False, stage=1,
+                                     battle_won=True, enemy_kind="boss", endless_wave=5)
+    assert rew["gained_tugriki"] >= 100, "Endless boss must pay a Tugriki chest"
+    prof = database.get_or_create_meta_profile(uid)
+    assert prof["stats"].get("endless_wave20") is None
+    assert prof["ascendancy_points_bonus"] == 0
+
+    database.award_run_rewards(uid, damage=400, mode="endless", won=False, stage=1,
+                               battle_won=True, enemy_kind="boss", endless_wave=20)
+    prof = database.get_or_create_meta_profile(uid)
+    assert prof["stats"]["endless_wave20"] == 1
+    assert prof["ascendancy_points_bonus"] == 2, "Wave 20 must grant +2 AP"
+
+    database.award_run_rewards(uid, damage=400, mode="endless", won=False, stage=1,
+                               battle_won=True, enemy_kind="boss", endless_wave=25)
+    assert database.get_or_create_meta_profile(uid)["ascendancy_points_bonus"] == 2, "Wave-20 AP milestone must be idempotent"
+
+
 def test_achievements_claim(isolated_db):
     uid = 777003
     database.award_run_rewards(uid, damage=6000, mode="story", won=True, stage=8, is_starter_lv1=True)

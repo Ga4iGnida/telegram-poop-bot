@@ -37,7 +37,7 @@ def submit_game_run(
     clean_user = (username or "").strip().lstrip("@")
     clean_name = (display_name or clean_user or f"Игрок {user_id}")[:120]
     score = max(0, int(score))
-    stage = max(0, min(8, int(stage)))
+    stage = max(0, min(12, int(stage)))
     turns = max(1, int(turns))
     damage = max(0, int(damage))
     is_endless = (mode == "endless")
@@ -350,7 +350,7 @@ def admin_delete_game_player(user_id: int) -> bool:
 _PLAYER_EDITABLE_FIELDS = {
     "display_name": ("str", 1, 120),
     "best_score": ("int", 0, 999999),
-    "max_stage": ("int", 0, 8),
+    "max_stage": ("int", 0, 12),
     "wins_count": ("int", 0, 99999),
     "best_turns": ("int", 1, 9999),
     "total_runs": ("int", 0, 99999),

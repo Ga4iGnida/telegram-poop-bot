@@ -2422,7 +2422,7 @@ def _read_spec_info(spec: str) -> tuple[str, object, str, int | float, int | flo
         st = get_player_game_stats(uid) or {}
         if field == "display_name":
             return f"Игрок #{uid} · Имя", st.get("display_name", ""), "str", 1, 120
-        bounds = {"best_score": ("Очки", 0, 999999), "max_stage": ("Макс. этап (0-8)", 0, 8), "wins_count": ("Победы", 0, 99999), "best_turns": ("Лучшие ходы", 1, 9999)}
+        bounds = {"best_score": ("Очки", 0, 999999), "max_stage": ("Макс. этап (0-12)", 0, 12), "wins_count": ("Победы", 0, 99999), "best_turns": ("Лучшие ходы", 1, 9999)}
         lbl, lo, hi = bounds.get(field, (field, 0, 999999))
         return f"{st.get('display_name', uid)} · {lbl}", st.get(field, 0), "int", lo, hi
 
@@ -2641,7 +2641,7 @@ def _render_gadmin_stage_detail(stage_idx: int) -> tuple[str, InlineKeyboardMark
     ov = get_game_overrides()
     cfg = _get_base_cfg_no_mult(ov)
     b = cfg["bosses"][max(0, min(len(cfg["bosses"]) - 1, stage_idx))]
-    lines = [f"😈 <b>ЭТАП {b['stage']}/8 · {b['name']} ({b['rating']}/10)</b>\n"]
+    lines = [f"😈 <b>ЭТАП {b['stage']}/12 · {b['name']} ({b['rating']}/10)</b>\n"]
     builder = InlineKeyboardBuilder()
     for cr_i, cr in enumerate(b.get("creeps", []), 1):
         lines.append(f"• Крип {cr_i}: <b>{cr['name']}</b> — HP {cr['max_hp']}, очки {cr.get('score_reward', 0)}")
@@ -2661,7 +2661,7 @@ def _render_gadmin_enemy(enemy_id: str) -> tuple[str, InlineKeyboardMarkup]:
 
     kind_lbl = "Шестёрка (крип)" if is_creep else "БОСС"
     lines = [
-        f"🎯 <b>{enemy['name']}</b> ({kind_lbl}, этап {s_idx + 1}/8)",
+        f"🎯 <b>{enemy['name']}</b> ({kind_lbl}, этап {s_idx + 1}/12)",
         f"❤️ Макс. HP: <b>{enemy['max_hp']}</b>",
         f"🏆 Очки за победу: <b>{enemy.get('score_reward', 0)}</b>\n",
         "<b>Атаки врага:</b>",
@@ -2856,7 +2856,7 @@ def _render_gadmin_players(page: int = 0) -> tuple[str, InlineKeyboardMarkup]:
     builder = InlineKeyboardBuilder()
     for p in chunk:
         uname = f"@{html.escape(p['username'])}" if p["username"] else f"id:{p['user_id']}"
-        lines.append(f"{p['rank']}. <b>{html.escape(p['display_name'])}</b> ({uname}) — <b>{p['best_score']}</b> очк. · эт.{p['max_stage']}/8 · поб.{p['wins_count']}")
+        lines.append(f"{p['rank']}. <b>{html.escape(p['display_name'])}</b> ({uname}) — <b>{p['best_score']}</b> очк. · эт.{p['max_stage']}/12 · поб.{p['wins_count']}")
         builder.row(InlineKeyboardButton(
             text=f"#{p['rank']} {p['display_name'][:18]} · {p['best_score']} очк.",
             callback_data=f"gadmin:pl:{p['user_id']}"
@@ -2884,7 +2884,7 @@ def _render_gadmin_player_detail(uid: int) -> tuple[str, InlineKeyboardMarkup]:
         f"👤 <b>{html.escape(p['display_name'])}</b> ({uname})\n"
         f"🆔 ID: <code>{p['user_id']}</code>\n\n"
         f"🏆 Лучшие очки: <b>{p['best_score']}</b>\n"
-        f"📍 Макс. этап: <b>{p['max_stage']} / 8</b>\n"
+        f"📍 Макс. этап: <b>{p['max_stage']} / 12</b>\n"
         f"👑 Побед: <b>{p['wins_count']}</b> · Лучший забег: <b>{turns}</b> х.\n"
         f"🎮 Всего забегов: <b>{p['total_runs']}</b> · Урон: <b>{p['total_damage']}</b>\n"
         f"💎 Мета V2: <b>Ур. {mp['level']}</b> · <b>{mp['tugriki']} Тугр.</b> · SP: <b>{tl['skill_points_avail']}/{tl['skill_points_total']}</b> · ГГ: <b>{len(mp['unlocked_heroes'])}/6</b>"
@@ -2898,7 +2898,7 @@ def _render_gadmin_player_detail(uid: int) -> tuple[str, InlineKeyboardMarkup]:
         ],
         [
             InlineKeyboardButton(text="✏️ Очки", callback_data=f"gadmin:ed:pl:{uid}:best_score"),
-            InlineKeyboardButton(text="✏️ Этап (0-8)", callback_data=f"gadmin:ed:pl:{uid}:max_stage"),
+            InlineKeyboardButton(text="✏️ Этап (0-12)", callback_data=f"gadmin:ed:pl:{uid}:max_stage"),
         ],
         [
             InlineKeyboardButton(text="✏️ Победы", callback_data=f"gadmin:ed:pl:{uid}:wins_count"),

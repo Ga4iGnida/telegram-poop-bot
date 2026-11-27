@@ -77,7 +77,7 @@ for fpath in list((BOT_DIR / "game_data").glob("*.py")) + list((BOT_DIR / "stati
     low = txt.lower()
     for banned in ("беко", "beko", "конференц"):
         assert banned not in low, f"Leftover banned word '{banned}' found in {fpath}"
-assert len(cfg["bosses"]) == 8
+assert len(cfg["bosses"]) == 12
 assert len(cfg["cards"]) == 60, f"Expected 60 cards, got {len(cfg['cards'])}"
 leg_cards = [c for c in cfg["cards"].values() if c.get("rarity") == "legendary"]
 assert len(leg_cards) == 10 and all(c.get("cooldown") == 5 for c in leg_cards), "Expected 10 legendary cards with 5-turn CD"
@@ -85,7 +85,7 @@ assert all(len(c["levels"]) == 10 for c in cfg["cards"].values()), "Every card m
 assert {c["type"] for c in cfg["cards"].values()} == {"attack", "defense", "toxic", "control", "tactic", "support", "summon"}
 assert len(cfg.get("synergies", [])) >= 16
 assert len(cfg.get("items", [])) == 10
-assert [b["rating"] for b in cfg["bosses"]] == [1, 3, 4, 5, 8, 8, 9, 10]
+assert [b["rating"] for b in cfg["bosses"]] == [1, 3, 4, 5, 8, 8, 9, 10, 10, 10, 10, 10]
 all_creep_ids = []
 for b in cfg["bosses"]:
     assert len(b.get("trait", "").strip()) > 10
@@ -100,9 +100,9 @@ for b in cfg["bosses"]:
         assert isinstance(cr.get("mechanic"), dict) and cr["mechanic"].get("id") and cr["mechanic"].get("label"), f"Missing unique mechanic on creep {cr['id']}"
         assert cr["id"] in cfg["story"]["creeps"], f"Missing story insert for creep {cr['id']}"
         assert len(cfg["story"]["creeps"][cr["id"]]["lines"]) >= 2
-assert len(all_creep_ids) == 16 and len(cfg["story"]["creeps"]) == 16
+assert len(all_creep_ids) == 24 and len(cfg["story"]["creeps"]) == 24
 creep_mechs = {cr["mechanic"]["id"] for b in cfg["bosses"] for cr in b["creeps"]}
-assert len(creep_mechs) == 16, f"Expected 16 unique creep mechanics, got {len(creep_mechs)}"
+assert len(creep_mechs) >= 16, f"Expected the 16-mechanic creep catalog, got {len(creep_mechs)}"
 raid_boss = cfg["raid_event"]["boss"]
 assert raid_boss.get("antistun") is True, "Expected Sonya antistun=True"
 phase_mechs = []
@@ -116,7 +116,7 @@ assert all(len(k.get("barks", [])) >= 3 for k in cfg["raid_event"]["kents"]), "E
 assert cfg["raid_event"].get("story_order") == ["intro", "phase_1", "phase_2", "phase_3", "phase_4", "phase_5"]
 for sk in ["intro", "phase_1", "phase_2", "phase_3", "phase_4", "phase_5", "epilogue"]:
     assert len(cfg["raid_event"]["story"][sk]["lines"]) >= 2, f"Missing raid story lines for {sk}"
-print("[3/6] UTF-8, NO BEKO, 16 CREEPS & 15 RAID MECHANICS + STORY OK")
+print("[3/6] UTF-8, NO BEKO, 24 CREEPS & 15 RAID MECHANICS + STORY OK")
 
 # 4. Verify JavaScript syntax & E2E logic if Node is available
 node_check = subprocess.run(["where", "node"], capture_output=True, text=True)
@@ -167,7 +167,7 @@ function makeEl(id) {
 ids.forEach(id => elements[id] = makeEl(id));
 const listeners = {};
 const timers = [];
-const cfgJson = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
+const cfgJson = JSON.parse(fs.readFileSync(process.argv[2] || process.argv[1], 'utf8'));
 const context = {
   console, setTimeout: (fn, ms) => { timers.push(ms); if (typeof fn === 'function') fn(); return 1; }, clearTimeout: () => {},
   URLSearchParams: class { get(){ return 'tok'; } },
@@ -209,8 +209,8 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
     allies: { liza: { level: 5 }, rita: { level: 2 } },
     talents: { computed_stats: {} }
   };`, context);
-  assert.strictEqual(elements['dossier-list'].children.length, 8);
-  assert.strictEqual(elements['story-chronicle-list'].children.length, 10);
+  assert.strictEqual(elements['dossier-list'].children.length, 12);
+  assert.strictEqual(elements['story-chronicle-list'].children.length, 14);
 
   // Settings modal: open, test font switch (Пиксельный / Обычный), font scale & screen scaling info
   elements['btn-settings'].onclick();
@@ -531,7 +531,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   elements['btn-help'].onclick();
   assert.ok(elements['tut-coach'].classList.contains('hidden'));
 
-  // 1) Defeat Creep 1 (Душнила), check creep reward + card selection/upgrade -> Creep 2 (Адвокат Вани)
+  // 1) Defeat Creep 1 (Душнила) → reward → STORY FORK (шаг 2: А элита / Б событие / В лагерь)
   for (let t = 0; t < 10 && !elements['screen-reward'].classList.contains('active'); t++) {
     for (let i = 0; i < elements['hand-cards'].children.length; i++) {
       elements['hand-cards'].children[i].onclick();
@@ -544,11 +544,78 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   assert.ok(elements['reward-stamp'].innerHTML.includes('ШЕСТЁРКА ВЫНЕСЕНА'));
   elements['reward-options'].children[0].onclick();
   assert.ok(elements['screen-battle'].classList.contains('active'));
-  assert.ok(elements['boss-name'].textContent.includes('Адвокат'));
+  assert.ok(!elements['modal-fork'].classList.contains('hidden'), 'Expected fork modal on step 2');
+  const forkBtns = elements['fork-options'].children;
+  assert.deepStrictEqual(forkBtns.map((b) => b.dataset.fork), ['a', 'b', 'v'], 'Fork must offer А/Б/В');
+  assert.ok(String(forkBtns[0].innerHTML).includes('Элитная бригада'));
+  assert.ok(String(forkBtns[1].innerHTML).includes('Дым'));
+  assert.ok(String(forkBtns[2].innerHTML).includes('Лагерь'));
+
+  // Fork state must survive save/resume and reopen the right node
+  const savedFork = vm.runInNewContext('SERVER_SAVED_RUN && SERVER_SAVED_RUN.fork', context);
+  assert.ok(savedFork && savedFork.st === 0 && savedFork.done === false && savedFork.path === null, 'Fork must persist in the run save');
+  vm.runInNewContext('state = null', context);
+  await vm.runInNewContext('resumeSavedRun()', context);
+  assert.ok(!elements['modal-fork'].classList.contains('hidden'), 'Resume must reopen the fork modal');
+  assert.ok(elements['screen-battle'].classList.contains('active'));
+
+  // 2) Path А: elite brigade with 1-2 summons, reward floor Rare+
+  vm.runInNewContext('state.hero.hp = state.hero.maxHp;', context);
+  elements['fork-options'].children.find((b) => b.dataset.fork === 'a').onclick();
+  assert.ok(elements['boss-name'].textContent.includes('Бригада подъезда'), 'Path А must start the stage elite');
+  assert.strictEqual(vm.runInNewContext('(state.enemySummons || []).length', context), 2, 'Elite must summon its squad');
+  assert.ok(elements['stage-badge'].textContent.includes('ЭЛИТА'));
+  for (let t = 0; t < 10 && !elements['screen-reward'].classList.contains('active'); t++) {
+    for (let i = 0; i < elements['hand-cards'].children.length; i++) {
+      elements['hand-cards'].children[i].onclick();
+      if (!elements['btn-play-selected'].disabled) elements['btn-play-selected'].onclick();
+      if (elements['screen-reward'].classList.contains('active')) break;
+    }
+    if (!elements['screen-reward'].classList.contains('active')) await elements['btn-end-turn'].onclick();
+  }
+  assert.ok(elements['screen-reward'].classList.contains('active'), 'Expected reward after the elite');
+  assert.ok(elements['reward-stamp'].innerHTML.includes('ЭЛИТА'));
+  const rarePlusNames = (cfgJson.items || []).filter((it) => ['rare', 'epic', 'legendary'].includes(it.rarity)).map((it) => it.name);
+  const eliteItemBtns = elements['reward-options'].children.filter((b) => String(b.className || '').includes('item-choice'));
+  assert.strictEqual(eliteItemBtns.length, 3, 'Elite must offer 3 relics');
+  eliteItemBtns.forEach((b) => assert.ok(rarePlusNames.some((n) => String(b.innerHTML).includes(n)), 'Elite relics must be Rare+'));
+  elements['reward-options'].children[0].onclick();
+  assert.ok(elements['boss-name'].textContent.includes('Адвокат'), 'After the elite comes Creep 2');
   assert.ok(!elements['modal-story'].classList.contains('hidden'), 'Expected story modal for Creep 2!');
   assert.ok(elements['story-modal-title'].textContent.includes('Адвокат'));
   elements['btn-story-skip'].onclick();
   assert.ok(elements['modal-story'].classList.contains('hidden'));
+
+  // 3) Path Б: event with 2-3 choices, consequence applied, then on to Creep 2
+  vm.runInNewContext('state.waveIndex = 1; state.fork = null; openForkScreen();', context);
+  elements['fork-options'].children.find((b) => b.dataset.fork === 'b').onclick();
+  assert.ok(elements['fork-title'].textContent.length > 3, 'Event must render a title');
+  assert.ok(elements['fork-desc'].textContent.length > 15, 'Event must render its story text');
+  const evBtns = elements['fork-options'].children;
+  assert.ok(evBtns.length >= 2 && evBtns.length <= 3, 'Event must offer 2-3 choices');
+  assert.ok(vm.runInNewContext('state.fork.ev', context), 'Chosen event id must be stored');
+  const evHpBefore = vm.runInNewContext('state.hero.hp', context);
+  const evItemsBefore = vm.runInNewContext('(state.items || []).length', context);
+  evBtns[0].onclick();
+  assert.strictEqual(vm.runInNewContext('state.fork.done', context), true, 'Event choice must resolve the fork');
+  const evChanged = vm.runInNewContext('state.hero.hp', context) !== evHpBefore
+    || vm.runInNewContext('(state.items || []).length', context) !== evItemsBefore
+    || vm.runInNewContext('(state.fork.tug || 0) + (state.fork.atk || 0)', context) > 0;
+  assert.ok(evChanged, 'Event must apply its consequence');
+  assert.ok(vm.runInNewContext('(state.fork.seen || []).length', context) >= 1, 'Used event must be remembered (no instant repeat)');
+  assert.ok(elements['screen-battle'].classList.contains('active'));
+
+  // 4) Path В: camp renders heal / deck-thin / ally-charge and heals 35%
+  vm.runInNewContext('state.waveIndex = 1; state.fork = null; state.hero.hp = Math.max(1, state.hero.maxHp - 30); openForkScreen();', context);
+  elements['fork-options'].children.find((b) => b.dataset.fork === 'v').onclick();
+  const campBtns = elements['fork-options'].children;
+  assert.deepStrictEqual(campBtns.map((b) => b.dataset.fork), ['heal', 'remove', 'ally'], 'Camp must offer 3 options');
+  const campHpBefore = vm.runInNewContext('state.hero.hp', context);
+  campBtns[0].onclick();
+  assert.ok(vm.runInNewContext('state.hero.hp', context) > campHpBefore, 'Camp heal must add 35% HP');
+  assert.strictEqual(vm.runInNewContext('state.waveIndex', context), 2, 'Camp leads to Creep 2');
+  const campSave = vm.runInNewContext('SERVER_SAVED_RUN && SERVER_SAVED_RUN.fork', context);
+  assert.ok(campSave && campSave.path === 'v' && campSave.done === true, 'Chosen fork path must persist in the run save');
 
   // 2) Defeat Creep 2 -> reward -> Stage 1 Boss (Ваня)
   for (let t = 0; t < 12 && !elements['screen-reward'].classList.contains('active'); t++) {
@@ -635,12 +702,140 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   const stage8Chronicle = elements['story-chronicle-list'].children[8].innerHTML;
   assert.ok(stage8Chronicle.includes('Охранник Его Понтов') && stage8Chronicle.includes('Штаб Отмазок'));
   assert.ok(!stage8Chronicle.toLowerCase().includes('беко'));
+
+  // АКТ II: этап 8 открывает любого ГГ, этапы 9-12 с развилками, финал 2+2
+  const act2Hero = vm.runInNewContext(`(() => {
+    const saved = META.profile.story_cleared_tanya;
+    META.profile.active_hero = 'liza';
+    META.profile.story_cleared_tanya = false;
+    const locked = getActiveHeroId('story');
+    META.profile.story_cleared_tanya = true;
+    const open = getActiveHeroId('story');
+    META.profile.story_cleared_tanya = saved;
+    META.profile.active_hero = 'tanya';
+    return { locked, open };
+  })()`, context);
+  assert.strictEqual(act2Hero.locked, 'tanya', 'Act II must stay locked for other heroes before stage 8');
+  assert.strictEqual(act2Hero.open, 'liza', 'Stage 8 clear must unlock any bought hero');
+  const act2 = vm.runInNewContext(`(() => {
+    const out = { bosses: CONFIG.bosses.length };
+    startEncounter(8, 0);
+    out.creep9 = state.boss.id;
+    startEncounter(8, 1, getForkElite(8));
+    out.elite9 = state.boss.name + '|' + (state.enemySummons || []).length;
+    startEncounter(9, 0);
+    out.creep10 = state.boss.id;
+    startEncounter(11, 3);
+    out.final = state.boss.id + '|' + (state.boss.startSummons || []).length + '|' + ((state.boss.phase2Cfg && state.boss.phase2Cfg.summons) || []).length;
+    return out;
+  })()`, context);
+  assert.strictEqual(act2.bosses, 12);
+  assert.strictEqual(act2.creep9, 'creep_kidala_1', 'Stage 9 starts with its first creep');
+  assert.strictEqual(act2.elite9, 'Долговая бригада|2', 'Stage 9 fork elite brings 2 summons');
+  assert.strictEqual(act2.creep10, 'creep_alena_1', 'Stage 10 opens with Alena arc');
+  assert.strictEqual(act2.final, 'pyatiletnyaya|2|2', 'Act II finale must use the 2+2 shadow system');
+  const finaleP2 = vm.runInNewContext(`(() => {
+    const b = state.boss;
+    b.hp = Math.floor(b.max_hp * 0.49);
+    maybeTriggerPhase2(b);
+    return { n: (state.enemySummons || []).length, names: (state.enemySummons || []).map((s) => s.name).join(',') };
+  })()`, context);
+  assert.strictEqual(finaleP2.n, 2, 'Phase 2 must keep the 2-summon cap');
+  assert.ok(finaleP2.names.includes('Тень Толи') && finaleP2.names.includes('Тень Никиты'), 'Phase 2 must summon its own 2 shadows');
+
+  // БЕСКОНЕЧНЫЙ РОГАЛИК: круг из 5 узлов, торговец на талонах, костёр, мутатор, сейв/резюм
+  vm.runInNewContext('startNewRun(false, "endless");', context);
+  assert.strictEqual(vm.runInNewContext('state.mode', context), 'endless');
+  assert.ok(!elements['modal-fork'].classList.contains('hidden'), 'Endless must open the branch choice');
+  assert.strictEqual(elements['fork-options'].children.length, 3, 'Node must offer 3 branches');
+  const e0 = vm.runInNewContext('({ cycle: state.endless.cycle, node: state.endless.node, wave: state.endlessWave, mutator: state.endless.mutator })', context);
+  assert.strictEqual(e0.cycle, 1);
+  assert.strictEqual(e0.node, 0);
+  assert.strictEqual(e0.wave, 1);
+  assert.strictEqual(e0.mutator, 'ice_kiosk');
+
+  const savedEndless = vm.runInNewContext('SERVER_SAVED_RUN && SERVER_SAVED_RUN.endless', context);
+  assert.ok(savedEndless && savedEndless.cycle === 1 && savedEndless.node === 0 && savedEndless.pending === 'branch', 'Endless state must persist in the run save');
+  vm.runInNewContext('state = null', context);
+  await vm.runInNewContext('resumeSavedRun()', context);
+  assert.ok(!elements['modal-fork'].classList.contains('hidden'), 'Resume must reopen the branch choice');
+  assert.strictEqual(vm.runInNewContext('state.endless.node', context), 0);
+
+  // Торговец: покупка за талоны, мета-Тугрики не трогаются
+  vm.runInNewContext('state.endless.tokens = 6; state.endless.offers = ["trader"]; openEndlessBranchScreen();', context);
+  elements['fork-options'].children.find((b) => b.dataset.endless === 'trader').onclick();
+  assert.ok(elements['fork-title'].textContent.includes('торговец'));
+  const itemsBefore = vm.runInNewContext('(state.items || []).length', context);
+  const buyRelic = elements['fork-options'].children.find((b) => b.dataset.buy === 'relic');
+  assert.ok(buyRelic, 'Trader must stock the relic');
+  buyRelic.onclick();
+  assert.strictEqual(vm.runInNewContext('state.endless.tokens', context), 1, 'Relic must cost 5 tokens');
+  assert.ok(vm.runInNewContext('(state.items || []).length', context) > itemsBefore, 'Trader relic must be granted');
+  elements['fork-options'].children[elements['fork-options'].children.length - 1].onclick();
+  assert.strictEqual(vm.runInNewContext('state.endless.node', context), 1, 'Leaving the trader advances the node');
+
+  // Костёр: 3 варианта, бафф суммонов на 3 боя
+  vm.runInNewContext('state.endless.offers = ["camp"]; openEndlessBranchScreen();', context);
+  elements['fork-options'].children.find((b) => b.dataset.endless === 'camp').onclick();
+  assert.deepStrictEqual(elements['fork-options'].children.map((b) => b.dataset.fork), ['heal', 'remove', 'summon'], 'Camp must offer 3 options');
+  elements['fork-options'].children[2].onclick();
+  assert.strictEqual(vm.runInNewContext('state.endless.buffs.summon', context), 3, 'Camp must grant +30% summon damage for 3 fights');
+  assert.strictEqual(vm.runInNewContext('state.endless.node', context), 2);
+
+  // Длинный забег: сейв посреди круга восстанавливает узел, талоны и баффы
+  vm.runInNewContext('state = null', context);
+  await vm.runInNewContext('resumeSavedRun()', context);
+  assert.strictEqual(vm.runInNewContext('state.endless.node', context), 2, 'Mid-run save must restore the node');
+  assert.strictEqual(vm.runInNewContext('state.endless.tokens', context), 1, 'Tokens must survive resume');
+  assert.strictEqual(vm.runInNewContext('(state.endless.buffs || {}).summon', context), 3, 'Buffs must survive resume');
+  assert.ok(!elements['modal-fork'].classList.contains('hidden'), 'Resume mid-circle must reopen the branch choice');
+
+  // Обычная волна: бой -> +2 талона, узел 4
+  vm.runInNewContext('state.endless.offers = ["wave"]; openEndlessBranchScreen();', context);
+  elements['fork-options'].children.find((b) => b.dataset.endless === 'wave').onclick();
+  assert.ok(elements['screen-battle'].classList.contains('active'));
+  assert.strictEqual(vm.runInNewContext('state.endless.kind', context), 'wave');
+  const tokensBefore = vm.runInNewContext('state.endless.tokens', context);
+  vm.runInNewContext('state.hero.hp = state.hero.maxHp = 999; state.boss.hp = 0; checkBattleOutcome(0);', context);
+  assert.ok(elements['screen-reward'].classList.contains('active'), 'Wave win must open the reward screen');
+  elements['reward-options'].children[elements['reward-options'].children.length - 1].onclick();
+  assert.strictEqual(vm.runInNewContext('state.endless.tokens', context), tokensBefore + 2, 'Wave must pay 2 tokens');
+  assert.strictEqual(vm.runInNewContext('state.endless.node', context), 3);
+
+  // Элитная волна: 2 суммона и Редкий+ награда
+  vm.runInNewContext('state.endless.offers = ["elite"]; openEndlessBranchScreen();', context);
+  elements['fork-options'].children.find((b) => b.dataset.endless === 'elite').onclick();
+  assert.strictEqual(vm.runInNewContext('(state.enemySummons || []).length', context), 2, 'Endless elite must bring 2 summons');
+  assert.strictEqual(vm.runInNewContext('!!state.boss.isElite', context), true);
+  vm.runInNewContext('state.boss.hp = 0; checkBattleOutcome(0);', context);
+  const endlessEliteItems = elements['reward-options'].children.filter((b) => String(b.className || '').includes('item-choice'));
+  assert.ok(endlessEliteItems.length === 3 && rarePlusNames.some((n) => String(endlessEliteItems[0].innerHTML).includes(n)), 'Endless elite must pay a Rare+ relic');
+  elements['reward-options'].children[0].onclick();
+  assert.strictEqual(vm.runInNewContext('state.endless.node', context), 4, 'Elite win advances to the boss node');
+
+  // Узел 5: босс с мутатором круга 1 («Ледяной киоск»), сундук и следующий цикл
+  assert.strictEqual(vm.runInNewContext('state.endless.kind', context), 'boss');
+  assert.ok(String(elements['boss-name'].textContent).length > 2, 'Mutator boss must start');
+  assert.strictEqual(vm.runInNewContext('state.hero.healCutPct', context), 0.4, 'Ice kiosk must cut healing by 40%');
+  const bossTokens = vm.runInNewContext('state.endless.tokens', context);
+  vm.runInNewContext('state.boss.hp = 0; checkBattleOutcome(0);', context);
+  elements['reward-options'].children[elements['reward-options'].children.length - 1].onclick();
+  assert.strictEqual(vm.runInNewContext('state.endless.tokens', context), bossTokens + 6, 'Boss must pay 6 tokens');
+  const nextCycle = vm.runInNewContext('({ cycle: state.endless.cycle, node: state.endless.node, mutator: state.endless.mutator })', context);
+  assert.strictEqual(nextCycle.cycle, 2, 'Boss must close the cycle');
+  assert.strictEqual(nextCycle.node, 0, 'New cycle starts at node 1');
+  assert.strictEqual(nextCycle.mutator, 'tax_audit', 'Next cycle rolls the next mutator');
+  assert.ok(!elements['modal-fork'].classList.contains('hidden'), 'Next cycle starts at a branch node');
   console.log('NODE_E2E_OK');
 })();
 """
     cfg_tmp = Path(r"C:\Users\Rusla\.gemini\antigravity\brain\beb8f421-af4c-4786-96fa-96c617f04260\scratch\_e2e_cfg.json")
     cfg_tmp.write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
-    e2e = subprocess.run(["node", "-e", node_e2e, str(cfg_tmp)], capture_output=True, text=True)
+    # Скрипт вырос за лимит длины командной строки Windows (WinError 206) — кладём его в файл.
+    e2e_js = cfg_tmp.with_suffix(".e2e.js")
+    e2e_js.write_text(node_e2e, encoding="utf-8")
+    e2e = subprocess.run(["node", str(e2e_js), str(cfg_tmp)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    e2e_js.unlink(missing_ok=True)
     assert e2e.returncode == 0 and "NODE_E2E_OK" in e2e.stdout, f"Node E2E failed: {e2e.stdout} {e2e.stderr}"
 
     # Raid E2E: behind 5% global kents catchup, roulette+card reward, 5 turns Vlad, ally idle 0% reset, card->drawPile, world 5% sync, 0% victory crowns!
@@ -685,7 +880,7 @@ function makeEl(id) {
 }
 ids.forEach(id => elements[id] = makeEl(id));
 const listeners = {};
-const cfgJson = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
+const cfgJson = JSON.parse(fs.readFileSync(process.argv[2] || process.argv[1], 'utf8'));
 let serverRaid = { event_id: 'sonya_syphilis', active: true, title: 'Бывшая Артёма', boss_name: 'Соня Сифилисная', max_hp: 600000, current_hp: 540000 }; // 10% down -> bracket 2!
 let serverPart = { user_id: 1, kents_killed: 0, best_run_damage: 0, total_damage: 0, kent_order: [1, 3, 0, 2, 4, 1, 3, 0, 2, 4, 1, 3, 0, 2, 4, 1, 3, 0, 2, 4] };
 let serverLb = [
@@ -1027,7 +1222,7 @@ function makeEl(id) {
 }
 ids.forEach(id => elements[id] = makeEl(id));
 const listeners = {};
-const cfgJson = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
+const cfgJson = JSON.parse(fs.readFileSync(process.argv[2] || process.argv[1], 'utf8'));
 const vladCfg = (cfgJson.raid_events || []).find(e => e.id === 'vlad_husband');
 const itemId = cfgJson.items[0].id;
 let soloRunState = { kents_killed: 0, phase_index: 0, boss_hp: null, hero_hp: null, items: [] };
@@ -1176,7 +1371,7 @@ async def run_http():
         d = await r.json()
         assert d["ok"] and d["player"]["authorized"] is True
         assert d["game"]["hero"]["max_hp"] == 84
-        assert len(d["game"]["bosses"]) == 8
+        assert len(d["game"]["bosses"]) == 12
 
         bad = await client.post("/api/game/score", json={"token": "bad", "score": 9999})
         assert bad.status == 403
@@ -1188,6 +1383,14 @@ async def run_http():
         assert ok_r.status == 200
         ok_d = await ok_r.json()
         assert ok_d["ok"] and ok_d["stats"]["best_score"] == 2500 and ok_d["stats"]["wins_count"] == 1
+
+        # Fork Tugriki bonus is server-authoritative: client pct is clamped to +20%
+        fork_low = await client.post("/api/game/score", json={"token": tok, "score": 10, "stage": 2, "won": True, "turns": 20, "damage": 100, "fork_tug_pct": 0})
+        fork_high = await client.post("/api/game/score", json={"token": tok, "score": 10, "stage": 2, "won": True, "turns": 20, "damage": 100, "fork_tug_pct": 9})
+        low_tug = (await fork_low.json())["meta_rewards"]["gained_tugriki"]
+        high_tug = (await fork_high.json())["meta_rewards"]["gained_tugriki"]
+        assert high_tug > low_tug, f"fork_tug_pct must add Tugriki: {low_tug} -> {high_tug}"
+        assert high_tug <= round(low_tug * 1.2), f"fork_tug_pct must clamp to +20%: {low_tug} -> {high_tug}"
 
         lb = await client.get("/api/game/leaderboard")
         assert lb.status == 200

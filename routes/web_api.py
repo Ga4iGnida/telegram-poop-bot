@@ -344,7 +344,7 @@ async def game_score_api(request):
     mode_raw = str(body.get("mode", "story"))
     mode = mode_raw if mode_raw in ("story", "endless") else "story"
     score = _safe_int(body.get("score"), 0, 999999, 0)
-    stage = _safe_int(body.get("stage"), 0, 8, 0)
+    stage = _safe_int(body.get("stage"), 0, 12, 0)
     won = bool(body.get("won", False))
     turns = _safe_int(body.get("turns"), 1, 9999, 1)
     damage = _safe_int(body.get("damage"), 0, 999999, 0)
@@ -406,6 +406,11 @@ async def game_score_api(request):
     if turns > 300:
         reward_damage = 0
 
+    try:
+        fork_tug_pct = max(0.0, min(0.2, float(body.get("fork_tug_pct") or 0.0)))
+    except (TypeError, ValueError):
+        fork_tug_pct = 0.0
+
     meta_rewards = award_run_rewards(
         uid,
         damage=reward_damage,
@@ -418,6 +423,7 @@ async def game_score_api(request):
         synergies_triggered=_safe_int(body.get("synergies_triggered"), 0, 10000, 0),
         summons_spawned=_safe_int(body.get("summons_spawned"), 0, 10000, 0),
         starter_lv1=bool(body.get("starter_lv1", False)),
+        fork_tug_pct=fork_tug_pct,
     )
     lb_meta = get_game_leaderboard_meta(uid)
     return web.json_response({

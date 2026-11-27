@@ -247,14 +247,13 @@ async function simMain() {
           const badge = elements['end-badge'] ? elements['end-badge'].innerHTML : '';
           const title = elements['end-title'] ? elements['end-title'].innerHTML : '';
           out.won = String(badge).includes('ПОЛНАЯ ПОБЕДА') || String(title).includes('ОПУЩЕНЫ');
-          out.stage = out.won ? 8 : Math.max(1, (state.stageIndex || 0) + 1);
+          out.stage = out.won ? CONFIG.bosses.length : Math.max(1, (state.stageIndex || 0) + 1);
           if (!out.won) out.death = snap();
           return out;
         }
 
         if (isActive('screen-reward')) {
-          const kids = (elements['reward-options'] && elements['reward-options'].children) || [];
-          if (kids.length) {
+          const kids = (elements['reward-options'] && elements['reward-options'].children) || [];          if (kids.length) {
             let pick = kids[Math.floor(Math.random() * kids.length)];
             if (smart) {
               const h = state.hero;
@@ -300,6 +299,38 @@ async function simMain() {
                   if (rank >= 0 && rank < bestRank) { bestRank = rank; pick = k; }
                 });
               }
+            }
+            pick.onclick();
+          }
+          await tick();
+          continue;
+        }
+
+        // Fork step (spec 8.1): А — элита, Б — событие, В — лагерь; внутри события 2-3 выбора.
+        const forkModal = elements['modal-fork'];
+        if (forkModal && !forkModal.classList.contains('hidden')) {
+          const kids = (elements['fork-options'] && elements['fork-options'].children) || [];
+          if (kids.length) {
+            let pick = kids[0];
+            if (smart) {
+              const pathBtn = kids.find((k) => k.dataset && ['a', 'b', 'v'].includes(k.dataset.fork));
+              if (pathBtn) {
+                const ratio = state.hero.hp / state.hero.maxHp;
+                const items = (state.items || []).length;
+                const want = ratio < 0.55 ? 'v' : (items < 4 && ratio > 0.65 ? 'a' : 'b');
+                pick = kids.find((k) => k.dataset.fork === want) || kids[0];
+              } else {
+                const healBtn = kids.find((k) => k.dataset && k.dataset.fork === 'heal');
+                const removeBtn = kids.find((k) => k.dataset && k.dataset.fork === 'remove');
+                if (healBtn) {
+                  pick = state.hero.hp < state.hero.maxHp * 0.75 ? healBtn : (removeBtn || healBtn);
+                } else {
+                  const safe = kids.filter((k) => k.dataset && k.dataset.safe === '1');
+                  pick = safe.length ? safe[0] : kids[0];
+                }
+              }
+            } else {
+              pick = kids.find((k) => k.dataset && k.dataset.fork === 'v') || kids[0];
             }
             pick.onclick();
           }

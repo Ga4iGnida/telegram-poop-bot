@@ -301,7 +301,7 @@ function openEnemyModal(enemy, overrideStage = null, isCreepFlag = null) {
     ? ((enemy.isKent || enemy.isRaidKent) ? "КЕНТ ВЛАДОСОСА" : `РЕЙД · ФАЗА ${enemy.phaseNum || 1}/5`)
     : (isCr
       ? `ШЕСТЁРКА ЭТАПА ${stageNum}`
-      : `БОСС ${enemy.rating}/10 · ЭТАП ${stageNum}/8`);
+      : `БОСС ${enemy.rating}/10 · ЭТАП ${stageNum}/${(CONFIG && CONFIG.bosses) ? CONFIG.bosses.length : 12}`);
   $("enemy-modal-avatar").src = enemy.avatar || "/game/assets/card_back.jpg";
   $("enemy-modal-name").textContent = enemy.name || "Враг";
   $("enemy-modal-sub").textContent = enemy.subtitle || "";
@@ -720,7 +720,7 @@ function renderLeaderboard() {
     div.innerHTML = `
       <div>
         <strong>${rankBadge} ${escHtml(r.display_name)}${uname}${crown}</strong>
-        <div class="muted">Макс этап: ${r.max_stage}/8 · Побед: ${r.wins_count}${turns}</div>
+        <div class="muted">Макс этап: ${r.max_stage}/${(CONFIG && CONFIG.bosses) ? CONFIG.bosses.length : 12} · Побед: ${r.wins_count}${turns}</div>
       </div>
       <div style="text-align:right;">
         <strong style="color:#d8b870;font-size:16px;font-family:var(--font-pixel);">${r.best_score}</strong>
@@ -736,4 +736,426 @@ function renderLeaderboard() {
 function getCardLevel(cardId) {
   return (state && state.cardLevels && state.cardLevels[cardId]) || 1;
 }
+
+// --- STORY FORK (спека §8.1): шаг 2 этапа — путь А (элита) / Б (событие) / В (лагерь) ---
+
+const ITEM_RARITY_RANK = { common: 0, rare: 1, epic: 2, legendary: 3 };
+
+function forkData() {
+  return (CONFIG && CONFIG.story_fork) || { events: [], elites: {} };
+}
+
+function getForkElite(stageIdx) {
+  return (forkData().elites || {})[String(stageIdx + 1)] || null;
+}
+
+function resetForkState(stageIdx) {
+  const prev = state.fork || {};
+  state.fork = {
+    st: stageIdx, path: null, ev: null, done: false,
+    seen: prev.seen || [], atk: prev.atk || 0, tug: prev.tug || 0
+  };
+  return state.fork;
+}
+
+function renderForkModal(tag, title, desc) {
+  $("fork-tag").textContent = tag;
+  $("fork-title").textContent = title;
+  $("fork-desc").textContent = desc;
+  $("fork-options").innerHTML = "";
+  $("modal-fork").classList.remove("hidden");
+  if (state && state.boss) {
+    showScreen("battle");
+    renderBattle();
+  }
+}
+
+function addForkChoice(pathTag, label, title, desc, onClick) {
+  const btn = document.createElement("button");
+  btn.className = "reward-choice";
+  if (pathTag) btn.dataset.fork = pathTag;
+  btn.innerHTML = `<div class="item-tag">${escHtml(label)}</div><div><strong>${escHtml(title)}</strong><div class="muted">${escHtml(desc)}</div></div>`;
+  btn.onclick = onClick;
+  $("fork-options").appendChild(btn);
+  return btn;
+}
+
+function openForkScreen() {
+  const stageIdx = state.stageIndex || 0;
+  if (!state.fork || state.fork.st !== stageIdx || state.fork.done) resetForkState(stageIdx);
+  state.waveIndex = 1;
+  state.busy = true;
+  saveRunProgress();
+  renderForkModal(
+    `РАЗВИЛКА · ЭТАП ${stageIdx + 1}/${(CONFIG && CONFIG.bosses) ? CONFIG.bosses.length : 12}`,
+    "Куда двинуть перед боссом?",
+    "Три дороги: элитная бригада, случайная история Дым'Ока или лагерь."
+  );
+  addForkChoice("a", "ПУТЬ А", "Элитная бригада", "Мини-босс со свитой → Редкий+ предмет и больше очков.", () => chooseForkPath("a"));
+  addForkChoice("b", "ПУТЬ Б", "История Дым'Ока", "Случайная ситуация: 2-3 выбора со своими последствиями.", () => chooseForkPath("b"));
+  addForkChoice("v", "ПУТЬ В", "Лагерь", "Полечиться 35% HP / убрать слабую карту / зарядить напарниц.", () => chooseForkPath("v"));
+}
+
+function pickForkEvent() {
+  const act = (state.stageIndex || 0) >= 8 ? 2 : 1;
+  const evs = (forkData().events || []).filter((e) => (e.act || 1) === act);
+  if (!evs.length) return null;
+  const f = state.fork;
+  let pool = evs.filter((e) => !(f.seen || []).includes(e.id));
+  if (!pool.length) { f.seen = []; pool = evs; }
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function chooseForkPath(path) {
+  const f = state.fork;
+  if (!f || f.st !== state.stageIndex || f.done) return;
+  $("modal-fork").classList.add("hidden");
+  f.path = path;
+  if (path === "a") {
+    f.done = true;
+    saveRunProgress();
+    startEncounter(state.stageIndex, 1, getForkElite(state.stageIndex));
+    return;
+  }
+  if (path === "b") {
+    const ev = pickForkEvent();
+    f.ev = ev ? ev.id : null;
+    saveRunProgress();
+    openStoryEvent(ev);
+    return;
+  }
+  saveRunProgress();
+  openCampScreen();
+}
+
+function grantForkItem(floor) {
+  if (!Array.isArray(state.items)) state.items = [];
+  const items = ((CONFIG && CONFIG.items) || []).slice();
+  const minRank = ITEM_RARITY_RANK[floor] || 0;
+  const eligible = items.filter((it) => (ITEM_RARITY_RANK[it.rarity] || 0) >= minRank);
+  const pool = eligible.length ? eligible : items;
+  const unowned = pool.filter((it) => !state.items.includes(it.id));
+  const pick = (unowned.length ? unowned : pool)[Math.floor(Math.random() * (unowned.length ? unowned.length : pool.length))];
+  if (!pick) return;
+  state.items.push(pick.id);
+  logMsg(`Награда события: предмет «${pick.name}».`);
+}
+
+function openStoryEvent(ev) {
+  const f = state.fork;
+  if (!ev) { finishForkNode(); return; }
+  f.path = "b";
+  f.ev = ev.id;
+  renderForkModal(ev.tag || "ДЫМ'ОК · ИСТОРИЯ", ev.title, ev.text);
+  (ev.choices || []).forEach((ch, idx) => {
+    const btn = addForkChoice(null, `ВАРИАНТ ${idx + 1}`, ch.label, ch.desc || "", () => applyForkChoice(ch));
+    btn.dataset.opt = String(idx);
+    btn.dataset.safe = ch.safe ? "1" : "0";
+    btn.dataset.value = String(ch.hp || 0);
+  });
+}
+
+function applyForkChoice(ch) {
+  const f = state.fork;
+  if (!f || f.done) return;
+  $("modal-fork").classList.add("hidden");
+  const h = state.hero;
+  if (ch.hp) {
+    h.hp = Math.max(1, Math.min(h.maxHp, h.hp + ch.hp));
+    logMsg(ch.hp > 0 ? `Событие: +${ch.hp} HP.` : `Событие: ${ch.hp} HP.`);
+  }
+  if (ch.tug) f.tug = Math.round((f.tug || 0) + ch.tug * 100) / 100;
+  if (ch.atk) f.atk = Math.round((f.atk || 0) + ch.atk * 100) / 100;
+  if (ch.item) grantForkItem(ch.item);
+  if (f.ev && !(f.seen || []).includes(f.ev)) f.seen = [...(f.seen || []), f.ev];
+  finishForkNode();
+}
+
+function openCampScreen() {
+  const endless = state.mode === "endless";
+  const f = state.fork;
+  if (endless) {
+    const e = ensureEndlessState();
+    e.pending = "camp";
+    saveRunProgress();
+  } else {
+    if (!f || f.st !== state.stageIndex || f.done) return;
+    f.path = "v";
+  }
+  const e = endless ? state.endless : null;
+  const heal = Math.max(1, Math.round(state.hero.maxHp * 0.35));
+  renderForkModal(
+    endless
+      ? `КОСТЁР · КРУГ ${e.cycle} · УЗЕЛ ${e.node + 1}/5`
+      : `ЛАГЕРЬ · ЭТАП ${state.stageIndex + 1}/${(CONFIG && CONFIG.bosses) ? CONFIG.bosses.length : 12}`,
+    "Перекус перед боем",
+    endless ? "Один выбор: здоровье, чистка колоды или бафф суммонов." : "Один выбор: здоровье, чистка колоды или заряд напарниц."
+  );
+  addForkChoice("heal", "ОТДЫХ", `Полечиться (+${heal} HP)`, "35% от максимального HP.", () => resolveCamp("heal"));
+  addForkChoice("remove", "КОЛОДА", "Убрать слабую карту", "Удаляет 1 слабую карту из колоды на этот забег.", () => resolveCamp("remove"));
+  if (endless) {
+    addForkChoice("summon", "СУММОНЫ", "+30% урона суммонов", "На 3 следующих боя круга.", () => resolveCamp("summon"));
+  } else {
+    addForkChoice("ally", "НАПАРНИЦЫ", "Зарядить напарниц", "Сбрасывает КД всех напарниц — приём готов сразу.", () => resolveCamp("ally"));
+  }
+}
+
+function resolveCamp(kind) {
+  const endless = state.mode === "endless";
+  const f = state.fork;
+  if (!endless && (!f || f.done)) return;
+  $("modal-fork").classList.add("hidden");
+  if (kind === "heal") {
+    const heal = Math.max(1, Math.round(state.hero.maxHp * 0.35));
+    state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + heal);
+    logMsg(`Лагерь: +${heal} HP.`);
+  } else if (kind === "remove") {
+    removeWeakestCardFromDeck();
+  } else if (kind === "summon") {
+    const e = ensureEndlessState();
+    e.buffs.summon = (((CONFIG && CONFIG.endless) || {}).buff || {}).fights || 3;
+    logMsg("Костёр: +30% урона суммонов на 3 боя.");
+  } else {
+    Object.values(state.allies || {}).forEach((al) => { al.cd = 0; });
+    logMsg("Лагерь: напарницы заряжены!");
+  }
+  if (endless) { finishEndlessNode(); return; }
+  finishForkNode();
+}
+
+function finishForkNode() {
+  const f = state.fork;
+  if (f) f.done = true;
+  saveRunProgress();
+  if (state.mode === "endless") { finishEndlessNode(); return; }
+  startEncounter(state.stageIndex, 2);
+}
+
+// --- ENDLESS ROGUELIKE (спека §8.2): круг из 5 узлов, ветки, торговец на талонах, мутаторы ---
+
+function endlessCfg() {
+  return (CONFIG && CONFIG.endless) || { branches: [], mutators: [], trader: [], tokens: {}, buff: {} };
+}
+
+function ensureEndlessState() {
+  if (!state.endless) {
+    const muts = endlessCfg().mutators || [];
+    state.endless = {
+      cycle: 1, node: 0, tokens: 0, branch: null, offers: [], pending: null, kind: null,
+      stock: [], bought: [], mutator: (muts[0] && muts[0].id) || null,
+      buffs: { atk: 0, summon: 0 }, atkPct: 0, seen: [], fog: null
+    };
+  }
+  return state.endless;
+}
+
+function startEndlessRun() {
+  const e = ensureEndlessState();
+  e.cycle = 1;
+  e.node = 0;
+  e.tokens = 0;
+  e.atkPct = 0;
+  e.buffs = { atk: 0, summon: 0 };
+  e.seen = [];
+  const muts = endlessCfg().mutators || [];
+  e.mutator = (muts[0] && muts[0].id) || null;
+  startEndlessNode();
+}
+
+function startEndlessNode() {
+  const e = ensureEndlessState();
+  state.busy = false;
+  state.endlessWave = (e.cycle - 1) * 5 + e.node + 1;
+  e.branch = null;
+  e.kind = null;
+  e.stock = [];
+  e.bought = [];
+  e.fog = null;
+  if (e.node >= 4) {
+    e.kind = "boss";
+    e.pending = null;
+    saveRunProgress();
+    startEncounter(0, 0);
+    return;
+  }
+  e.pending = "branch";
+  e.offers = pickEndlessOffers();
+  saveRunProgress();
+  openEndlessBranchScreen();
+}
+
+function pickEndlessOffers() {
+  const ids = shuffle(((endlessCfg().branches) || []).map((b) => b.id));
+  const offers = ids.slice(0, 3);
+  if (!offers.some((id) => id === "wave" || id === "elite")) offers[0] = "wave";
+  return offers;
+}
+
+function openEndlessBranchScreen() {
+  const e = ensureEndlessState();
+  const branches = endlessCfg().branches || [];
+  renderForkModal(
+    `КРУГ ${e.cycle} · УЗЕЛ ${e.node + 1}/5`,
+    "Выбери ветку",
+    `Волна ${state.endlessWave} · Талоны смены: ${e.tokens}`
+  );
+  (e.offers || []).forEach((bid) => {
+    const b = branches.find((x) => x.id === bid);
+    if (!b) return;
+    const btn = addForkChoice(null, b.name.toUpperCase(), b.name, b.desc, () => chooseEndlessBranch(bid));
+    btn.dataset.endless = bid;
+  });
+}
+
+function chooseEndlessBranch(bid) {
+  const e = ensureEndlessState();
+  if (e.pending !== "branch" || e.branch) return;
+  e.branch = bid;
+  $("modal-fork").classList.add("hidden");
+  if (bid === "wave" || bid === "elite") {
+    e.kind = bid;
+    e.pending = null;
+    saveRunProgress();
+    startEncounter(0, 0);
+    return;
+  }
+  if (bid === "trader") { openTraderScreen(); return; }
+  if (bid === "camp") { openCampScreen(); return; }
+  openEndlessEvent();
+}
+
+function openTraderScreen() {
+  const e = ensureEndlessState();
+  e.pending = "trader";
+  if (!e.stock.length) e.stock = (endlessCfg().trader || []).map((t) => t.id);
+  saveRunProgress();
+  renderForkModal(
+    `ТОРГОВЕЦ · КРУГ ${e.cycle} · УЗЕЛ ${e.node + 1}/5`,
+    "Полевой торговец",
+    `Талоны смены: ${e.tokens}. Мета-Тугрики не принимаем.`
+  );
+  (endlessCfg().trader || []).forEach((t) => {
+    const bought = (e.bought || []).includes(t.id);
+    const btn = addForkChoice(null, bought ? "КУПЛЕНО" : `${t.price} ТАЛОНОВ`, t.name, t.desc, () => buyTrader(t.id));
+    btn.dataset.buy = t.id;
+    if (bought) btn.disabled = true;
+  });
+  addForkChoice(null, "УЙТИ", "Закрыть лавку", "Дальше по кругу.", () => finishEndlessNode());
+}
+
+function buyTrader(id) {
+  const e = ensureEndlessState();
+  if (e.pending !== "trader" || (e.bought || []).includes(id)) return;
+  const t = (endlessCfg().trader || []).find((x) => x.id === id);
+  if (!t || e.tokens < t.price) { logMsg("Не хватает талонов смены!"); return; }
+  e.tokens -= t.price;
+  e.bought.push(id);
+  if (id === "potion_full") {
+    state.hero.hp = state.hero.maxHp;
+    logMsg("Зелье: HP восстановлено полностью.");
+  } else if (id === "relic") {
+    grantForkItem("rare");
+  } else if (id === "cd_reset") {
+    state.cardCooldowns = {};
+    Object.values(state.allies || {}).forEach((al) => { al.cd = 0; });
+    logMsg("КД карт и напарниц сброшено.");
+  } else if (id === "buff_copy") {
+    const fights = (endlessCfg().buff || {}).fights || 3;
+    e.buffs.atk = Math.max(e.buffs.atk || 0, fights);
+    logMsg("Копия баффа: +15% урона на 3 боя.");
+  }
+  saveRunProgress();
+  openTraderScreen();
+}
+
+function openEndlessEvent(force) {
+  const e = ensureEndlessState();
+  e.pending = "event";
+  const chest = force === "chest" || (!force && Math.random() < 0.5);
+  if (chest) {
+    e.fog = "chest";
+    saveRunProgress();
+    renderForkModal("СУНДУК · ТАЛОНЫ СМЕНЫ", "Сундук с реликвиями", "Старый ящик смены: внутри пыль и одна вещь.");
+    addForkChoice(null, "ОТКРЫТЬ", "Открыть сундук", "Редкий+ предмет и 1 талон.", () => {
+      $("modal-fork").classList.add("hidden");
+      grantForkItem("rare");
+      e.tokens += (((endlessCfg().tokens || {}).event) || 1);
+      finishEndlessNode();
+    });
+    return;
+  }
+  const events = forkData().events || [];
+  let pool = events.filter((x) => !(e.seen || []).includes(x.id));
+  if (!pool.length) { e.seen = []; pool = events; }
+  const forced = force && events.find((x) => x.id === force);
+  const ev = forced || pool[Math.floor(Math.random() * pool.length)];
+  if (!ev) { e.tokens += 1; finishEndlessNode(); return; }
+  e.fog = ev.id;
+  saveRunProgress();
+  renderForkModal(ev.tag || "ДЫМ'ОК · ИСТОРИЯ", ev.title, ev.text);
+  (ev.choices || []).forEach((ch, idx) => {
+    const btn = addForkChoice(null, `ВАРИАНТ ${idx + 1}`, ch.label, ch.desc || "", () => applyEndlessChoice(ch));
+    btn.dataset.opt = String(idx);
+    btn.dataset.safe = ch.safe ? "1" : "0";
+  });
+}
+
+function applyEndlessChoice(ch) {
+  const e = ensureEndlessState();
+  $("modal-fork").classList.add("hidden");
+  const h = state.hero;
+  if (ch.hp) {
+    h.hp = Math.max(1, Math.min(h.maxHp, h.hp + ch.hp));
+    logMsg(ch.hp > 0 ? `Событие: +${ch.hp} HP.` : `Событие: ${ch.hp} HP.`);
+  }
+  if (ch.atk) e.atkPct = Math.round(((e.atkPct || 0) + ch.atk) * 100) / 100;
+  if (ch.tug) e.tokens += Math.max(1, Math.round(ch.tug * 20));
+  if (ch.item) grantForkItem(ch.item);
+  if (e.fog && e.fog !== "chest" && !(e.seen || []).includes(e.fog)) e.seen = [...(e.seen || []), e.fog];
+  finishEndlessNode();
+}
+
+function finishEndlessNode() {
+  const e = ensureEndlessState();
+  e.pending = null;
+  e.branch = null;
+  e.kind = null;
+  e.stock = [];
+  e.bought = [];
+  e.fog = null;
+  e.node += 1;
+  if (e.node >= 5) {
+    e.cycle += 1;
+    e.node = 0;
+    const muts = endlessCfg().mutators || [];
+    const next = muts[(e.cycle - 1) % Math.max(1, muts.length)];
+    e.mutator = (next && next.id) || null;
+    logMsg(`КРУГ ЗАКРЫТ! Новый мутатор: ${next ? next.name : "нет"} — ${next ? next.desc : ""}`);
+  }
+  saveRunProgress();
+  startEndlessNode();
+}
+
+function resumeEndlessNode() {
+  const e = ensureEndlessState();
+  if (e.pending === "branch") { openEndlessBranchScreen(); return true; }
+  if (e.pending === "trader") { openTraderScreen(); return true; }
+  if (e.pending === "camp") { openCampScreen(); return true; }
+  if (e.pending === "event") { openEndlessEvent(e.fog === "chest" ? "chest" : e.fog); return true; }
+  return false;
+}
+
+function applyEndlessMutatorToBattle(mutatorId) {
+  const mut = (endlessCfg().mutators || []).find((m) => m.id === mutatorId);
+  if (!mut) return;
+  if (mut.heal_cut) state.hero.healCutPct = mut.heal_cut;
+  if (mut.poison) state.hero.poison = (state.hero.poison || 0) + mut.poison;
+  if (mut.tax) {
+    state.boss.mechanic = { id: "debt_tax", val: mut.tax, label: `Налог +${mut.tax} ОД`, desc: mut.desc };
+    state.boss.mechanicId = mut.id;
+  }
+  logMsg(`МУТАТОР: ${mut.name} — ${mut.desc}`);
+}
+
+
 

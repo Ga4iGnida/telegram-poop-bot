@@ -69,7 +69,7 @@ function raidDayKey() {
 
 function buildRunSavePayload() {
   return {
-    v: 1,
+    v: 2,
     mode: state.mode || "story",
     endlessWave: state.endlessWave || 1,
     stageIndex: state.stageIndex || 0,
@@ -98,6 +98,8 @@ function buildRunSavePayload() {
     costMods: state.costMods || {},
     itemRerollUsed: !!state._itemRerollUsed,
     synergiesTriggered: state.synergiesTriggered || 0,
+    fork: state.fork || null,
+    endless: state.endless || null,
     ts: Date.now()
   };
 }
@@ -133,14 +135,14 @@ function saveRunProgress(localOnly) {
 }
 
 function loadSavedRun() {
-  if (SERVER_SAVED_RUN && SERVER_SAVED_RUN.hero && SERVER_SAVED_RUN.hero.hp > 0 && SERVER_SAVED_RUN.boss) {
+  if (SERVER_SAVED_RUN && SERVER_SAVED_RUN.hero && SERVER_SAVED_RUN.hero.hp > 0 && (SERVER_SAVED_RUN.boss || SERVER_SAVED_RUN.endless)) {
     return SERVER_SAVED_RUN;
   }
   try {
     const raw = localStorage.getItem(getRunSaveKey());
     if (!raw) return null;
     const data = JSON.parse(raw);
-    if (!data || !data.hero || data.hero.hp <= 0 || !data.boss) return null;
+    if (!data || !data.hero || data.hero.hp <= 0 || (!data.boss && !data.endless)) return null;
     return data;
   } catch (_) {
     return null;
@@ -201,7 +203,7 @@ function updateContinueButton() {
     const hpTxt = `${saved.hero.hp}/${saved.hero.maxHp} HP`;
     lbl.textContent = saved.mode === "endless"
       ? `ПРОДОЛЖИТЬ (БЕСК. ${saved.endlessWave || 1} · ${hpTxt})`
-      : `ПРОДОЛЖИТЬ (ЭТ. ${(saved.stageIndex || 0) + 1}/8 · ${hpTxt})`;
+      : `ПРОДОЛЖИТЬ (ЭТ. ${(saved.stageIndex || 0) + 1}/${(CONFIG && CONFIG.bosses) ? CONFIG.bosses.length : 12} · ${hpTxt})`;
   }
 }
 
@@ -220,6 +222,12 @@ function applySavedRunState(saved) {
   state.costMods = state.costMods || {};
   state._itemRerollUsed = !!saved.itemRerollUsed;
   state.synergiesTriggered = state.synergiesTriggered || 0;
+  state.fork = state.fork || null;
+  state.endless = state.endless || null;
+  // Сейвы до развилок (v1) считали шагами 0=крип1, 1=крип2, 2=босс; теперь 1 — развилка.
+  if ((saved.v || 1) < 2 && state.mode !== "raid" && (state.waveIndex || 0) > 0) {
+    state.waveIndex = Math.min(3, (state.waveIndex || 0) + 1);
+  }
   // renderBattle сбрасывает суммонов при смене ссылки на босса — после релоада сохраняем их.
   state._summonBossRef = state.boss;
   selectedHandIdx = null;
@@ -229,9 +237,20 @@ function applySavedRunState(saved) {
 
 function showResumedBattle() {
   if (state.pendingReward) {
-    openRewardScreen(state.pendingReward, state.pendingReward.earned || 0);
+    openRewardScreen(state.pendingReward, state.pendingReward.earned || 0, { minRarity: state.pendingReward.minRarity || null });
     return;
   }
+  if (state.mode === "endless" && state.endless) {
+    if (resumeEndlessNode()) return;
+  }
+  // Незакрытая развилка этапа: возвращаем игрока к выбору пути/события/лагеря.
+  const fk = state.fork;
+  if (state.mode !== "raid" && fk && !fk.done && fk.st === (state.stageIndex || 0)) {
+    if (!fk.path) { openForkScreen(); return; }
+    if (fk.path === "b") { openStoryEvent((forkData().events || []).find((e) => e.id === fk.ev)); return; }
+    if (fk.path === "v") { openCampScreen(); return; }
+  }
+  if (!state.boss) return;
   sortHandCards();
   showScreen("battle");
   try { if (typeof renderSummons === "function") renderSummons(); } catch (_) {}

@@ -349,6 +349,7 @@ def award_run_rewards(
     starter_lv1: bool = False,
     bonus_tugriki: int = 0,
     win_metric: str = "",
+    fork_tug_pct: float = 0.0,
 ) -> dict:
     damage = min(max(0, int(damage)), 100000)
     uid = int(user_id)
@@ -370,7 +371,10 @@ def award_run_rewards(
         raw_tug = max(40, int(round((max(0, damage) ** 0.55) * 4.5)))
     else:
         raw_tug = 25
-    gained_tugriki = max(0, int(round(raw_tug * coef * (1.0 + float(t_stats.get("tugriki_pct", 0.0))))))
+    gained_tugriki = max(0, int(round(raw_tug * coef * (1.0 + float(t_stats.get("tugriki_pct", 0.0))) * (1.0 + max(0.0, min(0.2, float(fork_tug_pct or 0.0)))))))
+    # Бесконечный рогалик: сундук Тугриков за босса круга (узел 5, каждые 5 волн).
+    if mode == "endless" and battle_won and enemy_kind == "boss":
+        gained_tugriki += min(600, 20 * max(1, int(endless_wave or 1)))
 
     xp = prof["xp"] + gained_xp
     lv = prof["level"]
@@ -394,13 +398,28 @@ def award_run_rewards(
     if mode == "event_archive" and won and win_metric:
         stats[win_metric] = int(stats.get(win_metric, 0)) + 1
 
-    cleared_tanya = prof["story_cleared_tanya"] or (mode == "story" and won and int(stage) >= 8)
+    # Акт I (этапы 1-8) открывает Акт II. Засчитываем и убийство босса 8-го этапа
+    # (battle_won), и финальную победу забега — тогда любой купленный ГГ доступен сразу.
+    act1_clear = mode == "story" and int(stage) >= 8 and (
+        won or (battle_won and enemy_kind == "boss")
+    )
+    cleared_tanya = prof["story_cleared_tanya"] or act1_clear
     ap_bonus = prof["ascendancy_points_bonus"]
     if cleared_tanya and ap_bonus < 2:
         ap_bonus = 2
 
+    # Акт II (этап 12): веха Восхождения +2 AP, ровно один раз за профиль.
+    if mode == "story" and won and int(stage) >= 12 and not stats.get("act2_cleared"):
+        stats["act2_cleared"] = 1
+        ap_bonus = min(8, ap_bonus + 2)
+
+    # Бесконечный: веха AP за волну 20, ровно один раз за профиль.
+    if mode == "endless" and int(endless_wave or 0) >= 20 and not stats.get("endless_wave20"):
+        stats["endless_wave20"] = 1
+        ap_bonus = min(8, ap_bonus + 2)
+
     first_clear_bonus = 0
-    if mode == "story" and won and int(stage) >= 8 and not prof["story_cleared_tanya"]:
+    if act1_clear and not prof["story_cleared_tanya"]:
         first_clear_bonus = 600
 
     new_bal = prof["tugriki"] + gained_tugriki + first_clear_bonus + max(0, int(bonus_tugriki or 0))

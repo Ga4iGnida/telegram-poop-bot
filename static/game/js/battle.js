@@ -241,7 +241,7 @@ function spawnSummon(def) {
   const statsItem = getItemEffect("summon_stats");
   const bAtk = (statsItem && typeof statsItem === "object") ? (Number(statsItem.atk) || 0) : (Number(statsItem) || 0);
   const bHp = (statsItem && typeof statsItem === "object") ? (Number(statsItem.hp) || 0) : (Number(statsItem) || 0);
-  const atk = Math.round((Number(src.atk) || 0) * (1 + T("summon_atk_pct")));
+  const atk = Math.round((Number(src.atk) || 0) * (1 + T("summon_atk_pct") + ((state.endless && state.endless.buffs && state.endless.buffs.summon > 0) ? 0.30 : 0)));
   const hp = Math.round((Number(src.hp) || 0) * (1 + T("summon_hp_pct")));
   const armor = Math.round(T("summon_armor"));
   const copy = list.find((s) => s.id === src.id);
@@ -550,6 +550,7 @@ function maybeTriggerPhase2(b) {
     b.moves.push({ ...p2.extra_move });
   }
   if (p2.summon) spawnEnemySummon(p2.summon);
+  if (Array.isArray(p2.summons)) p2.summons.forEach((s) => spawnEnemySummon(s));
 
   sfx("bossBuff");
   playAnimeFX("boss_charge", "boss-float-layer", { label: `ФАЗА 2: ${p2.title || "ЯРОСТЬ"}!`, color: "#ff4733" });
@@ -656,7 +657,9 @@ function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepressi
     }
   }
   if (direct) {
-    const talentAtk = T("atk_pct") + T("combo_atk_pct") * Math.max(0, (h.combo || 0) - 1);
+    const talentAtk = T("atk_pct") + T("combo_atk_pct") * Math.max(0, (h.combo || 0) - 1) + ((state.fork && state.fork.atk) || 0)
+      + (state.endless && state.endless.atkPct ? state.endless.atkPct : 0)
+      + ((state.endless && state.endless.buffs && state.endless.buffs.atk > 0) ? 0.15 : 0);
     if (talentAtk) dmg = Math.round(dmg * (1 + talentAtk));
   }
   if (direct && b.stunned && T("stunned_bonus_dmg")) {
@@ -946,6 +949,7 @@ function addHeroBlock(amount) {
 function healHero(amount) {
   const h = state.hero;
   let actual = h.healCut ? Math.floor(amount * 0.5) : amount;
+  if (h.healCutPct) actual = Math.max(1, Math.floor(actual * (1 - h.healCutPct)));
   if (state.boss && state.boss.mechanic && state.boss.mechanic.id === "anti_heal") {
     actual = Math.max(1, Math.floor(actual * (1 - (state.boss.mechanic.val || 0.3))));
   }
@@ -2298,6 +2302,19 @@ async function endTurn() {
         } else if (b.mechanic.id === "enrage_turn" && !b.stunned && b.weakTurns === 0) {
           b.atkBonus += (b.mechanic.val || 2);
           spawnFloat("boss-float-layer", `+${b.mechanic.val || 2} АТК`, "crit");
+        } else if (b.mechanic.id === "debt_tax") {
+          // Долговой налог: карты дороже на N ОД до конца следующего хода героя.
+          h.cardTax = Math.max(h.cardTax || 0, b.mechanic.val || 1);
+        } else if (b.mechanic.id === "heal_while_taunt") {
+          const tauntAlive = ensureEnemySummons().some((s) => s.hp > 0 && summonTagVal(s, "taunt"));
+          if (tauntAlive) {
+            const rh = b.mechanic.val || 8;
+            b.hp = Math.min(b.max_hp, b.hp + rh);
+            h.depressionTurns = Math.max(h.depressionTurns || 0, maxDebuffTurns(1));
+            spawnFloat("boss-float-layer", `+${rh} HP`, "heal");
+          } else if (Array.isArray(b.startSummons) && b.startSummons[0]) {
+            spawnEnemySummon(b.startSummons[0]);
+          }
         }
       }
       if (b.hp > 0) {
@@ -2500,12 +2517,23 @@ function advanceAfterReward() {
     return;
   }
   if (state.mode === "endless") {
-    state.endlessWave = (state.endlessWave || 1) + 1;
-    startEncounter(0, 0);
+    const e = ensureEndlessState();
+    const tcfg = ((CONFIG && CONFIG.endless) || {}).tokens || {};
+    const kind = e.kind || "wave";
+    e.tokens += (tcfg[kind] || 0);
+    ["atk", "summon"].forEach((k) => { if (e.buffs[k] > 0) e.buffs[k] -= 1; });
+    logMsg(`Узел пройден: +${tcfg[kind] || 0} талонов смены (всего ${e.tokens}).`);
+    finishEndlessNode();
     return;
   }
   if (state.boss && state.boss.isCreep) {
-    startEncounter(state.stageIndex, state.waveIndex + 1);
+    const nextWave = state.boss.isElite ? 2 : state.waveIndex + 1;
+    // Шаг 2 — развилка: пока путь не выбран, боёв нет (элита стартует сразу из выбора А).
+    if (nextWave === 1 && !(state.fork && state.fork.st === state.stageIndex && state.fork.done)) {
+      openForkScreen();
+      return;
+    }
+    startEncounter(state.stageIndex, nextWave);
   } else {
     startEncounter(state.stageIndex + 1, 0);
   }
@@ -2577,26 +2605,50 @@ function checkBattleOutcome(victoryDelayMs = 700) {
     if (isFinalBoss) {
       setTimeout(() => finishRun(true), victoryDelayMs);
     } else {
-      setTimeout(() => openRewardScreen(b, earned), victoryDelayMs);
+      setTimeout(() => openRewardScreen(b, earned, b.isElite ? { minRarity: "rare" } : {}), victoryDelayMs);
     }
     return true;
   }
   return false;
 }
 
-function openRewardScreen(defeatedEnemy, earned) {
+function removeWeakestCardFromDeck() {
+  const deck = state.deck || [];
+  if (!deck.length) return null;
+  const costOf = (cid) => ((CONFIG.cards && CONFIG.cards[cid]) ? CONFIG.cards[cid].cost : 99);
+  let idx = 0;
+  for (let i = 1; i < deck.length; i++) {
+    const ci = costOf(deck[i]);
+    const cb = costOf(deck[idx]);
+    if (ci < cb || (ci === cb && (state.cardLevels[deck[i]] || 1) < (state.cardLevels[deck[idx]] || 1))) idx = i;
+  }
+  const [cid] = deck.splice(idx, 1);
+  [state.drawPile, state.hand, state.discardPile].forEach((pile) => {
+    if (!Array.isArray(pile)) return;
+    const j = pile.indexOf(cid);
+    if (j >= 0) pile.splice(j, 1);
+  });
+  logMsg(`Из колоды убрана карта «${(CONFIG.cards[cid] && CONFIG.cards[cid].name) || cid}».`);
+  return cid;
+}
+
+function openRewardScreen(defeatedEnemy, earned, opts = {}) {
   state.pendingReward = {
     isCreep: !!defeatedEnemy.isCreep,
+    isElite: !!defeatedEnemy.isElite,
     name: defeatedEnemy.name,
     rating: defeatedEnemy.rating,
+    minRarity: opts.minRarity || null,
     earned
   };
   saveRunProgress();
   const stampEl = $("reward-stamp");
   if (stampEl) {
-    stampEl.innerHTML = defeatedEnemy.isCreep
-      ? `ШЕСТЁРКА ВЫНЕСЕНА!`
-      : `ОПУЩЕН В ${ico("poop", "px-ico-lg", "говно")}!`;
+    stampEl.innerHTML = defeatedEnemy.isElite
+      ? `ЭЛИТА ВЫНЕСЕНА!`
+      : (defeatedEnemy.isCreep
+        ? `ШЕСТЁРКА ВЫНЕСЕНА!`
+        : `ОПУЩЕН В ${ico("poop", "px-ico-lg", "говно")}!`);
   }
   $("reward-title").textContent = defeatedEnemy.isCreep
     ? `${defeatedEnemy.name} повержен!`
@@ -2633,29 +2685,21 @@ function openRewardScreen(defeatedEnemy, earned) {
     removeWeakestBtn.className = "reward-choice";
     removeWeakestBtn.innerHTML = `<div class="item-tag">ЧИСТКА КОЛОДЫ</div><div><strong>Убрать слабую карту</strong><div class="muted">Удаляет самую дешёвую (затем низкоуровневую) карту из колоды на этот забег.</div></div>`;
     removeWeakestBtn.onclick = () => {
-      const deck = state.deck || [];
-      const costOf = (cid) => ((CONFIG.cards && CONFIG.cards[cid]) ? CONFIG.cards[cid].cost : 99);
-      let idx = 0;
-      for (let i = 1; i < deck.length; i++) {
-        const ci = costOf(deck[i]);
-        const cb = costOf(deck[idx]);
-        if (ci < cb || (ci === cb && (state.cardLevels[deck[i]] || 1) < (state.cardLevels[deck[idx]] || 1))) idx = i;
-      }
-      const [cid] = deck.splice(idx, 1);
-      [state.drawPile, state.hand, state.discardPile].forEach((pile) => {
-        if (!Array.isArray(pile)) return;
-        const j = pile.indexOf(cid);
-        if (j >= 0) pile.splice(j, 1);
-      });
+      removeWeakestCardFromDeck();
       window.GameSFX.click();
-      logMsg(`Из колоды убрана карта «${(CONFIG.cards[cid] && CONFIG.cards[cid].name) || cid}».`);
       advanceAfterReward();
     };
   }
 
   const renderRewardChoices = () => {
     container.innerHTML = "";
-    const itemPool = shuffle(((CONFIG && Array.isArray(CONFIG.items)) ? CONFIG.items : []).slice());
+    const floorRank = (typeof ITEM_RARITY_RANK !== "undefined" && state.pendingReward && state.pendingReward.minRarity)
+      ? (ITEM_RARITY_RANK[state.pendingReward.minRarity] || 0) : 0;
+    const fullPool = (((CONFIG && Array.isArray(CONFIG.items)) ? CONFIG.items : []).slice());
+    const floorPool = floorRank > 0
+      ? fullPool.filter((it) => (ITEM_RARITY_RANK[it.rarity] || 0) >= floorRank)
+      : fullPool;
+    const itemPool = shuffle((floorPool.length ? floorPool : fullPool));
     const unownedItems = itemPool.filter((it) => it && !state.items.includes(it.id));
     const choiceCount = Math.max(3, Math.round(T("item_choices") || 0));
     const itemOptions = (unownedItems.length >= choiceCount ? unownedItems : itemPool).slice(0, choiceCount);
@@ -2733,7 +2777,8 @@ async function submitScoreToServer(won, stageReached, battleWon = false, enemyKi
         enemy_kind: enemyKind,
         synergies_triggered: state.synergiesTriggered || 0,
         summons_spawned: state.summonsSpawned || 0,
-        starter_lv1: isStarterLv1Run()
+        starter_lv1: isStarterLv1Run(),
+        fork_tug_pct: Math.max(0, Math.min(0.2, (state.fork && state.fork.tug) || 0))
       })
     });
     const data = await resp.json();
@@ -2817,7 +2862,7 @@ async function finishRun(won) {
   const stageReached = won
     ? CONFIG.bosses.length
     : (state.mode === "endless"
-      ? Math.min(CONFIG.bosses.length, Math.max(1, state.endlessWave || 1))
+      ? Math.max(1, state.endlessWave || 1)
       : (state.boss && state.boss.isCreep ? state.stageIndex : state.stageIndex + 1));
   if (won) {
     const scoreMult = (CONFIG.multipliers && CONFIG.multipliers.score != null) ? CONFIG.multipliers.score : 1;
@@ -2825,7 +2870,9 @@ async function finishRun(won) {
     window.GameSFX.win();
     $("end-badge").innerHTML = `${ico("trophy", "px-ico-sm")} ПОЛНАЯ ПОБЕДА!`;
     $("end-title").innerHTML = `ВСЕ БЫВШИЕ ОПУЩЕНЫ В ${ico("poop", "px-ico-md")}!`;
-    $("end-desc").textContent = "Никита 10/10 повержен, Лиза и Рита празднуют на Немировича, а в Бийске снова спокойно.";
+    $("end-desc").textContent = state.boss && state.boss.stage >= 9
+      ? "Пятилетняя Бывшая разъехалась, Хор Бывших умолк, а Акт II закрыт. +2 Очка Восхождения!"
+      : "Никита 10/10 повержен, Лиза и Рита празднуют на Немировича, а в Бийске снова спокойно.";
   } else {
     window.GameSFX.lose();
     $("end-badge").textContent = "ЗАБЕГ ОКОНЧЕН";
@@ -2838,7 +2885,7 @@ async function finishRun(won) {
 
   $("end-stats-grid").innerHTML = `
     <div class="stat-cell"><strong>${state.score}</strong><div class="muted">Очков за забег</div></div>
-    <div class="stat-cell"><strong>${stageReached} / 8</strong><div class="muted">Этап бывших</div></div>
+    <div class="stat-cell"><strong>${state.mode === "endless" ? `Волна ${stageReached}` : `${stageReached} / ${CONFIG.bosses.length}`}</strong><div class="muted">${state.mode === "endless" ? "Волна Беск." : "Этап бывших"}</div></div>
     <div class="stat-cell"><strong>${state.totalTurns}</strong><div class="muted">Всего ходов</div></div>
     <div class="stat-cell"><strong>${state.totalDamage}</strong><div class="muted">Нанесено урона</div></div>
   `;
@@ -2865,12 +2912,14 @@ function renderBattle() {
   $("stage-badge").textContent = state.mode === "raid"
     ? (b.isKent ? `КЕНТ ВЛАДОСОСА` : `РЕЙД · ФАЗА ${b.phaseNum || 1}/5`)
     : (state.mode === "endless"
-      ? `БЕСК. ВОЛНА ${state.endlessWave || 1}`
-      : (b.isCreep ? `ЭТ.${b.stage}/8 · КРИП ${b.waveIndex + 1}/2` : `ЭТ.${b.stage}/8 · БОСС`));
+      ? `БЕСК. КРУГ ${(state.endless && state.endless.cycle) || 1} · УЗЕЛ ${((state.endless && state.endless.node) || 0) + 1}/5${b.isElite ? " · ЭЛИТА" : (state.endless && state.endless.kind === "boss" ? " · БОСС" : "")}`
+      : (b.isCreep ? `ЭТ.${b.stage}/${CONFIG.bosses.length} · ${b.isElite ? "ЭЛИТА" : `КРИП ${(b.creepIdx ?? 0) + 1}/2`}` : `ЭТ.${b.stage}/${CONFIG.bosses.length} · БОСС`));
   $("score-badge").textContent = state.mode === "raid" && state.raid
     ? `Урон: ${(state.raid.runDamage || 0).toLocaleString("ru-RU")}`
-    : `Очки: ${state.score}`;
-  $("rating-badge").textContent = b.isKent ? (b.rating_label || "КЕНТ") : (b.isCreep ? "ШЕСТЁРКА" : `${b.rating}/10`);
+    : (state.mode === "endless" && state.endless
+      ? `Очки: ${state.score} · Талоны: ${state.endless.tokens || 0}`
+      : `Очки: ${state.score}`);
+  $("rating-badge").textContent = b.isKent ? (b.rating_label || "КЕНТ") : (b.isElite ? "ЭЛИТА" : (b.isCreep ? "ШЕСТЁРКА" : `${b.rating}/10`));
   $("rating-badge").classList.toggle("creep-badge", !!b.isCreep);
   const raidBar = $("raid-battle-bar");
   if (raidBar) {
