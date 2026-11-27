@@ -163,3 +163,34 @@ async def test_phase1_http_endpoints(isolated_db):
         assert r3.status == 200
         d3 = await r3.json()
         assert d3["ok"] and "jenya" in d3["profile"]["unlocked_heroes"]
+
+
+def test_admin_meta_controls(isolated_db):
+    uid = 777005
+    database.admin_update_meta(uid, "tugriki", 4200)
+    database.admin_update_meta(uid, "level", 10)
+    database.admin_update_meta(uid, "skill_points_bonus", 5)
+    database.admin_update_meta(uid, "ascendancy_points_bonus", 4)
+    database.admin_update_meta(uid, "free_standard_cases", 3)
+
+    prof = database.get_or_create_meta_profile(uid)
+    tl = database.get_talents_state(uid)
+    assert prof["tugriki"] == 4200
+    assert prof["level"] == 10
+    assert tl["skill_points_total"] == (10 - 1) + 5
+    assert tl["ascendancy_points_total"] == 4
+    assert prof["stats"]["free_standard_cases"] == 3
+
+    msg_h = database.admin_meta_action(uid, "all_heroes")
+    assert "6 ГГ" in msg_h
+    assert len(database.get_or_create_meta_profile(uid)["unlocked_heroes"]) == 6
+
+    msg_c = database.admin_meta_action(uid, "cards_10")
+    assert "Ур. 10" in msg_c
+    assert database.get_player_cards(uid)["chair_pgvgv"] == 10
+
+    import main as bot_main
+    txt, kb = bot_main._render_gadmin_player_meta(uid)
+    assert "4200" in txt and "10 / 60" in txt
+    ok, _ = bot_main._write_spec_value(f"meta:{uid}:tugriki", 9999)
+    assert ok and database.get_or_create_meta_profile(uid)["tugriki"] == 9999

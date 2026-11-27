@@ -149,7 +149,8 @@ def get_talents_state(user_id: int) -> dict:
         asc_nodes = _jloads(rows[0][2], [])
         resets = max(0, int(rows[0][3] or 0))
 
-    sp_total = max(0, prof["level"] - 1)
+    sp_bonus = max(0, int(prof["stats"].get("skill_points_bonus", 0)))
+    sp_total = max(0, prof["level"] - 1) + sp_bonus
     sp_spent = max(0, len([n for n in unlocked if n != "origin"]))
     ap_total = min(8, prof["ascendancy_points_bonus"] + (2 if prof["level"] >= 35 else 0))
     ap_spent = 0
@@ -367,3 +368,68 @@ def award_run_rewards(
         "xp_next": xp_to_next_level(lv),
         "tugriki": new_bal,
     }
+
+
+def admin_update_meta(user_id: int, field: str, value: int) -> dict:
+    """Админ-правка параметров меты игрока (Тугрики, Уровень, XP, SP бонус, AP, кейсы)."""
+    uid = int(user_id)
+    prof = get_or_create_meta_profile(uid)
+    xp = prof["xp"]
+    lv = prof["level"]
+    tug = prof["tugriki"]
+    ap_bonus = prof["ascendancy_points_bonus"]
+    stats = dict(prof["stats"])
+    val = int(value)
+
+    if field == "tugriki":
+        tug = max(0, min(9999999, val))
+    elif field == "level":
+        lv = max(1, min(MAX_PROFILE_LEVEL, val))
+    elif field == "xp":
+        xp = max(0, min(9999999, val))
+    elif field == "skill_points_bonus":
+        stats["skill_points_bonus"] = max(0, min(999, val))
+    elif field == "ascendancy_points_bonus":
+        ap_bonus = max(0, min(8, val))
+    elif field == "free_standard_cases":
+        stats["free_standard_cases"] = max(0, min(999, val))
+    else:
+        return prof
+
+    _save_meta_fields(
+        uid, xp, lv, tug, prof["unlocked_heroes"], prof["story_cleared_tanya"],
+        prof["selected_cosmetics"], prof["owned_cosmetics"], stats, ap_bonus,
+    )
+    return get_or_create_meta_profile(uid)
+
+
+def admin_meta_action(user_id: int, action: str) -> str:
+    """Быстрые админ-действия над метой игрока."""
+    uid = int(user_id)
+    prof = get_or_create_meta_profile(uid)
+    if action == "all_heroes":
+        all_h = [h["id"] for h in HERO_ROSTER_META]
+        _save_meta_fields(
+            uid, prof["xp"], prof["level"], prof["tugriki"], all_h, True,
+            prof["selected_cosmetics"], prof["owned_cosmetics"], prof["stats"], prof["ascendancy_points_bonus"],
+        )
+        return "Открыты все 6 ГГ (+доступ в Сюжет)"
+    if action == "reset_tree":
+        get_talents_state(uid)
+        _db_run(
+            "UPDATE player_talents SET unlocked_nodes=%s, ascendancy_id='', ascendancy_nodes='[]', reset_count=0, updated_at=CURRENT_TIMESTAMP WHERE user_id=%s;",
+            "UPDATE player_talents SET unlocked_nodes=?, ascendancy_id='', ascendancy_nodes='[]', reset_count=0, updated_at=CURRENT_TIMESTAMP WHERE user_id=?;",
+            ('["origin"]', uid),
+        )
+        return "Дерево и Восхождение сброшены (счётчик сбросов = 0)"
+    if action in ("cards_1", "cards_10"):
+        from game_data.cards import CARDS
+        target_lv = 10 if action == "cards_10" else 1
+        for cid in CARDS:
+            _db_run(
+                "INSERT INTO player_cards (user_id, card_id, level) VALUES (%s, %s, %s) ON CONFLICT (user_id, card_id) DO UPDATE SET level=EXCLUDED.level;",
+                "INSERT OR REPLACE INTO player_cards (user_id, card_id, level) VALUES (?, ?, ?);",
+                (uid, cid, target_lv),
+            )
+        return f"Все карты выданы на Ур. {target_lv}"
+    return "Неизвестное действие"

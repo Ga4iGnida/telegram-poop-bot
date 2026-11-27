@@ -104,6 +104,11 @@ from database import (
     get_raid_leaderboard,
     reset_raid_event,
     admin_set_raid_participant_damage,
+    get_or_create_meta_profile,
+    get_talents_state,
+    get_player_cards,
+    admin_update_meta,
+    admin_meta_action,
     PRESET_LIZA,
     PRESET_TANYA
 )
@@ -2332,6 +2337,8 @@ def _spec_back_cb(spec: str) -> str:
         return "gadmin:bal:mult"
     if kind == "pl":
         return f"gadmin:pl:{parts[1]}"
+    if kind == "meta":
+        return f"gadmin:plmeta:{parts[1]}"
     if kind == "st":
         return "gadmin:settings"
     if kind in ("raid", "raiddmg"):
@@ -2436,6 +2443,20 @@ def _read_spec_info(spec: str) -> tuple[str, object, str, int | float, int | flo
         rp = get_raid_participant("vlad_husband", uid) or {}
         return f"Рейд · Урон #{uid}", rp.get("best_run_damage", 0), "int", 0, 10000000
 
+    if kind == "meta":
+        uid, field = int(parts[1]), parts[2]
+        mp = get_or_create_meta_profile(uid)
+        meta_bounds = {
+            "tugriki": ("Тугрики", mp["tugriki"], 0, 9999999),
+            "level": ("Уровень (1-60)", mp["level"], 1, 60),
+            "xp": ("Опыт (XP)", mp["xp"], 0, 9999999),
+            "skill_points_bonus": ("Бонус SP (скиллпоинты)", int(mp["stats"].get("skill_points_bonus", 0)), 0, 999),
+            "ascendancy_points_bonus": ("Бонус AP (Восхождение, 0-8)", mp["ascendancy_points_bonus"], 0, 8),
+            "free_standard_cases": ("Бесплатные кейсы", int(mp["stats"].get("free_standard_cases", 0)), 0, 999),
+        }
+        lbl, cur_v, lo, hi = meta_bounds.get(field, (field, 0, 0, 9999999))
+        return f"Мета #{uid} · {lbl}", cur_v, "int", lo, hi
+
     return spec, "", "str", 0, 120
 
 
@@ -2471,6 +2492,11 @@ def _write_spec_value(spec: str, new_val) -> tuple[bool, str]:
     if kind == "raiddmg":
         uid = int(parts[1])
         admin_set_raid_participant_damage("vlad_husband", uid, parsed)
+        return True, f"{label} -> <b>{html.escape(str(parsed))}</b>"
+
+    if kind == "meta":
+        uid, field = int(parts[1]), parts[2]
+        admin_update_meta(uid, field, parsed)
         return True, f"{label} -> <b>{html.escape(str(parsed))}</b>"
 
     ov = get_game_overrides()
@@ -2850,15 +2876,19 @@ def _render_gadmin_player_detail(uid: int) -> tuple[str, InlineKeyboardMarkup]:
         return "Игрок не найден в БД.", InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ К игрокам", callback_data="gadmin:players:0")]])
     uname = f"@{html.escape(p['username'])}" if p["username"] else "без username"
     turns = p["best_turns"] if p.get("best_turns") else "—"
+    mp = get_or_create_meta_profile(uid)
+    tl = get_talents_state(uid)
     text = (
         f"👤 <b>{html.escape(p['display_name'])}</b> ({uname})\n"
         f"🆔 ID: <code>{p['user_id']}</code>\n\n"
         f"🏆 Лучшие очки: <b>{p['best_score']}</b>\n"
         f"📍 Макс. этап: <b>{p['max_stage']} / 8</b>\n"
         f"👑 Побед: <b>{p['wins_count']}</b> · Лучший забег: <b>{turns}</b> х.\n"
-        f"🎮 Всего забегов: <b>{p['total_runs']}</b> · Урон: <b>{p['total_damage']}</b>"
+        f"🎮 Всего забегов: <b>{p['total_runs']}</b> · Урон: <b>{p['total_damage']}</b>\n"
+        f"💎 Мета V2: <b>Ур. {mp['level']}</b> · <b>{mp['tugriki']} Тугр.</b> · SP: <b>{tl['skill_points_avail']}/{tl['skill_points_total']}</b> · ГГ: <b>{len(mp['unlocked_heroes'])}/6</b>"
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="💎 Мета V2.0 (Тугрики, Ур, SP, Карты)", callback_data=f"gadmin:plmeta:{uid}")],
         [
             InlineKeyboardButton(text="-100 очк.", callback_data=f"gadmin:pladd:{uid}:-100"),
             InlineKeyboardButton(text="+100 очк.", callback_data=f"gadmin:pladd:{uid}:100"),
@@ -2877,6 +2907,58 @@ def _render_gadmin_player_detail(uid: int) -> tuple[str, InlineKeyboardMarkup]:
             InlineKeyboardButton(text="🗑 Удалить", callback_data=f"gadmin:pldel:{uid}"),
         ],
         [InlineKeyboardButton(text="⬅️ К списку игроков", callback_data="gadmin:players:0")],
+    ])
+    return text, kb
+
+
+def _render_gadmin_player_meta(uid: int) -> tuple[str, InlineKeyboardMarkup]:
+    p = get_player_game_stats(uid)
+    mp = get_or_create_meta_profile(uid)
+    tl = get_talents_state(uid)
+    cards = get_player_cards(uid)
+    name = html.escape(p["display_name"]) if p else f"Игрок #{uid}"
+    sp_b = int(mp["stats"].get("skill_points_bonus", 0))
+    free_c = int(mp["stats"].get("free_standard_cases", 0))
+    text = (
+        f"💎 <b>МЕТА-ПРОФИЛЬ V2.0: {name}</b>\n"
+        f"🆔 ID: <code>{uid}</code>\n\n"
+        f"⭐ Уровень: <b>{mp['level']} / 60</b> · XP: <b>{mp['xp']} / {mp['xp_next']}</b>\n"
+        f"🪙 Тугрики: <b>{mp['tugriki']}</b> · Беспл. кейсов: <b>{free_c}</b>\n"
+        f"🌿 SP: <b>{tl['skill_points_avail']} / {tl['skill_points_total']}</b> (бонус адм.: +{sp_b})\n"
+        f"⚡ AP (Восхождение): <b>{tl['ascendancy_points_avail']} / {tl['ascendancy_points_total']}</b> · Сбросов: <b>{tl['reset_count']}</b>\n"
+        f"🦸 Герои: <b>{', '.join(mp['unlocked_heroes'])}</b> ({len(mp['unlocked_heroes'])}/6)\n"
+        f"🃏 Открыто карт: <b>{len(cards)}</b>"
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="-500 Тугр.", callback_data=f"gadmin:madd:{uid}:tugriki:-500"),
+            InlineKeyboardButton(text="+500 Тугр.", callback_data=f"gadmin:madd:{uid}:tugriki:500"),
+            InlineKeyboardButton(text="+5000 Тугр.", callback_data=f"gadmin:madd:{uid}:tugriki:5000"),
+        ],
+        [
+            InlineKeyboardButton(text="+1 Ур.", callback_data=f"gadmin:madd:{uid}:level:1"),
+            InlineKeyboardButton(text="+5 Ур.", callback_data=f"gadmin:madd:{uid}:level:5"),
+            InlineKeyboardButton(text="+5 SP", callback_data=f"gadmin:madd:{uid}:skill_points_bonus:5"),
+        ],
+        [
+            InlineKeyboardButton(text="✏️ Тугрики", callback_data=f"gadmin:ed:meta:{uid}:tugriki"),
+            InlineKeyboardButton(text="✏️ Уровень", callback_data=f"gadmin:ed:meta:{uid}:level"),
+            InlineKeyboardButton(text="✏️ Бонус SP", callback_data=f"gadmin:ed:meta:{uid}:skill_points_bonus"),
+        ],
+        [
+            InlineKeyboardButton(text="✏️ XP", callback_data=f"gadmin:ed:meta:{uid}:xp"),
+            InlineKeyboardButton(text="✏️ Бонус AP", callback_data=f"gadmin:ed:meta:{uid}:ascendancy_points_bonus"),
+            InlineKeyboardButton(text="✏️ Кейсы", callback_data=f"gadmin:ed:meta:{uid}:free_standard_cases"),
+        ],
+        [
+            InlineKeyboardButton(text="🔓 Открыть 6 ГГ", callback_data=f"gadmin:mact:{uid}:all_heroes"),
+            InlineKeyboardButton(text="♻️ Сброс дерева (0 Т.)", callback_data=f"gadmin:mact:{uid}:reset_tree"),
+        ],
+        [
+            InlineKeyboardButton(text="🃏 Все карты Ур.1", callback_data=f"gadmin:mact:{uid}:cards_1"),
+            InlineKeyboardButton(text="👑 Все карты Ур.10", callback_data=f"gadmin:mact:{uid}:cards_10"),
+        ],
+        [InlineKeyboardButton(text="⬅️ К игроку", callback_data=f"gadmin:pl:{uid}")],
     ])
     return text, kb
 
@@ -3197,6 +3279,30 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
         await callback.answer()
         return
 
+    if action == "plmeta":
+        text, kb = _render_gadmin_player_meta(int(parts[2]))
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+    if action == "madd":
+        uid, field, delta = int(parts[2]), parts[3], int(parts[4])
+        mp = get_or_create_meta_profile(uid)
+        cur = int(mp["stats"].get(field, 0)) if field == "skill_points_bonus" else int(mp.get(field, 0))
+        admin_update_meta(uid, field, cur + delta)
+        text, kb = _render_gadmin_player_meta(uid)
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer(f"{field}: {'+' if delta >= 0 else ''}{delta}")
+        return
+
+    if action == "mact":
+        uid, act_name = int(parts[2]), parts[3]
+        msg = admin_meta_action(uid, act_name)
+        text, kb = _render_gadmin_player_meta(uid)
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer(msg, show_alert=True)
+        return
+
     if action == "pladd":
         uid, delta = int(parts[2]), int(parts[3])
         p = get_player_game_stats(uid)
@@ -3403,6 +3509,8 @@ def _render_gadmin_by_cb(cb_str: str) -> tuple[str, InlineKeyboardMarkup]:
         return _render_gadmin_multipliers()
     if act == "pl":
         return _render_gadmin_player_detail(int(parts[2]))
+    if act == "plmeta":
+        return _render_gadmin_player_meta(int(parts[2]))
     if act == "settings":
         return _render_gadmin_settings()
     return _render_gadmin_home()
