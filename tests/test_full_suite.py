@@ -13,6 +13,8 @@ from aiohttp.test_utils import TestClient, TestServer
 BOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BOT_DIR))
 os.chdir(BOT_DIR)
+os.environ.setdefault("ADMIN_ID", "999000111")
+os.environ.setdefault("ADMIN_USERNAME", "test_admin")
 
 # 1. Python syntax
 for fname in ["game_data.py", "database.py", "main.py"]:
@@ -1114,3 +1116,379 @@ with sqlite3.connect(database.DB_PATH) as conn:
     conn.execute("UPDATE raid_events SET current_hp = ? WHERE event_id = 'vlad_husband';", (orig_raid_hp,))
     conn.commit()
 print("[8/8] DB CLEANUP OK")
+
+
+# =====================================================================
+# Pytest regression suite (Block 5)
+# =====================================================================
+
+def test_non_admin_rejected_on_all_callbacks_and_fsm():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    stranger = SimpleNamespace(id=777888999, username="stranger_user")
+    state_mock = SimpleNamespace(clear=AsyncMock(), set_state=AsyncMock(), update_data=AsyncMock(), get_data=AsyncMock(return_value={"target": "durman_zxz"}))
+
+    async def _run():
+        for handler, cb_data in [
+            (bot_main.cb_prompt_poop_n, "prof_poop_n:durman_zxz"),
+            (bot_main.cb_prompt_unpoop_n, "prof_unpoop_n:durman_zxz"),
+            (bot_main.cb_preset_liza, "trg_preset_liza:durman_zxz"),
+            (bot_main.cb_preset_tanya, "trg_preset_tanya:durman_zxz"),
+            (bot_main.cb_bind_sticker, "bind_stk:durman_zxz"),
+        ]:
+            cb = SimpleNamespace(from_user=stranger, data=cb_data, message=SimpleNamespace(chat=SimpleNamespace(id=1, type="private")), answer=AsyncMock())
+            await handler(cb)
+            assert cb.answer.await_count == 1
+            assert cb.answer.await_args.kwargs.get("show_alert") is True
+
+        for handler, cb_data in [
+            (bot_main.cb_prompt_add_trigger, "trg_add:durman_zxz"),
+            (bot_main.cb_custom_count_prompt, "custom_count:poop:durman_zxz"),
+            (bot_main.cb_cancel_all, "btn_cancel"),
+        ]:
+            cb = SimpleNamespace(from_user=stranger, data=cb_data, message=SimpleNamespace(chat=SimpleNamespace(id=1, type="private")), answer=AsyncMock())
+            await handler(cb, state_mock)
+            assert cb.answer.await_count == 1
+            assert cb.answer.await_args.kwargs.get("show_alert") is True
+
+        msg = SimpleNamespace(from_user=stranger, text="злобный_триггер", reply=AsyncMock())
+        await bot_main.process_trigger_input(msg, state_mock)
+        state_mock.clear.assert_awaited()
+        msg.reply.assert_not_awaited()
+
+    asyncio.run(_run())
+
+
+def test_group_media_bypasses_handle_incoming_sticker_or_media():
+    from types import SimpleNamespace
+
+    target_handlers = [
+        h for h in bot_main.dp.message.handlers
+        if h.callback is bot_main.handle_incoming_sticker_or_media
+    ]
+    assert len(target_handlers) == 1
+    handler_obj = target_handlers[0]
+    group_msg = SimpleNamespace(
+        chat=SimpleNamespace(id=-10012345, type="group"),
+        photo=[SimpleNamespace(file_id="ph1")],
+        sticker=None,
+        document=None,
+        animation=None,
+        video_note=None,
+        video=None,
+    )
+    private_msg = SimpleNamespace(
+        chat=SimpleNamespace(id=12345, type="private"),
+        photo=[SimpleNamespace(file_id="ph1")],
+        sticker=None,
+        document=None,
+        animation=None,
+        video_note=None,
+        video=None,
+    )
+
+    async def _check():
+        res_group, _ = await handler_obj.check(group_msg)
+        res_priv, _ = await handler_obj.check(private_msg)
+        assert not res_group, "Group media must NOT match handle_incoming_sticker_or_media"
+        assert res_priv, "Private media must match handle_incoming_sticker_or_media"
+
+    asyncio.run(_check())
+
+
+def test_poop_and_unpoop_reply_without_username():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    admin_user = SimpleNamespace(id=bot_main._env_admin_id(), username=bot_main._env_admin_username())
+    no_un_user = SimpleNamespace(id=555666777, username=None, full_name="Без Ника")
+    calls = []
+
+    orig_get_msgs = bot_main.get_user_messages
+    orig_apply = bot_main.apply_reactions
+    orig_create = bot_main.create_target_profile
+    created_profiles = []
+    bot_main.get_user_messages = lambda chat_id, username=None, user_id=None, limit=100: (calls.append((chat_id, username, user_id, limit)) or [101, 102])
+    bot_main.apply_reactions = AsyncMock(return_value=2)
+    bot_main.create_target_profile = lambda u, **kw: created_profiles.append(u)
+    try:
+        async def _run():
+            state = SimpleNamespace(clear=AsyncMock())
+            status_msg = SimpleNamespace(edit_text=AsyncMock(), chat=SimpleNamespace(id=-1001, type="private"), message_id=99)
+            msg = SimpleNamespace(
+                from_user=admin_user,
+                chat=SimpleNamespace(id=-1001, type="group"),
+                text="/poop 5",
+                reply_to_message=SimpleNamespace(from_user=no_un_user),
+                reply=AsyncMock(return_value=status_msg),
+            )
+            await bot_main.cmd_poop_shortcut(msg, state)
+            msg2 = SimpleNamespace(
+                from_user=admin_user,
+                chat=SimpleNamespace(id=-1001, type="group"),
+                text="/unpoop 5",
+                reply_to_message=SimpleNamespace(from_user=no_un_user),
+                reply=AsyncMock(return_value=status_msg),
+            )
+            await bot_main.cmd_unpoop_shortcut(msg2, state)
+
+        asyncio.run(_run())
+        assert created_profiles == [], "Should not create target profile with str(user_id)"
+        assert calls == [(-1001, None, 555666777, 5), (-1001, None, 555666777, 5)]
+    finally:
+        bot_main.get_user_messages = orig_get_msgs
+        bot_main.apply_reactions = orig_apply
+        bot_main.create_target_profile = orig_create
+
+
+def test_matches_profile_triggers_emoji_and_laughter():
+    assert bot_main.matches_profile_triggers("ого 🔥🔥🔥", ["🔥"]) is True
+    assert bot_main.matches_profile_triggers("ну 💀", ["💀"]) is True
+    assert bot_main.matches_profile_triggers("ахаха ну ты даешь", ["ахах"]) is True
+    assert bot_main.matches_profile_triggers("хахах смешно", ["хаха"]) is True
+    assert bot_main.matches_profile_triggers("ахахаха", ["хаха"]) is True
+    assert bot_main.matches_profile_triggers("сахар", ["хаха"]) is False
+
+
+def test_get_last_chat_for_user_ignores_dm_and_picks_latest_group():
+    import tempfile
+
+    tmp_db = Path(tempfile.gettempdir()) / f"test_last_chat_{os.getpid()}.db"
+    tmp_db.unlink(missing_ok=True)
+    orig_db_path = database.DB_PATH
+    try:
+        database.DB_PATH = tmp_db
+        database.init_db()
+        with sqlite3.connect(tmp_db) as conn:
+            conn.execute(
+                "INSERT INTO messages (chat_id, message_id, user_id, username, created_at) VALUES (?, ?, ?, ?, ?);",
+                (-100111, 10, 42, "alice", "2026-01-01 10:00:00"),
+            )
+            conn.execute(
+                "INSERT INTO messages (chat_id, message_id, user_id, username, created_at) VALUES (?, ?, ?, ?, ?);",
+                (-100222, 5, 42, "alice", "2026-01-02 10:00:00"),
+            )
+            conn.execute(
+                "INSERT INTO messages (chat_id, message_id, user_id, username, created_at) VALUES (?, ?, ?, ?, ?);",
+                (42, 999, 42, "alice", "2026-01-03 10:00:00"),
+            )
+            conn.commit()
+        assert database.get_last_chat_for_user(username="alice") == -100222
+        assert database.get_last_chat_for_user(user_id=42) == -100222
+    finally:
+        database.DB_PATH = orig_db_path
+        import gc
+        gc.collect()
+        try:
+            tmp_db.unlink(missing_ok=True)
+        except PermissionError:
+            pass
+
+
+def test_reset_all_game_scores_resets_endless():
+    import tempfile
+
+    tmp_db = Path(tempfile.gettempdir()) / f"test_endless_reset_{os.getpid()}.db"
+    tmp_db.unlink(missing_ok=True)
+    orig_db_path = database.DB_PATH
+    try:
+        database.DB_PATH = tmp_db
+        database.init_db()
+        database.submit_game_run(808, "endless_u", "Бесконечный", 3400, 0, False, 12, 1200, mode="endless", endless_wave=14)
+        st = database.get_player_game_stats(808)
+        assert st["endless_best_score"] == 3400 and st["endless_best_wave"] == 14
+        database.reset_all_game_scores_keep_names()
+        st_after = database.get_player_game_stats(808)
+        assert st_after["endless_best_score"] == 0 and st_after["endless_best_wave"] == 0
+    finally:
+        database.DB_PATH = orig_db_path
+        import gc
+        gc.collect()
+        try:
+            tmp_db.unlink(missing_ok=True)
+        except PermissionError:
+            pass
+
+
+def test_raid_admin_damage_and_inactive_sync():
+    import tempfile
+
+    tmp_db = Path(tempfile.gettempdir()) / f"test_raid_inactive_{os.getpid()}.db"
+    tmp_db.unlink(missing_ok=True)
+    orig_db_path = database.DB_PATH
+    try:
+        database.DB_PATH = tmp_db
+        database.init_db()
+        database.sync_raid_damage("vlad_husband", 701, "r1", "Рейдер", run_damage=5000, kents_killed=1)
+        database.admin_set_raid_participant_damage("vlad_husband", 701, 12345)
+        part = database.get_raid_participant("vlad_husband", 701)
+        assert part["best_run_damage"] == 12345 and part["total_damage"] == 12345
+
+        database.update_raid_event("vlad_husband", active=False)
+        res = database.sync_raid_damage("vlad_husband", 701, "r1", "Рейдер", run_damage=99999, kents_killed=3)
+        assert res["delta"] == 0
+        part_after = database.get_raid_participant("vlad_husband", 701)
+        assert part_after["total_damage"] == 12345 and part_after["kents_killed"] == 1
+    finally:
+        database.DB_PATH = orig_db_path
+        import gc
+        gc.collect()
+        try:
+            tmp_db.unlink(missing_ok=True)
+        except PermissionError:
+            pass
+
+
+def test_all_30_cards_rebuild_texts_and_crit_turns():
+    cfg_scaled = game_data.get_client_game_config({"multipliers": {"player_dmg": 1.5}})
+    assert len(cfg_scaled["cards"]) == 30
+    assert "crit_turns" in cfg_scaled["cards"]["true_crime"]["levels"][0]
+    assert "crit_buff" not in cfg_scaled["cards"]["true_crime"]["levels"][0]
+    assert "1/бой" in cfg_scaled["cards"]["biysk_bar"]["short_desc"]
+    assert "(1 раз за бой)" in cfg_scaled["cards"]["biysk_bar"]["desc"]
+    assert "20% крит" in cfg_scaled["cards"]["cassette_rewind"]["short_desc"]
+    assert "дебаффы" in cfg_scaled["cards"]["leg_iron_sisterhood"]["desc"]
+    assert "дебаффов" not in cfg_scaled["cards"]["leg_iron_sisterhood"]["desc"]
+    # Kitchen knife scaled by 1.5x (9 -> 14)
+    expected_kk = game_data._scale_stat_positive(game_data.CARDS["kitchen_knife"]["levels"][0]["dmg"], 1.5)
+    assert cfg_scaled["cards"]["kitchen_knife"]["levels"][0]["dmg"] == expected_kk
+    assert f"{expected_kk} пробив" in cfg_scaled["cards"]["kitchen_knife"]["short_desc"]
+
+
+def test_http_api_anticheat_xss_and_maintenance():
+    async def _run():
+        app = web.Application()
+        app.router.add_get("/logs", bot_main.logs_endpoint)
+        app.router.add_post("/api/game/score", bot_main.game_score_api)
+        app.router.add_post("/api/game/raid/hit", bot_main.game_raid_hit_api)
+        async with TestClient(TestServer(app)) as client:
+            tok = game_data.sign_game_token({"uid": 999000333, "un": "u333", "fn": "<script>alert(1)</script>"})
+            # NaN/bad values should not crash
+            r_nan = await client.post("/api/game/score", json={"token": tok, "score": float("nan") if False else "NaN", "stage": -5, "turns": "abc", "damage": -100, "mode": "hacked"})
+            assert r_nan.status == 200
+            d_nan = await r_nan.json()
+            assert d_nan["ok"] is True
+
+            r_hit = await client.post("/api/game/raid/hit", json={"token": tok, "dmg": "NaN"})
+            assert r_hit.status == 200
+
+            # Maintenance blocks non-admin mutating requests
+            orig_ov = database.get_game_overrides()
+            try:
+                ov_m = dict(orig_ov or {})
+                ov_m.setdefault("settings", {})["maintenance"] = True
+                database.save_game_overrides(ov_m)
+                r_maint = await client.post("/api/game/score", json={"token": tok, "score": 100})
+                assert r_maint.status == 503
+            finally:
+                database.save_game_overrides(orig_ov)
+
+            # LOG_SECRET auth + token redaction
+            orig_log_secret = os.environ.get("LOG_SECRET")
+            os.environ["LOG_SECRET"] = "secret_log_key_123"
+            try:
+                r_no = await client.get("/logs")
+                assert r_no.status == 403
+                r_ok = await client.get("/logs?token=secret_log_key_123")
+                assert r_ok.status == 200
+                bot_main.logging.info(f"leaked {bot_main.TOKEN}")
+                r_red = await client.get("/logs?token=secret_log_key_123")
+                txt_red = await r_red.text()
+                assert bot_main.TOKEN not in txt_red
+            finally:
+                if orig_log_secret is None:
+                    os.environ.pop("LOG_SECRET", None)
+                else:
+                    os.environ["LOG_SECRET"] = orig_log_secret
+
+    asyncio.run(_run())
+    with sqlite3.connect(database.DB_PATH) as conn:
+        conn.execute("DELETE FROM game_scores WHERE user_id = 999000333;")
+        conn.commit()
+
+
+def test_admin_env_priority_and_username_validation():
+    assert bot_main._normalize_target_username("@Valid_User_1") == "valid_user_1"
+    assert bot_main._normalize_target_username("bad:user") is None
+    assert bot_main._normalize_target_username("bad user") is None
+    assert bot_main._normalize_target_username("a" * 33) is None
+
+    orig_id = os.environ.get("ADMIN_ID")
+    orig_un = os.environ.get("ADMIN_USERNAME")
+    os.environ["ADMIN_ID"] = "11223344"
+    os.environ["ADMIN_USERNAME"] = "env_boss"
+    try:
+        adm = bot_main.get_admin_data()
+        assert adm["id"] == 11223344 and adm["username"] == "env_boss"
+    finally:
+        if orig_id is None:
+            os.environ.pop("ADMIN_ID", None)
+        else:
+            os.environ["ADMIN_ID"] = orig_id
+        if orig_un is None:
+            os.environ.pop("ADMIN_USERNAME", None)
+        else:
+            os.environ["ADMIN_USERNAME"] = orig_un
+
+
+def test_raid_user_locks_eviction_overflow():
+    import threading
+
+    orig_locks = dict(database._RAID_USER_LOCKS)
+    held_started = threading.Event()
+    release_held = threading.Event()
+
+    def _hold():
+        lk = database._get_raid_user_lock(1000001)
+        with lk:
+            held_started.set()
+            release_held.wait(timeout=5)
+
+    t = threading.Thread(target=_hold, daemon=True)
+    t.start()
+    assert held_started.wait(timeout=2)
+    try:
+        for i in range(2005):
+            database._get_raid_user_lock(2000000 + i)
+        new_lk = database._get_raid_user_lock(9999999)
+        assert new_lk is not None
+        assert 1000001 in database._RAID_USER_LOCKS, "Held lock must not be evicted"
+        assert len(database._RAID_USER_LOCKS) <= 1600
+    finally:
+        release_held.set()
+        t.join(timeout=2)
+        with database._RAID_LOCK_GUARD:
+            database._RAID_USER_LOCKS.clear()
+            database._RAID_USER_LOCKS.update(orig_locks)
+
+
+def test_leaderboard_meta_tie_breakers_match_leaderboard():
+    import tempfile
+    import gc
+
+    tmp_db = Path(tempfile.gettempdir()) / f"test_lb_meta_ties_{os.getpid()}.db"
+    tmp_db.unlink(missing_ok=True)
+    orig_db_path = database.DB_PATH
+    try:
+        database.DB_PATH = tmp_db
+        database.init_db()
+        # Same best_score=1000, wins_count=1, different best_turns (15 vs 20) and max_stage/user_id
+        database.submit_game_run(10, "u10", "P10", 1000, 8, True, 20, 500)
+        database.submit_game_run(11, "u11", "P11", 1000, 8, True, 15, 500)
+        database.submit_game_run(12, "u12", "P12", 1000, 8, True, 15, 500)
+        database.submit_game_run(13, "u13", "P13", 1200, 8, True, 25, 600)
+
+        lb = database.get_game_leaderboard(limit=10)
+        assert [r["user_id"] for r in lb] == [13, 11, 12, 10]
+        for idx, row in enumerate(lb, 1):
+            meta = database.get_game_leaderboard_meta(row["user_id"])
+            assert meta["total_players"] == 4
+            assert meta["player_rank"] == idx
+    finally:
+        database.DB_PATH = orig_db_path
+        gc.collect()
+        try:
+            tmp_db.unlink(missing_ok=True)
+        except PermissionError:
+            pass

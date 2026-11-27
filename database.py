@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 DB_PATH = Path(__file__).parent / "history.db"
+_CACHE_LOCK = threading.RLock()
 _SETTINGS_CACHE = {}
 _PROFILES_CACHE = {}
 _CHAT_MEMBERS_CACHE: dict[int, dict[int, dict]] = {}
@@ -14,7 +15,13 @@ _LOADED_MEMBER_CHATS: set[int] = set()
 _PG_POOL = None
 _PG_POOL_LOCK = threading.Lock()
 _RAID_LOCK_GUARD = threading.Lock()
-_RAID_USER_LOCKS: dict[int, threading.Lock] = {}
+_RAID_USER_LOCKS: dict[int, threading.RLock] = {}
+
+
+def _sqlite_connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH, timeout=10.0)
+    conn.execute("PRAGMA busy_timeout=10000;")
+    return conn
 
 
 def is_postgres() -> bool:
@@ -30,15 +37,33 @@ def _get_pg_pool():
                 url = os.getenv("DATABASE_URL", "").strip()
                 if url.startswith("postgres://"):
                     url = url.replace("postgres://", "postgresql://", 1)
-                _PG_POOL = ThreadedConnectionPool(minconn=1, maxconn=12, dsn=url)
+                _PG_POOL = ThreadedConnectionPool(
+                    minconn=1,
+                    maxconn=12,
+                    dsn=url,
+                    keepalives=1,
+                    keepalives_idle=30,
+                    keepalives_interval=10,
+                    keepalives_count=5,
+                )
     return _PG_POOL
 
 
 @contextmanager
 def get_pg_connection():
+    import psycopg2
     pool = _get_pg_pool()
     conn = pool.getconn()
     try:
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1;")
+        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            try:
+                pool.putconn(conn, close=True)
+            except Exception:
+                pass
+            conn = pool.getconn()
         yield conn
         if not conn.closed:
             conn.commit()
@@ -128,6 +153,14 @@ def init_db():
                     cur.execute("""
                         CREATE INDEX IF NOT EXISTS idx_messages_lookup
                         ON messages (chat_id, username, user_id, message_id DESC);
+                    """)
+                    cur.execute("""
+                        CREATE INDEX IF NOT EXISTS idx_messages_user_recent
+                        ON messages (username, created_at DESC, message_id DESC);
+                    """)
+                    cur.execute("""
+                        CREATE INDEX IF NOT EXISTS idx_messages_uid_recent
+                        ON messages (user_id, created_at DESC, message_id DESC);
                     """)
                     cur.execute("""
                         CREATE TABLE IF NOT EXISTS settings (
@@ -235,7 +268,8 @@ def init_db():
         except Exception as e:
             logging.error(f"Ошибка инициализации PostgreSQL: {e}")
     else:
-        with sqlite3.connect(DB_PATH) as conn:
+        with _sqlite_connect() as conn:
+            conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS messages (
                     chat_id INTEGER,
@@ -249,6 +283,14 @@ def init_db():
             conn.execute("""
                 CREATE INDEX IF NOT EXISTS idx_messages_lookup
                 ON messages (chat_id, username, user_id, message_id DESC)
+            """)
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_messages_user_recent
+                ON messages (username, created_at DESC, message_id DESC)
+            """)
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_messages_uid_recent
+                ON messages (user_id, created_at DESC, message_id DESC)
             """)
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS settings (
@@ -367,42 +409,51 @@ def init_db():
         create_target_profile("durman_zxz", triggers=PRESET_TANYA)
 
 
+def _db_run(query_pg: str, query_sqlite: str, params: tuple = (), fetch: bool = False) -> list:
+    """Выполняет параметризованный запрос в PostgreSQL или SQLite."""
+    pg = is_postgres()
+    sql = query_pg if pg else query_sqlite
+    if pg:
+        with get_pg_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                return cur.fetchall() if fetch else []
+    conn = _sqlite_connect()
+    try:
+        with conn:
+            cur = conn.cursor()
+            cur.execute(sql, params)
+            return cur.fetchall() if fetch else []
+    finally:
+        conn.close()
+
+
 # --- Управление профилями целей ---
 
 def get_all_target_profiles() -> dict[str, dict]:
-    global _PROFILES_CACHE
     profiles = {}
-    if is_postgres():
-        try:
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("SELECT username, auto_poop, stickers, triggers FROM target_profiles;")
-                    for row in cur.fetchall():
-                        u = row[0].lower()
-                        profiles[u] = {
-                            "username": u,
-                            "auto_poop": bool(row[1]),
-                            "stickers": json.loads(row[2]) if row[2] else [],
-                            "triggers": json.loads(row[3]) if row[3] else []
-                        }
-        except Exception as e:
-            logging.error(f"Ошибка загрузки профилей из PG: {e}")
-    else:
-        try:
-            with sqlite3.connect(DB_PATH) as conn:
-                cur = conn.cursor()
-                cur.execute("SELECT username, auto_poop, stickers, triggers FROM target_profiles;")
-                for row in cur.fetchall():
-                    u = row[0].lower()
-                    profiles[u] = {
-                        "username": u,
-                        "auto_poop": bool(row[1]),
-                        "stickers": json.loads(row[2]) if row[2] else [],
-                        "triggers": json.loads(row[3]) if row[3] else []
-                    }
-        except Exception:
-            pass
-    _PROFILES_CACHE = profiles
+    ok = False
+    try:
+        rows = _db_run(
+            "SELECT username, auto_poop, stickers, triggers FROM target_profiles;",
+            "SELECT username, auto_poop, stickers, triggers FROM target_profiles;",
+            fetch=True,
+        )
+        for row in rows:
+            u = row[0].lower()
+            profiles[u] = {
+                "username": u,
+                "auto_poop": bool(row[1]),
+                "stickers": json.loads(row[2]) if row[2] else [],
+                "triggers": json.loads(row[3]) if row[3] else [],
+            }
+        ok = True
+    except Exception as e:
+        logging.error(f"Ошибка загрузки профилей из БД: {e}")
+    if ok:
+        with _CACHE_LOCK:
+            _PROFILES_CACHE.clear()
+            _PROFILES_CACHE.update(profiles)
     return profiles
 
 
@@ -410,43 +461,30 @@ def get_target_profile(username: str) -> dict | None:
     u = username.strip().lstrip("@").lower()
     if not u:
         return None
-    if u in _PROFILES_CACHE:
-        return _PROFILES_CACHE[u]
+    with _CACHE_LOCK:
+        if u in _PROFILES_CACHE:
+            return _PROFILES_CACHE[u]
 
-    if is_postgres():
-        try:
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("SELECT username, auto_poop, stickers, triggers FROM target_profiles WHERE username = %s;", (u,))
-                    row = cur.fetchone()
-                    if row:
-                        p = {
-                            "username": u,
-                            "auto_poop": bool(row[1]),
-                            "stickers": json.loads(row[2]) if row[2] else [],
-                            "triggers": json.loads(row[3]) if row[3] else []
-                        }
-                        _PROFILES_CACHE[u] = p
-                        return p
-        except Exception as e:
-            logging.error(f"Ошибка чтения профиля {u} из PG: {e}")
-    else:
-        try:
-            with sqlite3.connect(DB_PATH) as conn:
-                cur = conn.cursor()
-                cur.execute("SELECT username, auto_poop, stickers, triggers FROM target_profiles WHERE username = ?;", (u,))
-                row = cur.fetchone()
-                if row:
-                    p = {
-                        "username": u,
-                        "auto_poop": bool(row[1]),
-                        "stickers": json.loads(row[2]) if row[2] else [],
-                        "triggers": json.loads(row[3]) if row[3] else []
-                    }
-                    _PROFILES_CACHE[u] = p
-                    return p
-        except Exception:
-            pass
+    try:
+        rows = _db_run(
+            "SELECT username, auto_poop, stickers, triggers FROM target_profiles WHERE username = %s;",
+            "SELECT username, auto_poop, stickers, triggers FROM target_profiles WHERE username = ?;",
+            (u,),
+            fetch=True,
+        )
+        if rows:
+            row = rows[0]
+            p = {
+                "username": u,
+                "auto_poop": bool(row[1]),
+                "stickers": json.loads(row[2]) if row[2] else [],
+                "triggers": json.loads(row[3]) if row[3] else [],
+            }
+            with _CACHE_LOCK:
+                _PROFILES_CACHE[u] = p
+            return p
+    except Exception as e:
+        logging.error(f"Ошибка чтения профиля {u} из БД: {e}")
     return None
 
 
@@ -455,7 +493,6 @@ def create_target_profile(username: str, auto_poop: bool = False, stickers: list
     if not u:
         return {}
 
-    # Если профиль уже есть — возвращаем существующий со всеми его стикерами!
     existing = get_target_profile(u)
     if existing and (existing.get("stickers") or existing.get("triggers")):
         return existing
@@ -463,30 +500,23 @@ def create_target_profile(username: str, auto_poop: bool = False, stickers: list
     stk_json = json.dumps(stickers or [])
     trg_json = json.dumps(triggers or [])
 
-    if is_postgres():
-        try:
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("""
-                        INSERT INTO target_profiles (username, auto_poop, stickers, triggers)
-                        VALUES (%s, %s, %s, %s)
-                        ON CONFLICT (username) DO NOTHING;
-                    """, (u, auto_poop, stk_json, trg_json))
-                conn.commit()
-        except Exception as e:
-            logging.error(f"Ошибка создания профиля {u} в PG: {e}")
-    else:
-        try:
-            with sqlite3.connect(DB_PATH) as conn:
-                conn.execute("""
-                    INSERT OR IGNORE INTO target_profiles (username, auto_poop, stickers, triggers)
-                    VALUES (?, ?, ?, ?);
-                """, (u, int(auto_poop), stk_json, trg_json))
-                conn.commit()
-        except Exception as e:
-            logging.error(f"Ошибка создания профиля {u} в SQLite: {e}")
+    try:
+        auto_val = bool(auto_poop) if is_postgres() else int(auto_poop)
+        _db_run(
+            """
+                INSERT INTO target_profiles (username, auto_poop, stickers, triggers)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (username) DO NOTHING;
+            """,
+            """
+                INSERT OR IGNORE INTO target_profiles (username, auto_poop, stickers, triggers)
+                VALUES (?, ?, ?, ?);
+            """,
+            (u, auto_val, stk_json, trg_json),
+        )
+    except Exception as e:
+        logging.error(f"Ошибка создания профиля {u} в БД: {e}")
 
-    # Загружаем актуальный профиль из базы данных
     loaded = get_target_profile(u)
     if loaded:
         return loaded
@@ -497,28 +527,21 @@ def create_target_profile(username: str, auto_poop: bool = False, stickers: list
         "stickers": stickers or [],
         "triggers": triggers or []
     }
-    _PROFILES_CACHE[u] = p
     return p
 
 
 def delete_target_profile(username: str):
     u = username.strip().lstrip("@").lower()
-    if is_postgres():
-        try:
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("DELETE FROM target_profiles WHERE username = %s;", (u,))
-                conn.commit()
-        except Exception as e:
-            logging.error(f"Ошибка удаления {u} из PG: {e}")
-    else:
-        try:
-            with sqlite3.connect(DB_PATH) as conn:
-                conn.execute("DELETE FROM target_profiles WHERE username = ?;", (u,))
-                conn.commit()
-        except Exception:
-            pass
-    _PROFILES_CACHE.pop(u, None)
+    try:
+        _db_run(
+            "DELETE FROM target_profiles WHERE username = %s;",
+            "DELETE FROM target_profiles WHERE username = ?;",
+            (u,),
+        )
+        with _CACHE_LOCK:
+            _PROFILES_CACHE.pop(u, None)
+    except Exception as e:
+        logging.error(f"Ошибка удаления {u} из БД: {e}")
 
 
 def toggle_profile_auto_poop(username: str) -> bool:
@@ -529,25 +552,19 @@ def toggle_profile_auto_poop(username: str) -> bool:
     new_val = not prof["auto_poop"]
     u = username.strip().lstrip("@").lower()
 
-    if is_postgres():
-        try:
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("UPDATE target_profiles SET auto_poop = %s WHERE username = %s;", (new_val, u))
-                conn.commit()
-        except Exception as e:
-            logging.error(f"Ошибка обновления auto_poop {u} в PG: {e}")
-    else:
-        try:
-            with sqlite3.connect(DB_PATH) as conn:
-                conn.execute("UPDATE target_profiles SET auto_poop = ? WHERE username = ?;", (int(new_val), u))
-                conn.commit()
-        except Exception:
-            pass
-
-    prof["auto_poop"] = new_val
-    _PROFILES_CACHE[u] = prof
-    return new_val
+    try:
+        db_val = bool(new_val) if is_postgres() else int(new_val)
+        _db_run(
+            "UPDATE target_profiles SET auto_poop = %s WHERE username = %s;",
+            "UPDATE target_profiles SET auto_poop = ? WHERE username = ?;",
+            (db_val, u),
+        )
+        with _CACHE_LOCK:
+            prof["auto_poop"] = new_val
+            _PROFILES_CACHE[u] = prof
+    except Exception as e:
+        logging.error(f"Ошибка обновления auto_poop {u} в БД: {e}")
+    return prof["auto_poop"]
 
 
 def add_profile_sticker(username: str, file_id: str):
@@ -555,54 +572,41 @@ def add_profile_sticker(username: str, file_id: str):
     if not prof:
         prof = create_target_profile(username)
 
-    stickers = prof.get("stickers", [])
+    stickers = list(prof.get("stickers", []))
     if file_id not in stickers:
         stickers.append(file_id)
 
     u = username.strip().lstrip("@").lower()
     stk_json = json.dumps(stickers)
 
-    if is_postgres():
-        try:
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("UPDATE target_profiles SET stickers = %s WHERE username = %s;", (stk_json, u))
-                conn.commit()
-        except Exception as e:
-            logging.error(f"Ошибка добавления стикера {u} в PG: {e}")
-    else:
-        try:
-            with sqlite3.connect(DB_PATH) as conn:
-                conn.execute("UPDATE target_profiles SET stickers = ? WHERE username = ?;", (stk_json, u))
-                conn.commit()
-        except Exception:
-            pass
-
-    prof["stickers"] = stickers
-    _PROFILES_CACHE[u] = prof
+    try:
+        _db_run(
+            "UPDATE target_profiles SET stickers = %s WHERE username = %s;",
+            "UPDATE target_profiles SET stickers = ? WHERE username = ?;",
+            (stk_json, u),
+        )
+        with _CACHE_LOCK:
+            prof["stickers"] = stickers
+            _PROFILES_CACHE[u] = prof
+    except Exception as e:
+        logging.error(f"Ошибка добавления стикера {u} в БД: {e}")
 
 
 def clear_profile_stickers(username: str):
     prof = get_target_profile(username)
     if prof:
-        prof["stickers"] = []
         u = username.strip().lstrip("@").lower()
-        if is_postgres():
-            try:
-                with get_pg_connection() as conn:
-                    with conn.cursor() as cur:
-                        cur.execute("UPDATE target_profiles SET stickers = '[]' WHERE username = %s;", (u,))
-                    conn.commit()
-            except Exception:
-                pass
-        else:
-            try:
-                with sqlite3.connect(DB_PATH) as conn:
-                    conn.execute("UPDATE target_profiles SET stickers = '[]' WHERE username = ?;", (u,))
-                    conn.commit()
-            except Exception:
-                pass
-        _PROFILES_CACHE[u] = prof
+        try:
+            _db_run(
+                "UPDATE target_profiles SET stickers = '[]' WHERE username = %s;",
+                "UPDATE target_profiles SET stickers = '[]' WHERE username = ?;",
+                (u,),
+            )
+            with _CACHE_LOCK:
+                prof["stickers"] = []
+                _PROFILES_CACHE[u] = prof
+        except Exception as e:
+            logging.error(f"Ошибка очистки стикеров {u} в БД: {e}")
 
 
 def set_profile_triggers(username: str, triggers: list[str]):
@@ -610,84 +614,67 @@ def set_profile_triggers(username: str, triggers: list[str]):
     if not prof:
         prof = create_target_profile(username)
 
-    prof["triggers"] = triggers
     u = username.strip().lstrip("@").lower()
     trg_json = json.dumps(triggers)
 
-    if is_postgres():
-        try:
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("UPDATE target_profiles SET triggers = %s WHERE username = %s;", (trg_json, u))
-                conn.commit()
-        except Exception as e:
-            logging.error(f"Ошибка обновления триггеров {u} в PG: {e}")
-    else:
-        try:
-            with sqlite3.connect(DB_PATH) as conn:
-                conn.execute("UPDATE target_profiles SET triggers = ? WHERE username = ?;", (trg_json, u))
-                conn.commit()
-        except Exception:
-            pass
-
-    _PROFILES_CACHE[u] = prof
+    try:
+        _db_run(
+            "UPDATE target_profiles SET triggers = %s WHERE username = %s;",
+            "UPDATE target_profiles SET triggers = ? WHERE username = ?;",
+            (trg_json, u),
+        )
+        with _CACHE_LOCK:
+            prof["triggers"] = triggers
+            _PROFILES_CACHE[u] = prof
+    except Exception as e:
+        logging.error(f"Ошибка обновления триггеров {u} в БД: {e}")
 
 
 # --- Общие настройки (settings) ---
 
 def get_setting(key: str, default: str = "") -> str:
-    if key in _SETTINGS_CACHE:
-        return _SETTINGS_CACHE[key]
+    with _CACHE_LOCK:
+        if key in _SETTINGS_CACHE:
+            return _SETTINGS_CACHE[key]
     val = default
-    if is_postgres():
-        try:
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("SELECT value FROM settings WHERE key = %s;", (key,))
-                    row = cur.fetchone()
-                    if row:
-                        val = row[0]
-        except Exception as e:
-            logging.debug(f"Ошибка чтения settings из PG: {e}")
-    else:
-        try:
-            with sqlite3.connect(DB_PATH) as conn:
-                cur = conn.cursor()
-                cur.execute("SELECT value FROM settings WHERE key = ?", (key,))
-                row = cur.fetchone()
-                if row:
-                    val = row[0]
-        except Exception:
-            pass
-    _SETTINGS_CACHE[key] = val
+    ok = False
+    try:
+        rows = _db_run(
+            "SELECT value FROM settings WHERE key = %s;",
+            "SELECT value FROM settings WHERE key = ?;",
+            (key,),
+            fetch=True,
+        )
+        if rows:
+            val = rows[0][0]
+        ok = True
+    except Exception as e:
+        logging.error(f"Ошибка чтения settings ({key}) из БД: {e}")
+    if ok:
+        with _CACHE_LOCK:
+            _SETTINGS_CACHE[key] = val
     return val
 
 
 def set_setting(key: str, value: str):
-    _SETTINGS_CACHE[key] = value
-    if is_postgres():
-        try:
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("""
-                        INSERT INTO settings (key, value)
-                        VALUES (%s, %s)
-                        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
-                    """, (key, value))
-                conn.commit()
-        except Exception as e:
-            logging.error(f"Ошибка сохранения settings в PG: {e}")
-    else:
-        try:
-            with sqlite3.connect(DB_PATH) as conn:
-                conn.execute("""
-                    INSERT INTO settings (key, value)
-                    VALUES (?, ?)
-                    ON CONFLICT(key) DO UPDATE SET value = excluded.value;
-                """, (key, value))
-                conn.commit()
-        except Exception as e:
-            logging.error(f"Ошибка сохранения settings в SQLite: {e}")
+    try:
+        _db_run(
+            """
+                INSERT INTO settings (key, value)
+                VALUES (%s, %s)
+                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+            """,
+            """
+                INSERT INTO settings (key, value)
+                VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+            """,
+            (key, value),
+        )
+        with _CACHE_LOCK:
+            _SETTINGS_CACHE[key] = value
+    except Exception as e:
+        logging.error(f"Ошибка сохранения settings ({key}) в БД: {e}")
 
 
 def get_db_admin_data() -> dict:
@@ -711,198 +698,161 @@ def save_db_admin_data(data: dict):
 
 def save_message(chat_id: int, message_id: int, user_id: int, username: str | None):
     clean_user = (username or "").lower()
-    if is_postgres():
-        try:
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("""
-                        INSERT INTO messages (chat_id, message_id, user_id, username)
-                        VALUES (%s, %s, %s, %s)
-                        ON CONFLICT (chat_id, message_id) DO NOTHING;
-                    """, (chat_id, message_id, user_id, clean_user))
-                conn.commit()
-        except Exception as e:
-            logging.debug(f"Ошибка сохранения сообщения в PostgreSQL: {e}")
-    else:
-        try:
-            with sqlite3.connect(DB_PATH) as conn:
-                conn.execute("""
-                    INSERT OR IGNORE INTO messages (chat_id, message_id, user_id, username)
-                    VALUES (?, ?, ?, ?)
-                """, (chat_id, message_id, user_id, clean_user))
-                conn.commit()
-        except Exception:
-            pass
+    try:
+        _db_run(
+            """
+                INSERT INTO messages (chat_id, message_id, user_id, username)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (chat_id, message_id) DO NOTHING;
+            """,
+            """
+                INSERT OR IGNORE INTO messages (chat_id, message_id, user_id, username)
+                VALUES (?, ?, ?, ?);
+            """,
+            (chat_id, message_id, user_id, clean_user),
+        )
+    except Exception as e:
+        logging.error(f"Ошибка сохранения сообщения в БД: {e}")
 
 
 def get_user_messages(chat_id: int, username: str | None = None, user_id: int | None = None, limit: int = 100) -> list[int]:
     clean_user = (username or "").strip().lstrip("@").lower()
-
-    if is_postgres():
-        try:
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    if clean_user and user_id:
-                        cur.execute("""
-                            SELECT message_id FROM messages
-                            WHERE chat_id = %s AND (username = %s OR user_id = %s)
-                            ORDER BY message_id DESC
-                            LIMIT %s;
-                        """, (chat_id, clean_user, user_id, limit))
-                    elif clean_user:
-                        cur.execute("""
-                            SELECT message_id FROM messages
-                            WHERE chat_id = %s AND username = %s
-                            ORDER BY message_id DESC
-                            LIMIT %s;
-                        """, (chat_id, clean_user, limit))
-                    elif user_id:
-                        cur.execute("""
-                            SELECT message_id FROM messages
-                            WHERE chat_id = %s AND user_id = %s
-                            ORDER BY message_id DESC
-                            LIMIT %s;
-                        """, (chat_id, user_id, limit))
-                    else:
-                        return []
-                    return [row[0] for row in cur.fetchall()]
-        except Exception as e:
-            logging.error(f"Ошибка запроса сообщений из PostgreSQL: {e}")
-            return []
-    else:
-        with sqlite3.connect(DB_PATH) as conn:
-            cur = conn.cursor()
-            if clean_user and user_id:
-                cur.execute("""
+    try:
+        if clean_user and user_id:
+            rows = _db_run(
+                """
+                    SELECT message_id FROM messages
+                    WHERE chat_id = %s AND (username = %s OR user_id = %s)
+                    ORDER BY message_id DESC
+                    LIMIT %s;
+                """,
+                """
                     SELECT message_id FROM messages
                     WHERE chat_id = ? AND (username = ? OR user_id = ?)
                     ORDER BY message_id DESC
-                    LIMIT ?
-                """, (chat_id, clean_user, user_id, limit))
-            elif clean_user:
-                cur.execute("""
+                    LIMIT ?;
+                """,
+                (chat_id, clean_user, user_id, limit),
+                fetch=True,
+            )
+        elif clean_user:
+            rows = _db_run(
+                """
+                    SELECT message_id FROM messages
+                    WHERE chat_id = %s AND username = %s
+                    ORDER BY message_id DESC
+                    LIMIT %s;
+                """,
+                """
                     SELECT message_id FROM messages
                     WHERE chat_id = ? AND username = ?
                     ORDER BY message_id DESC
-                    LIMIT ?
-                """, (chat_id, clean_user, limit))
-            elif user_id:
-                cur.execute("""
+                    LIMIT ?;
+                """,
+                (chat_id, clean_user, limit),
+                fetch=True,
+            )
+        elif user_id:
+            rows = _db_run(
+                """
+                    SELECT message_id FROM messages
+                    WHERE chat_id = %s AND user_id = %s
+                    ORDER BY message_id DESC
+                    LIMIT %s;
+                """,
+                """
                     SELECT message_id FROM messages
                     WHERE chat_id = ? AND user_id = ?
                     ORDER BY message_id DESC
-                    LIMIT ?
-                """, (chat_id, user_id, limit))
-            else:
-                return []
-            return [row[0] for row in cur.fetchall()]
+                    LIMIT ?;
+                """,
+                (chat_id, user_id, limit),
+                fetch=True,
+            )
+        else:
+            return []
+        return [row[0] for row in rows]
+    except Exception as e:
+        logging.error(f"Ошибка запроса сообщений из БД: {e}")
+        return []
 
 
 def get_last_chat_for_user(username: str | None = None, user_id: int | None = None) -> int | None:
     clean_user = (username or "").strip().lstrip("@").lower()
-
-    if is_postgres():
-        try:
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    if clean_user:
-                        cur.execute("""
-                            SELECT chat_id FROM messages
-                            WHERE username = %s
-                            ORDER BY message_id DESC
-                            LIMIT 1;
-                        """, (clean_user,))
-                    elif user_id:
-                        cur.execute("""
-                            SELECT chat_id FROM messages
-                            WHERE user_id = %s
-                            ORDER BY message_id DESC
-                            LIMIT 1;
-                        """, (user_id,))
-                    else:
-                        return None
-                    row = cur.fetchone()
-                    return row[0] if row else None
-        except Exception as e:
-            logging.error(f"Ошибка поиска последнего чата в PostgreSQL: {e}")
+    try:
+        if clean_user:
+            rows = _db_run(
+                """
+                    SELECT chat_id FROM messages
+                    WHERE username = %s AND chat_id < 0
+                    ORDER BY created_at DESC, message_id DESC
+                    LIMIT 1;
+                """,
+                """
+                    SELECT chat_id FROM messages
+                    WHERE username = ? AND chat_id < 0
+                    ORDER BY created_at DESC, message_id DESC
+                    LIMIT 1;
+                """,
+                (clean_user,),
+                fetch=True,
+            )
+        elif user_id:
+            rows = _db_run(
+                """
+                    SELECT chat_id FROM messages
+                    WHERE user_id = %s AND chat_id < 0
+                    ORDER BY created_at DESC, message_id DESC
+                    LIMIT 1;
+                """,
+                """
+                    SELECT chat_id FROM messages
+                    WHERE user_id = ? AND chat_id < 0
+                    ORDER BY created_at DESC, message_id DESC
+                    LIMIT 1;
+                """,
+                (user_id,),
+                fetch=True,
+            )
+        else:
             return None
-    else:
-        with sqlite3.connect(DB_PATH) as conn:
-            cur = conn.cursor()
-            if clean_user:
-                cur.execute("""
-                    SELECT chat_id FROM messages
-                    WHERE username = ?
-                    ORDER BY message_id DESC
-                    LIMIT 1
-                """, (clean_user,))
-            elif user_id:
-                cur.execute("""
-                    SELECT chat_id FROM messages
-                    WHERE user_id = ?
-                    ORDER BY message_id DESC
-                    LIMIT 1
-                """, (user_id,))
-            else:
-                return None
-            row = cur.fetchone()
-            return row[0] if row else None
+        return rows[0][0] if rows else None
+    except Exception as e:
+        logging.error(f"Ошибка поиска последнего чата в БД: {e}")
+        return None
 
 
 def get_recent_chat_users(chat_id: int, limit: int = 8) -> list[str]:
-    if is_postgres():
-        try:
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("""
-                        SELECT username FROM messages
-                        WHERE chat_id = %s AND username IS NOT NULL AND username != ''
-                        GROUP BY username
-                        ORDER BY MAX(message_id) DESC
-                        LIMIT %s;
-                    """, (chat_id, limit))
-                    return [row[0] for row in cur.fetchall()]
-        except Exception as e:
-            logging.error(f"Ошибка получения недавних юзеров из PostgreSQL: {e}")
-            return []
-    else:
-        with sqlite3.connect(DB_PATH) as conn:
-            cur = conn.cursor()
-            cur.execute("""
+    try:
+        rows = _db_run(
+            """
+                SELECT username FROM messages
+                WHERE chat_id = %s AND username IS NOT NULL AND username != ''
+                GROUP BY username
+                ORDER BY MAX(message_id) DESC
+                LIMIT %s;
+            """,
+            """
                 SELECT username FROM messages
                 WHERE chat_id = ? AND username IS NOT NULL AND username != ''
                 GROUP BY username
                 ORDER BY MAX(message_id) DESC
-                LIMIT ?
-            """, (chat_id, limit))
-            return [row[0] for row in cur.fetchall()]
-
-
-def _db_run(query_pg: str, query_sqlite: str, params: tuple = (), fetch: bool = False) -> list:
-    """Выполняет параметризованный запрос в PostgreSQL или SQLite."""
-    pg = is_postgres()
-    sql = query_pg if pg else query_sqlite
-    if pg:
-        with get_pg_connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(sql, params)
-                rows = cur.fetchall() if fetch else []
-            conn.commit()
-            return rows
-    conn = sqlite3.connect(DB_PATH)
-    try:
-        with conn:
-            cur = conn.cursor()
-            cur.execute(sql, params)
-            return cur.fetchall() if fetch else []
-    finally:
-        conn.close()
+                LIMIT ?;
+            """,
+            (chat_id, limit),
+            fetch=True,
+        )
+        return [row[0] for row in rows]
+    except Exception as e:
+        logging.error(f"Ошибка получения недавних юзеров из БД: {e}")
+        return []
 
 
 def _ensure_chat_members_loaded(chat_id: int) -> dict[int, dict]:
     """Лениво загружает известных участников чата из chat_members в кэш."""
-    if chat_id in _LOADED_MEMBER_CHATS:
-        return _CHAT_MEMBERS_CACHE.setdefault(chat_id, {})
+    with _CACHE_LOCK:
+        if chat_id in _LOADED_MEMBER_CHATS:
+            return _CHAT_MEMBERS_CACHE.setdefault(chat_id, {})
 
     members: dict[int, dict] = {}
     try:
@@ -919,11 +869,12 @@ def _ensure_chat_members_loaded(chat_id: int) -> dict[int, dict]:
                 "full_name": (fname or "").strip(),
                 "is_bot": bool(bot_flag),
             }
+        with _CACHE_LOCK:
+            _CHAT_MEMBERS_CACHE[chat_id] = members
+            _LOADED_MEMBER_CHATS.add(chat_id)
     except Exception as e:
         logging.error(f"Ошибка загрузки chat_members для {chat_id}: {e}")
 
-    _CHAT_MEMBERS_CACHE[chat_id] = members
-    _LOADED_MEMBER_CHATS.add(chat_id)
     return members
 
 
@@ -940,21 +891,15 @@ def upsert_chat_member(
     bot_flag = bool(is_bot)
 
     cached_chat = _ensure_chat_members_loaded(chat_id)
-    existing = cached_chat.get(user_id)
-    if existing and (
-        existing["username"] == clean_user
-        and (not clean_name or existing["full_name"] == clean_name)
-        and existing["is_bot"] == bot_flag
-    ):
-        return
-
-    merged_name = clean_name or (existing["full_name"] if existing else "")
-    cached_chat[user_id] = {
-        "user_id": user_id,
-        "username": clean_user,
-        "full_name": merged_name,
-        "is_bot": bot_flag,
-    }
+    with _CACHE_LOCK:
+        existing = cached_chat.get(user_id)
+        if existing and (
+            existing["username"] == clean_user
+            and (not clean_name or existing["full_name"] == clean_name)
+            and existing["is_bot"] == bot_flag
+        ):
+            return
+        merged_name = clean_name or (existing["full_name"] if existing else "")
 
     try:
         bot_db_val = bot_flag if is_postgres() else int(bot_flag)
@@ -979,20 +924,28 @@ def upsert_chat_member(
             """,
             (chat_id, user_id, clean_user, clean_name, bot_db_val),
         )
+        with _CACHE_LOCK:
+            cached_chat[user_id] = {
+                "user_id": user_id,
+                "username": clean_user,
+                "full_name": merged_name,
+                "is_bot": bot_flag,
+            }
     except Exception as e:
         logging.debug(f"Ошибка сохранения chat_member ({chat_id}, {user_id}): {e}")
 
 
 def remove_chat_member(chat_id: int, user_id: int):
     """Удаляет ушедшего или кикнутого участника из базы чата."""
-    if chat_id in _CHAT_MEMBERS_CACHE:
-        _CHAT_MEMBERS_CACHE[chat_id].pop(user_id, None)
     try:
         _db_run(
             "DELETE FROM chat_members WHERE chat_id = %s AND user_id = %s;",
             "DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?;",
             (chat_id, user_id),
         )
+        with _CACHE_LOCK:
+            if chat_id in _CHAT_MEMBERS_CACHE:
+                _CHAT_MEMBERS_CACHE[chat_id].pop(user_id, None)
     except Exception as e:
         logging.debug(f"Ошибка удаления chat_member ({chat_id}, {user_id}): {e}")
 
@@ -1142,87 +1095,80 @@ def submit_game_run(
     win_inc = 0 if is_endless else (1 if won else 0)
     win_turns = turns if (won and not is_endless) else 9999
 
-    if is_postgres():
-        try:
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("""
-                        INSERT INTO game_scores
-                            (user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage, endless_best_score, endless_best_wave, updated_at)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s, CURRENT_TIMESTAMP)
-                        ON CONFLICT (user_id) DO UPDATE SET
-                            username = EXCLUDED.username,
-                            display_name = EXCLUDED.display_name,
-                            best_score = GREATEST(game_scores.best_score, EXCLUDED.best_score),
-                            max_stage = GREATEST(game_scores.max_stage, EXCLUDED.max_stage),
-                            wins_count = game_scores.wins_count + EXCLUDED.wins_count,
-                            best_turns = LEAST(game_scores.best_turns, EXCLUDED.best_turns),
-                            total_runs = game_scores.total_runs + 1,
-                            total_damage = game_scores.total_damage + EXCLUDED.total_damage,
-                            endless_best_score = GREATEST(COALESCE(game_scores.endless_best_score, 0), EXCLUDED.endless_best_score),
-                            endless_best_wave = GREATEST(COALESCE(game_scores.endless_best_wave, 0), EXCLUDED.endless_best_wave),
-                            updated_at = CURRENT_TIMESTAMP;
-                    """, (user_id, clean_user, clean_name, s_score, s_stage, win_inc, win_turns, damage, e_score, e_wave))
-                conn.commit()
-        except Exception as e:
-            logging.error(f"Ошибка сохранения результата игры в PG: {e}")
-    else:
-        try:
-            with sqlite3.connect(DB_PATH) as conn:
-                conn.execute("""
-                    INSERT INTO game_scores
-                        (user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage, endless_best_score, endless_best_wave, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, CURRENT_TIMESTAMP)
-                    ON CONFLICT(user_id) DO UPDATE SET
-                        username = excluded.username,
-                        display_name = excluded.display_name,
-                        best_score = MAX(game_scores.best_score, excluded.best_score),
-                        max_stage = MAX(game_scores.max_stage, excluded.max_stage),
-                        wins_count = game_scores.wins_count + excluded.wins_count,
-                        best_turns = MIN(game_scores.best_turns, excluded.best_turns),
-                        total_runs = game_scores.total_runs + 1,
-                        total_damage = game_scores.total_damage + excluded.total_damage,
-                        endless_best_score = MAX(COALESCE(game_scores.endless_best_score, 0), excluded.endless_best_score),
-                        endless_best_wave = MAX(COALESCE(game_scores.endless_best_wave, 0), excluded.endless_best_wave),
-                        updated_at = CURRENT_TIMESTAMP;
-                """, (user_id, clean_user, clean_name, s_score, s_stage, win_inc, win_turns, damage, e_score, e_wave))
-                conn.commit()
-        except Exception as e:
-            logging.error(f"Ошибка сохранения результата игры в SQLite: {e}")
+    try:
+        _db_run(
+            """
+                INSERT INTO game_scores
+                    (user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage, endless_best_score, endless_best_wave, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s, CURRENT_TIMESTAMP)
+                ON CONFLICT (user_id) DO UPDATE SET
+                    username = EXCLUDED.username,
+                    display_name = EXCLUDED.display_name,
+                    best_score = GREATEST(game_scores.best_score, EXCLUDED.best_score),
+                    max_stage = GREATEST(game_scores.max_stage, EXCLUDED.max_stage),
+                    wins_count = game_scores.wins_count + EXCLUDED.wins_count,
+                    best_turns = LEAST(game_scores.best_turns, EXCLUDED.best_turns),
+                    total_runs = game_scores.total_runs + 1,
+                    total_damage = game_scores.total_damage + EXCLUDED.total_damage,
+                    endless_best_score = GREATEST(COALESCE(game_scores.endless_best_score, 0), EXCLUDED.endless_best_score),
+                    endless_best_wave = GREATEST(COALESCE(game_scores.endless_best_wave, 0), EXCLUDED.endless_best_wave),
+                    updated_at = CURRENT_TIMESTAMP;
+            """,
+            """
+                INSERT INTO game_scores
+                    (user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage, endless_best_score, endless_best_wave, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    username = excluded.username,
+                    display_name = excluded.display_name,
+                    best_score = MAX(game_scores.best_score, excluded.best_score),
+                    max_stage = MAX(game_scores.max_stage, excluded.max_stage),
+                    wins_count = game_scores.wins_count + excluded.wins_count,
+                    best_turns = MIN(game_scores.best_turns, excluded.best_turns),
+                    total_runs = game_scores.total_runs + 1,
+                    total_damage = game_scores.total_damage + excluded.total_damage,
+                    endless_best_score = MAX(COALESCE(game_scores.endless_best_score, 0), excluded.endless_best_score),
+                    endless_best_wave = MAX(COALESCE(game_scores.endless_best_wave, 0), excluded.endless_best_wave),
+                    updated_at = CURRENT_TIMESTAMP;
+            """,
+            (user_id, clean_user, clean_name, s_score, s_stage, win_inc, win_turns, damage, e_score, e_wave),
+        )
+    except Exception as e:
+        logging.error(f"Ошибка сохранения результата игры в БД: {e}")
 
     return get_player_game_stats(user_id) or {
         "user_id": user_id,
         "username": clean_user,
         "display_name": clean_name,
-        "best_score": score,
-        "max_stage": stage,
+        "best_score": s_score,
+        "max_stage": s_stage,
         "wins_count": win_inc,
-        "best_turns": win_turns,
+        "best_turns": win_turns if win_turns < 9999 else None,
         "total_runs": 1,
         "total_damage": damage,
+        "endless_best_score": e_score,
+        "endless_best_wave": e_wave,
     }
 
 
 def get_player_game_stats(user_id: int) -> dict | None:
-    query = """
-        SELECT user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage
-        FROM game_scores WHERE user_id = %s;
-    """ if is_postgres() else """
-        SELECT user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage
-        FROM game_scores WHERE user_id = ?;
-    """
     try:
-        if is_postgres():
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute(query, (user_id,))
-                    row = cur.fetchone()
-        else:
-            with sqlite3.connect(DB_PATH) as conn:
-                cur = conn.cursor()
-                cur.execute(query, (user_id,))
-                row = cur.fetchone()
-        if row:
+        rows = _db_run(
+            """
+                SELECT user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage,
+                       COALESCE(endless_best_score, 0), COALESCE(endless_best_wave, 0)
+                FROM game_scores WHERE user_id = %s;
+            """,
+            """
+                SELECT user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage,
+                       COALESCE(endless_best_score, 0), COALESCE(endless_best_wave, 0)
+                FROM game_scores WHERE user_id = ?;
+            """,
+            (user_id,),
+            fetch=True,
+        )
+        if rows:
+            row = rows[0]
             return {
                 "user_id": row[0],
                 "username": row[1] or "",
@@ -1233,6 +1179,8 @@ def get_player_game_stats(user_id: int) -> dict | None:
                 "best_turns": row[6] if row[6] and row[6] < 9999 else None,
                 "total_runs": row[7] or 0,
                 "total_damage": row[8] or 0,
+                "endless_best_score": row[9] or 0,
+                "endless_best_wave": row[10] or 0,
             }
     except Exception as e:
         logging.error(f"Ошибка чтения статистики игрока {user_id}: {e}")
@@ -1330,31 +1278,43 @@ def get_endless_leaderboard(limit: int = 50) -> list[dict]:
 
 
 def get_game_leaderboard_meta(user_id: int | None = None) -> dict:
-    """Возвращает общее количество игроков и глобальное место конкретного игрока."""
-    query = """
-        SELECT user_id
-        FROM game_scores
-        ORDER BY best_score DESC, wins_count DESC, best_turns ASC, max_stage DESC, user_id ASC;
-    """
-    ids: list[int] = []
+    """Возвращает общее количество игроков и глобальное место конкретного игрока (через SQL COUNT)."""
+    total_players = 0
+    player_rank = None
     try:
-        if is_postgres():
-            with get_pg_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute(query)
-                    ids = [row[0] for row in cur.fetchall()]
-        else:
-            with sqlite3.connect(DB_PATH) as conn:
-                cur = conn.cursor()
-                cur.execute(query)
-                ids = [row[0] for row in cur.fetchall()]
+        cnt_rows = _db_run("SELECT COUNT(*) FROM game_scores;", "SELECT COUNT(*) FROM game_scores;", fetch=True)
+        total_players = int(cnt_rows[0][0]) if cnt_rows else 0
+        if user_id:
+            me_rows = _db_run(
+                "SELECT best_score, wins_count, best_turns, max_stage FROM game_scores WHERE user_id = %s;",
+                "SELECT best_score, wins_count, best_turns, max_stage FROM game_scores WHERE user_id = ?;",
+                (int(user_id),),
+                fetch=True,
+            )
+            if me_rows:
+                bs, wc, bt, ms = me_rows[0]
+                ahead_sql = """
+                    SELECT COUNT(*) FROM game_scores
+                    WHERE (
+                        best_score > {p}
+                        OR (best_score = {p} AND wins_count > {p})
+                        OR (best_score = {p} AND wins_count = {p} AND best_turns < {p})
+                        OR (best_score = {p} AND wins_count = {p} AND best_turns = {p} AND max_stage > {p})
+                        OR (best_score = {p} AND wins_count = {p} AND best_turns = {p} AND max_stage = {p} AND user_id < {p})
+                    );
+                """
+                params = (bs, bs, wc, bs, wc, bt, bs, wc, bt, ms, bs, wc, bt, ms, int(user_id))
+                ahead_rows = _db_run(
+                    ahead_sql.format(p="%s"),
+                    ahead_sql.format(p="?"),
+                    params,
+                    fetch=True,
+                )
+                player_rank = (int(ahead_rows[0][0]) if ahead_rows else 0) + 1
     except Exception as e:
         logging.error(f"Ошибка чтения метаданных глобального рейтинга: {e}")
 
-    player_rank = None
-    if user_id and user_id in ids:
-        player_rank = ids.index(user_id) + 1
-    return {"total_players": len(ids), "player_rank": player_rank}
+    return {"total_players": total_players, "player_rank": player_rank}
 
 
 # --- Админ-управление базой данных игры ---
@@ -1389,6 +1349,8 @@ def reset_all_game_scores_keep_names() -> int:
             best_turns = 9999,
             total_runs = 0,
             total_damage = 0,
+            endless_best_score = 0,
+            endless_best_wave = 0,
             updated_at = CURRENT_TIMESTAMP;
     """
     _db_run(sql, sql)
@@ -1402,6 +1364,7 @@ def admin_reset_single_player_keep_name(user_id: int) -> dict | None:
             UPDATE game_scores
             SET best_score = 0, max_stage = 0, wins_count = 0,
                 best_turns = 9999, total_runs = 0, total_damage = 0,
+                endless_best_score = 0, endless_best_wave = 0,
                 updated_at = CURRENT_TIMESTAMP
             WHERE user_id = %s;
         """,
@@ -1409,6 +1372,7 @@ def admin_reset_single_player_keep_name(user_id: int) -> dict | None:
             UPDATE game_scores
             SET best_score = 0, max_stage = 0, wins_count = 0,
                 best_turns = 9999, total_runs = 0, total_damage = 0,
+                endless_best_score = 0, endless_best_wave = 0,
                 updated_at = CURRENT_TIMESTAMP
             WHERE user_id = ?;
         """,
@@ -1762,13 +1726,10 @@ def get_raid_participant(
     progress = _normalize_raid_progress(r[9])
     trimmed = 0
     if len(progress["roulette_history"]) > kents_killed:
-        import random
         excess = len(progress["roulette_history"]) - kents_killed
-        hist = progress["roulette_history"]
-        for _ in range(excess):
-            hist.pop(random.randrange(len(hist)))
+        hist = progress["roulette_history"][:kents_killed]
+        progress["roulette_history"] = hist
         progress["bonuses"] = _recompute_raid_bonuses(hist)
-        _save_raid_state_json(event_id, user_id, progress)
         trimmed = excess
 
     return {
@@ -1798,56 +1759,56 @@ def save_raid_progress_state(
     seen_story: list | None = None,
 ) -> dict:
     """Сохраняет баффы рулетки (строго <= kents_killed), уровни карт и добавленные карты в ивенте."""
-    p = get_raid_participant(event_id, user_id, create_if_missing=True, username=username, display_name=display_name)
-    prog = _normalize_raid_progress(p["raid_progress"] if p else {})
-    kents_killed = p["kents_killed"] if p else 0
-    hist = prog["roulette_history"]
+    with _get_raid_user_lock(user_id):
+        p = get_raid_participant(event_id, user_id, create_if_missing=True, username=username, display_name=display_name)
+        prog = _normalize_raid_progress(p["raid_progress"] if p else {})
+        kents_killed = p["kents_killed"] if p else 0
+        hist = prog["roulette_history"]
 
-    if append_roulette_id and append_roulette_id in _ROULETTE_BONUS_STATS:
-        if len(hist) < kents_killed:
-            hist.append(append_roulette_id)
-    if len(hist) > kents_killed:
-        import random
-        while len(hist) > kents_killed:
-            hist.pop(random.randrange(len(hist)))
+        if append_roulette_id and append_roulette_id in _ROULETTE_BONUS_STATS:
+            if len(hist) < kents_killed:
+                hist.append(append_roulette_id)
+        if len(hist) > kents_killed:
+            hist = hist[:kents_killed]
+            prog["roulette_history"] = hist
 
-    if isinstance(card_levels, dict):
-        merged_lvls = dict(prog["card_levels"])
-        for k, v in card_levels.items():
-            if isinstance(k, str) and k:
-                try:
-                    nv = max(1, min(3, int(v)))
-                    merged_lvls[k] = max(merged_lvls.get(k, 1), nv)
-                except Exception:
-                    pass
-        prog["card_levels"] = merged_lvls
+        if isinstance(card_levels, dict):
+            merged_lvls = dict(prog["card_levels"])
+            for k, v in card_levels.items():
+                if isinstance(k, str) and k:
+                    try:
+                        nv = max(1, min(3, int(v)))
+                        merged_lvls[k] = max(merged_lvls.get(k, 1), nv)
+                    except Exception:
+                        pass
+            prog["card_levels"] = merged_lvls
 
-    if isinstance(extra_cards, list):
-        merged_extra = list(prog["extra_cards"])
-        seen_counts: dict[str, int] = {}
-        for cid in merged_extra:
-            seen_counts[cid] = seen_counts.get(cid, 0) + 1
-        new_counts: dict[str, int] = {}
-        for cid in extra_cards:
-            if isinstance(cid, str) and cid:
-                new_counts[cid] = new_counts.get(cid, 0) + 1
-        for cid, cnt in new_counts.items():
-            need = cnt - seen_counts.get(cid, 0)
-            for _ in range(max(0, need)):
-                if len(merged_extra) < 40:
-                    merged_extra.append(cid)
-        prog["extra_cards"] = merged_extra
+        if isinstance(extra_cards, list):
+            merged_extra = list(prog["extra_cards"])
+            seen_counts: dict[str, int] = {}
+            for cid in merged_extra:
+                seen_counts[cid] = seen_counts.get(cid, 0) + 1
+            new_counts: dict[str, int] = {}
+            for cid in extra_cards:
+                if isinstance(cid, str) and cid:
+                    new_counts[cid] = new_counts.get(cid, 0) + 1
+            for cid, cnt in new_counts.items():
+                need = cnt - seen_counts.get(cid, 0)
+                for _ in range(max(0, need)):
+                    if len(merged_extra) < 40:
+                        merged_extra.append(cid)
+            prog["extra_cards"] = merged_extra
 
-    if isinstance(seen_story, list):
-        merged_story = list(prog.get("seen_story") or [])
-        for sk in seen_story:
-            if isinstance(sk, str) and sk and sk not in merged_story and len(merged_story) < 20:
-                merged_story.append(sk)
-        prog["seen_story"] = merged_story
+        if isinstance(seen_story, list):
+            merged_story = list(prog.get("seen_story") or [])
+            for sk in seen_story:
+                if isinstance(sk, str) and sk and sk not in merged_story and len(merged_story) < 20:
+                    merged_story.append(sk)
+            prog["seen_story"] = merged_story
 
-    prog["bonuses"] = _recompute_raid_bonuses(hist)
-    _save_raid_state_json(event_id, user_id, prog)
-    return get_raid_participant(event_id, user_id, create_if_missing=False)
+        prog["bonuses"] = _recompute_raid_bonuses(hist)
+        _save_raid_state_json(event_id, user_id, prog)
+        return get_raid_participant(event_id, user_id, create_if_missing=False)
 
 
 def _raid_today_key() -> str:
@@ -1868,14 +1829,22 @@ def get_raid_daily_best(event_id: str, user_id: int, day_key: str | None = None)
     return int(rows[0][0] or 0) if rows and rows[0] else 0
 
 
-def _get_raid_user_lock(user_id: int) -> threading.Lock:
+def _get_raid_user_lock(user_id: int) -> threading.RLock:
     uid = int(user_id)
     with _RAID_LOCK_GUARD:
         lk = _RAID_USER_LOCKS.get(uid)
         if lk is None:
             if len(_RAID_USER_LOCKS) > 2000:
-                _RAID_USER_LOCKS.clear()
-            lk = threading.Lock()
+                for k in list(_RAID_USER_LOCKS.keys()):
+                    if k == uid:
+                        continue
+                    candidate = _RAID_USER_LOCKS[k]
+                    if candidate.acquire(blocking=False):
+                        candidate.release()
+                        _RAID_USER_LOCKS.pop(k, None)
+                        if len(_RAID_USER_LOCKS) <= 1500:
+                            break
+            lk = threading.RLock()
             _RAID_USER_LOCKS[uid] = lk
         return lk
 
@@ -1899,6 +1868,17 @@ def sync_raid_damage(
     with _get_raid_user_lock(user_id):
         ev = get_raid_event(event_id)
         prev = get_raid_participant(event_id, user_id, create_if_missing=False)
+        if not ev["active"]:
+            return {
+                "event": ev,
+                "best_run_damage": prev["best_run_damage"] if prev else 0,
+                "today_best_damage": prev["today_best_damage"] if prev else 0,
+                "total_damage": prev["total_damage"] if prev else 0,
+                "delta": 0,
+                "kents_killed": prev["kents_killed"] if prev else 0,
+                "unlocked_pct": prev["unlocked_pct"] if prev else 100,
+                "participant": prev,
+            }
         prev_daily = get_raid_daily_best(event_id, user_id, dk)
         delta = max(0, run_damage - prev_daily)
         new_daily = max(prev_daily, run_damage)
@@ -2068,9 +2048,10 @@ def reset_raid_event(event_id: str = "vlad_husband"):
 
 
 def admin_set_raid_participant_damage(event_id: str, user_id: int, best_run_damage: int):
-    best_run_damage = max(0, int(best_run_damage))
-    _db_run(
-        "UPDATE raid_participants SET best_run_damage = %s, updated_at = CURRENT_TIMESTAMP WHERE event_id = %s AND user_id = %s;",
-        "UPDATE raid_participants SET best_run_damage = ?, updated_at = CURRENT_TIMESTAMP WHERE event_id = ? AND user_id = ?;",
-        (best_run_damage, event_id, int(user_id)),
-    )
+    dmg = max(0, int(best_run_damage))
+    with _get_raid_user_lock(user_id):
+        _db_run(
+            "UPDATE raid_participants SET best_run_damage = %s, total_damage = %s, updated_at = CURRENT_TIMESTAMP WHERE event_id = %s AND user_id = %s;",
+            "UPDATE raid_participants SET best_run_damage = ?, total_damage = ?, updated_at = CURRENT_TIMESTAMP WHERE event_id = ? AND user_id = ?;",
+            (dmg, dmg, event_id, int(user_id)),
+        )

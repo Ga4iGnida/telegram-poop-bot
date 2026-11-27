@@ -246,15 +246,15 @@ CARDS = {
         "cost": 1,
         "type": "heal",
         "art": "/game/assets/cards/card_truecrime.jpg",
-        "short_desc": "+4 HP · +5 щит",
+        "short_desc": "+4 HP · +5 щит · +20% крит",
         "desc": "+4 HP, +5 Брони, +12% Ярости и +20% к шансу Крита на 2 хода.",
         "flavor": "Книга про мумии успокаивает нервы лучше валерьянки.",
         "starter": True,
         "copies": 1,
         "levels": [
-            {"heal": 4, "block": 5, "rage": 12, "crit_buff": 2, "short_desc": "+4 HP · +5 щит · +20% крит", "desc": "+4 HP, +5 Брони, +12% Ярости и +20% к шансу Крита на 2 хода."},
-            {"heal": 6, "block": 7, "rage": 15, "crit_buff": 2, "short_desc": "+6 HP · +7 щит · +20% крит", "desc": "+6 HP, +7 Брони, +15% Ярости и +20% к шансу Крита на 2 хода."},
-            {"heal": 8, "block": 9, "rage": 18, "crit_buff": 3, "short_desc": "+8 HP · +9 щит · +20% крит", "desc": "+8 HP, +9 Брони, +18% Ярости и +20% к шансу Крита на 3 хода!"}
+            {"heal": 4, "block": 5, "rage": 12, "crit_turns": 2, "short_desc": "+4 HP · +5 щит · +20% крит", "desc": "+4 HP, +5 Брони, +12% Ярости и +20% к шансу Крита на 2 хода."},
+            {"heal": 6, "block": 7, "rage": 15, "crit_turns": 2, "short_desc": "+6 HP · +7 щит · +20% крит", "desc": "+6 HP, +7 Брони, +15% Ярости и +20% к шансу Крита на 2 хода."},
+            {"heal": 8, "block": 9, "rage": 18, "crit_turns": 3, "short_desc": "+8 HP · +9 щит · +20% крит", "desc": "+8 HP, +9 Брони, +18% Ярости и +20% к шансу Крита на 3 хода!"}
         ]
     },
     # Карты наград после побед
@@ -525,7 +525,7 @@ CARDS = {
         "cost": 1,
         "type": "support",
         "art": "/game/assets/cards/card_rewind.jpg",
-        "short_desc": "+7 щит · +1к · +15% крит",
+        "short_desc": "+7 щит · +1к · +20% крит",
         "desc": "Поддержка: +7 Брони, +1 карта и +20% к Криту на 2 хода.",
         "flavor": "Карандашом перемотала кассету — можно драться дальше.",
         "starter": False,
@@ -636,7 +636,7 @@ CARDS = {
         "starter": False,
         "copies": 1,
         "levels": [
-            {"heal": 20, "block": 18, "energy": 1, "short_desc": "ЛЕГЕНДА · +20 HP · +18 щит", "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): +20 HP, +18 Брони, снимает ВСЕ дебаффов и +1 ОД."}
+            {"heal": 20, "block": 18, "energy": 1, "short_desc": "ЛЕГЕНДА · +20 HP · +18 щит", "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): +20 HP, +18 Брони, снимает ВСЕ дебаффы и +1 ОД."}
         ]
     },
     "leg_vhs_glitch": {
@@ -1813,7 +1813,7 @@ def _rebuild_card_level_texts(card_id: str, lv: dict, base_desc: str, base_short
         return f"{p} стаков Яда", f"Вешает {p} стаков Яда (враг теряет HP каждый ход)."
     if card_id == "true_crime":
         hl, b, rg = int(lv.get("heal", 4)), int(lv.get("block", 5)), int(lv.get("rage", 12))
-        cb = int(lv.get("crit_buff", 2))
+        cb = int(lv.get("crit_turns", lv.get("crit_buff", 2)))
         return f"+{hl} HP · +{b} щит · +20% крит", f"+{hl} HP, +{b} Брони, +{rg}% Ярости и +20% к шансу Крита на {cb} хода."
     if card_id == "upsell_inflave":
         b, hl, dr = int(lv.get("block", 10)), int(lv.get("heal", 8)), int(lv.get("draw", 2))
@@ -1823,7 +1823,7 @@ def _rebuild_card_level_texts(card_id: str, lv: dict, base_desc: str, base_short
         return f"{bs}+{mu}x уёб. ур.", f"{bs} + ({mu} × рейтинг врага) урона. +{rg}% Ярости."
     if card_id == "biysk_bar":
         d, sd, e, rg = int(lv.get("dmg", 13)), int(lv.get("self_dmg", 5)), int(lv.get("energy", 2)), int(lv.get("rage", 25))
-        return f"{d} ур. · +{e} ОД · -{sd} HP", f"{d} урона, себе -{sd} HP, +{e} Энергии и +{rg}% Ярости!"
+        return f"{d} ур. · +{e} ОД · 1/бой", f"{d} урона, себе -{sd} HP, +{e} Энергии и +{rg}% Ярости! (1 раз за бой)"
     if card_id == "poop_stamp":
         d, vl, dr = int(lv.get("dmg", 0)), int(lv.get("vuln", 2)), int(lv.get("draw", 1))
         dmg_part = f"{d} ур. и " if d > 0 else ""
@@ -1833,6 +1833,60 @@ def _rebuild_card_level_texts(card_id: str, lv: dict, base_desc: str, base_short
         b, dr, rg = int(lv.get("block", 15)), int(lv.get("draw", 1)), int(lv.get("rage", 0))
         rg_txt = f" и +{rg}% Ярости" if rg > 0 else ""
         return f"+{b} щит · +{dr}к · чист.", f"+{b} Брони, снимает все дебаффы, +{dr} карты{rg_txt}."
+    if card_id == "support_tea":
+        hl, b = int(lv.get("heal", 7)), int(lv.get("block", 4))
+        return f"+{hl} HP · +{b} щит", f"Поддержка: +{hl} HP, +{b} Брони и снимает Яд."
+    if card_id == "support_makeup":
+        b, ct, rg = int(lv.get("block", 6)), int(lv.get("crit_turns", 2)), int(lv.get("rage", 10))
+        return f"+{b} щит · +20% крит", f"Поддержка: +{b} Брони, +20% к Криту на {ct} хода и +{rg}% Ярости."
+    if card_id == "support_pep_talk":
+        b, hl, ct, dr = int(lv.get("block", 5)), int(lv.get("heal", 4)), int(lv.get("crit_turns", 2)), int(lv.get("draw", 1))
+        return f"+{b} щит · +{hl} HP · 1/бой", f"Поддержка: +{b} Брони, +{hl} HP, +20% к Криту на {ct} хода и +{dr} карта (1 раз за бой)."
+    if card_id == "pepper_spray":
+        d, p, w = int(lv.get("dmg", 6)), int(lv.get("poison", 3)), int(lv.get("weak", 1))
+        return f"{d} ур. · +{p} Яд · Слаб.", f"{d} урона, +{p} Яда и -35% АТК врага на {w} х."
+    if card_id == "nokia_3310":
+        d, st, rg = int(lv.get("dmg", 10)), int(round(float(lv.get("stun", 0.35)) * 100)), int(lv.get("rage", 8))
+        return f"{d} ур. · {st}% стан", f"{d} урона, шанс {st}% оглушить врага и +{rg}% Ярости."
+    if card_id == "kitchen_knife":
+        d, cr = int(lv.get("dmg", 12)), int(round(float(lv.get("crit", 0.35)) * 100))
+        return f"{d} пробив · +{cr}% крит", f"{d} урона сквозь броню (+{cr}% к Криту)."
+    if card_id == "pelmeni_night":
+        hl, e = int(lv.get("heal", 10)), int(lv.get("energy", 1))
+        return f"+{hl} HP · +{e} ОД · 1/бой", f"+{hl} HP и +{e} Энергии (1 раз за бой)."
+    if card_id == "iron_nerves":
+        b, rf = int(lv.get("block", 9)), int(round(float(lv.get("reflect", 0.5)) * 100))
+        return f"+{b} щит · {rf}% отр.", f"+{b} Брони и отражение {rf}% урона на 1 ход."
+    if card_id == "blacklist_ban":
+        sp, b = int(round(float(lv.get("strip_pct", 0.6)) * 100)), int(lv.get("block", 5))
+        return f"-{sp}% щита · +{b} щит", f"Срезает {sp}% брони врага, даёт +{b} Брони и снимает 1 АТК врага."
+    if card_id == "energy_coffee":
+        e, dr, rg = int(lv.get("energy", 2)), int(lv.get("draw", 2)), int(lv.get("rage", 10))
+        return f"+{e} ОД · +{dr}к · 1/бой", f"+{e} Энергии, добор {dr} карт и +{rg}% Ярости (1 раз за бой)."
+    if card_id == "cassette_rewind":
+        b, dr, ct = int(lv.get("block", 7)), int(lv.get("draw", 1)), int(lv.get("crit_turns", 2))
+        return f"+{b} щит · +{dr}к · +20% крит", f"Поддержка: +{b} Брони, +{dr} карта и +20% к Криту на {ct} хода."
+    if card_id == "biysk_fist":
+        d, cr, a = int(lv.get("dmg", 18)), int(round(float(lv.get("crit", 0.2)) * 100)), int(lv.get("atk_strip", 3))
+        return f"{d} ур. · +{cr}% крит", f"{d} урона (+{cr}% к Криту) и сбивает до {a} АТК врага."
+    if card_id == "toxic_gossip":
+        d, vl, p = int(lv.get("dmg", 4)), int(lv.get("vuln", 2)), int(lv.get("poison", 4))
+        return f"{d} ур. · Уязв. · +{p} Яд", f"{d} урона, Уязвимость (+35% урона) на {vl} хода и +{p} Яда."
+    if card_id == "leg_biysk_queen":
+        d, b, rg = int(lv.get("dmg", 30)), int(lv.get("block", 14)), int(lv.get("rage", 25))
+        return f"ЛЕГЕНДА · {d} пробив · КД 5", f"ЛЕГЕНДАРНАЯ (КД 5 х.): {d} урона сквозь броню (100% КРИТ!), +{b} Брони и +{rg}% Ярости."
+    if card_id == "leg_venereal_storm":
+        d, p = int(lv.get("dmg", 16)), int(lv.get("poison", 10))
+        return f"ЛЕГЕНДА · +{p} Яд · КД 5", f"ЛЕГЕНДАРНАЯ (КД 5 х.): {d} чистого ур., +{p} Яда, -35% АТК и Уязвимость на 2 хода."
+    if card_id == "leg_grandma_bat":
+        d = int(lv.get("dmg", 26))
+        return f"ЛЕГЕНДА · {d} ур.+СТАН · КД 5", f"ЛЕГЕНДАРНАЯ (КД 5 х.): {d} урона сквозь броню, 100% СТАН на 1 ход и обнуляет бонус АТК врага."
+    if card_id == "leg_iron_sisterhood":
+        hl, b, e = int(lv.get("heal", 20)), int(lv.get("block", 18)), int(lv.get("energy", 1))
+        return f"ЛЕГЕНДА · +{hl} HP · +{b} щит", f"ЛЕГЕНДАРНАЯ (КД 5 х.): +{hl} HP, +{b} Брони, снимает ВСЕ дебаффы и +{e} ОД."
+    if card_id == "leg_vhs_glitch":
+        e, dr, ct, rg = int(lv.get("energy", 2)), int(lv.get("draw", 3)), int(lv.get("crit_turns", 2)), int(lv.get("rage", 20))
+        return f"ЛЕГЕНДА · +{e} ОД · +{dr}к · КД 5", f"ЛЕГЕНДАРНАЯ (КД 5 х.): +{e} ОД, добор {dr} карт, +40% к Криту на {ct} хода и +{rg}% Ярости."
     return base_short, base_desc
 
 
@@ -2265,9 +2319,39 @@ RAID_EVENT = {
 }
 
 
+_CFG_CACHE: tuple[str, dict] | None = None
+
+
+def get_admin_settings() -> dict:
+    """Быстрый доступ к admin_settings без глубокого копирования всего конфига."""
+    ov = _load_db_overrides()
+    settings_ov = ov.get("settings") or {}
+    return {
+        "maintenance": bool(settings_ov.get("maintenance", False)),
+        "maintenance_msg": str(settings_ov.get("maintenance_msg") or "Игра на техобслуживании — скоро вернёмся!"),
+        "freeze_leaderboard": bool(settings_ov.get("freeze_leaderboard", False)),
+        "announcement": str(settings_ov.get("announcement") or "").strip(),
+        "patch_note_id": str(settings_ov.get("patch_note_id") or "").strip(),
+        "patch_note_text": str(settings_ov.get("patch_note_text") or "").strip(),
+    }
+
+
 def get_client_game_config(overrides: dict | None = None) -> dict:
     """Возвращает конфиг игры с учётом динамических правок баланса и настроек из БД."""
-    ov = _load_db_overrides() if overrides is None else (overrides or {})
+    global _CFG_CACHE
+    if overrides is None:
+        try:
+            import database as _db
+            raw_key = _db.get_setting("game_overrides", "")
+        except Exception:
+            raw_key = ""
+        cached = _CFG_CACHE
+        if cached is not None and cached[0] == raw_key:
+            return cached[1]
+        ov = _load_db_overrides()
+    else:
+        raw_key = None
+        ov = overrides or {}
     hero = copy.deepcopy(HERO_TANYA)
     allies = copy.deepcopy(ALLIES)
     cards = copy.deepcopy(CARDS)
@@ -2397,7 +2481,7 @@ def get_client_game_config(overrides: dict | None = None) -> dict:
         "patch_note_text": str(settings_ov.get("patch_note_text") or "").strip(),
     }
 
-    return {
+    result = {
         "hero": hero,
         "allies": allies,
         "cards": cards,
@@ -2413,3 +2497,6 @@ def get_client_game_config(overrides: dict | None = None) -> dict:
         "admin_settings": admin_settings,
         "raid_event": copy.deepcopy(RAID_EVENT),
     }
+    if overrides is None and raw_key is not None:
+        _CFG_CACHE = (raw_key, result)
+    return result

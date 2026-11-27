@@ -110,6 +110,9 @@ window.GameSFX = (() => {
       gain.gain.exponentialRampToValueAtTime(0.0005, when + dur);
       osc.connect(gain);
       gain.connect(dest);
+      osc.onended = () => {
+        try { osc.disconnect(); gain.disconnect(); } catch (_) {}
+      };
       osc.start(when);
       osc.stop(when + dur + 0.02);
     } catch (_) {}

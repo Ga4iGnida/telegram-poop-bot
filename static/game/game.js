@@ -614,6 +614,19 @@
     return Promise.all(tasks);
   }
 
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
+    if (typeof AbortController === "undefined") {
+      return fetch(url, options);
+    }
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: ctrl.signal });
+    } finally {
+      clearTimeout(tid);
+    }
+  }
+
   async function init() {
     applyUiSettings();
     syncSoundButtonIcon();
@@ -626,7 +639,7 @@
     }
 
     try {
-      const resp = await fetch(`/api/game/config?token=${encodeURIComponent(TOKEN)}`);
+      const resp = await fetchWithTimeout(`/api/game/config?token=${encodeURIComponent(TOKEN)}`, {}, 8000);
       const data = await resp.json();
       if (data.ok) {
         CONFIG = data.game;
@@ -2255,7 +2268,7 @@
     if (!layer || !hit) return;
     const node = document.createElement("div");
     node.className = `live-raider-hit ${hit.is_crit || hit.is_ult ? "is-crit" : ""}`;
-    const uid = hit.user_id || 0;
+    const uid = Math.max(0, parseInt(hit.user_id, 10) || 0);
     const noAvaMap = (typeof window !== "undefined" && window.__raidNoAva) || null;
     const isKnownNoAva = !uid || !!(noAvaMap && noAvaMap[uid]);
     const fallbackLabel = `ID ${uid}`;
@@ -3570,7 +3583,7 @@
         const healed = healHero(st.heal ?? 6);
         const blk = st.block ?? 5;
         const rg = st.rage ?? 15;
-        const critT = st.crit_turns ?? 2;
+        const critT = st.crit_turns ?? st.crit_buff ?? 2;
         h.critBuffTurns = Math.max(h.critBuffTurns || 0, critT);
         addHeroBlock(blk);
         h.rage = Math.min(100, h.rage + rg);
@@ -3650,7 +3663,7 @@
       }
       case "support_makeup": {
         const blk = st.block ?? 6;
-        const critT = st.crit_turns ?? 2;
+        const critT = st.crit_turns ?? st.crit_buff ?? 2;
         const rg = st.rage ?? 10;
         addHeroBlock(blk);
         h.critBuffTurns = Math.max(h.critBuffTurns || 0, critT);
@@ -3662,7 +3675,7 @@
       case "support_pep_talk": {
         const blk = st.block ?? 5;
         const healed = healHero(st.heal ?? 4);
-        const critT = st.crit_turns ?? 2;
+        const critT = st.crit_turns ?? st.crit_buff ?? 2;
         const dr = st.draw ?? 1;
         addHeroBlock(blk);
         h.critBuffTurns = Math.max(h.critBuffTurns || 0, critT);
@@ -3742,7 +3755,7 @@
       case "cassette_rewind": {
         const blk = st.block ?? 7;
         const dr = st.draw ?? 1;
-        const critT = st.crit_turns ?? 2;
+        const critT = st.crit_turns ?? st.crit_buff ?? 2;
         addHeroBlock(blk);
         h.critBuffTurns = Math.max(h.critBuffTurns || 0, critT);
         drawCards(dr);
@@ -5326,7 +5339,7 @@
   $("btn-leaderboard").onclick = async () => {
     window.GameSFX.click();
     try {
-      const r = await fetch("/api/game/leaderboard");
+      const r = await fetchWithTimeout("/api/game/leaderboard", {}, 8000);
       const d = await r.json();
       if (d.ok) {
         LEADERBOARD = d.leaderboard;

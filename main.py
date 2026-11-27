@@ -3,6 +3,7 @@ import hmac
 import html
 import json
 import logging
+import math
 import os
 import re
 import random
@@ -43,6 +44,7 @@ from game_data import (
     sign_game_token,
     verify_game_token,
     get_client_game_config,
+    get_admin_settings,
     summarize_game_overrides,
     HERO_TANYA,
     ALLIES,
@@ -111,8 +113,9 @@ load_dotenv()
 TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_FILE = Path(__file__).parent / "admin.json"
 
-DEFAULT_ADMIN_ID = 388293704
-DEFAULT_ADMIN_USERNAME = "don_jirlione"
+_raw_admin_id = os.getenv("ADMIN_ID", "").strip()
+DEFAULT_ADMIN_ID: int | None = int(_raw_admin_id) if _raw_admin_id.isdigit() else None
+DEFAULT_ADMIN_USERNAME: str | None = os.getenv("ADMIN_USERNAME", "").strip().lstrip("@").lower() or None
 
 if not TOKEN:
     raise ValueError("BOT_TOKEN не задан! Проверьте файл .env")
@@ -127,7 +130,10 @@ LOG_BUFFER = collections.deque(maxlen=200)
 class WebLogHandler(logging.Handler):
     def emit(self, record):
         try:
-            LOG_BUFFER.append(self.format(record))
+            formatted = self.format(record)
+            if TOKEN:
+                formatted = formatted.replace(TOKEN, "[REDACTED]")
+            LOG_BUFFER.append(formatted)
         except Exception:
             pass
 
@@ -139,16 +145,34 @@ bot = Bot(token=TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 dp = Dispatcher()
 
 _PENDING_MEDIA_BY_USER: dict[int, dict] = {}
+_PENDING_MEDIA_TTL = 3600.0
+_PENDING_MEDIA_MAX = 100
 _NON_MEMBER_CACHE: dict[int, set[int]] = {}
+_NON_MEMBER_CHAT_MAX = 200
+_NON_MEMBER_PER_CHAT_MAX = 2000
 _EVERYONE_COOLDOWN: dict[int, float] = {}
+_EVERYONE_COOLDOWN_MAX = 500
+_BACKGROUND_TASKS: set[asyncio.Task] = set()
+_API_RATE_LIMITS: dict[tuple[int, str], collections.deque] = {}
+_API_RATE_LIMIT_MAX_KEYS = 2000
 _RAID_HIT_FEED: collections.deque = collections.deque(maxlen=80)
 _RAID_HIT_SEQ: int = 0
 _AVATAR_CACHE: collections.OrderedDict[int, tuple[float, bytes | None]] = collections.OrderedDict()
 _AVATAR_CACHE_MAX = 250
+_AVATAR_MAX_BYTES = 2 * 1024 * 1024
 
 SYSTEM_USER_IDS = {777000, 1087968824, 136817688}
 EVERYONE_COOLDOWN_SEC = 10
 EVERYONE_CHUNK_SIZE = 5
+
+
+def _add_non_member_cache(chat_id: int, uid: int):
+    if chat_id not in _NON_MEMBER_CACHE and len(_NON_MEMBER_CACHE) >= _NON_MEMBER_CHAT_MAX:
+        _NON_MEMBER_CACHE.pop(next(iter(_NON_MEMBER_CACHE)), None)
+    s = _NON_MEMBER_CACHE.setdefault(chat_id, set())
+    if len(s) >= _NON_MEMBER_PER_CHAT_MAX:
+        s.clear()
+    s.add(uid)
 
 
 def track_telegram_user(chat: types.Chat | None, user: types.User | None):
@@ -213,8 +237,8 @@ def matches_profile_triggers(text: str, triggers: list[str]) -> bool:
         if not t:
             continue
 
-        # 1. Эмодзи
-        if any(char in t for char in ["😹", "🥲", "🥺", "🥹", "🙏", "😐", "😭"]):
+        # 1. Эмодзи и спецсимволы (без букв и цифр)
+        if not any(ch.isalnum() for ch in t):
             if t in text:
                 return True
             continue
@@ -231,8 +255,8 @@ def matches_profile_triggers(text: str, triggers: list[str]) -> bool:
         if t_lower == "ц" and re.fullmatch(r"[цЦ]+[!\.\?]*", text.strip()):
             return True
 
-        # 4. Смех: "хаха", "ахах"
-        if t_lower in ["хаха", "ахах"] and re.search(r"\b(ха|ах){2,}\b", lower_text):
+        # 4. Смех: "хаха", "ахах" (включая нечётную длину: "ахаха", "хахах", "ахахаха")
+        if t_lower in ["хаха", "ахах"] and re.search(r"\b(?:(?:а?ха){2,}х?|ах(?:ах)+а?)\b", lower_text):
             return True
 
         # 5. Короткие слова (например "да", "ток", "кст", "хз", "збс", "сиб")
@@ -262,7 +286,9 @@ def schedule_delete(msg: types.Message | None, delay: int = 5):
             except Exception as e:
                 logging.debug(f"Не удалось удалить сообщение {msg.message_id}: {e}")
 
-        asyncio.create_task(_delete_task())
+        task = asyncio.create_task(_delete_task())
+        _BACKGROUND_TASKS.add(task)
+        task.add_done_callback(_BACKGROUND_TASKS.discard)
 
 
 async def reply_with_autodelete(message: types.Message, text: str, reply_markup=None, delay: int = 5) -> types.Message:
@@ -273,14 +299,23 @@ async def reply_with_autodelete(message: types.Message, text: str, reply_markup=
 
 # --- Проверка прав владельца ---
 
-def get_admin_data() -> dict:
-    admin_env_id = os.getenv("ADMIN_ID", "").strip()
-    admin_env_user = os.getenv("ADMIN_USERNAME", "").strip().lstrip("@").lower()
+def _env_admin_id() -> int | None:
+    raw = os.getenv("ADMIN_ID", "").strip()
+    if raw.isdigit():
+        return int(raw)
+    return DEFAULT_ADMIN_ID
 
+
+def _env_admin_username() -> str | None:
+    raw = os.getenv("ADMIN_USERNAME", "").strip().lstrip("@").lower()
+    return raw or DEFAULT_ADMIN_USERNAME
+
+
+def get_admin_data() -> dict:
     data = {
-        "id": int(admin_env_id) if admin_env_id.isdigit() else DEFAULT_ADMIN_ID,
-        "username": admin_env_user or DEFAULT_ADMIN_USERNAME,
-        "first_name": "Руслан"
+        "id": None,
+        "username": None,
+        "first_name": "Владелец"
     }
 
     # 1. Проверяем БД PostgreSQL / SQLite
@@ -311,6 +346,14 @@ def get_admin_data() -> dict:
         except Exception as e:
             logging.error(f"Ошибка чтения admin.json: {e}")
 
+    # 3. Переменные окружения (.env) имеют ВЫСШИЙ приоритет
+    env_id = _env_admin_id()
+    env_user = _env_admin_username()
+    if env_id is not None:
+        data["id"] = env_id
+    if env_user:
+        data["username"] = env_user
+
     return data
 
 
@@ -336,10 +379,11 @@ def save_admin_data(user: types.User):
 def is_admin(user: types.User | None) -> bool:
     if not user:
         return False
-    # Руслан Мовладович всегда имеет доступ
-    if user.id == DEFAULT_ADMIN_ID:
+    env_id = _env_admin_id()
+    env_user = _env_admin_username()
+    if env_id is not None and user.id == env_id:
         return True
-    if user.username and user.username.lower() == DEFAULT_ADMIN_USERNAME:
+    if env_user and user.username and user.username.lower() == env_user:
         return True
 
     admin = get_admin_data()
@@ -353,10 +397,12 @@ def is_admin(user: types.User | None) -> bool:
 
 
 def _is_admin_identity(user_id: int | None, username: str | None = "") -> bool:
-    if user_id and int(user_id) == DEFAULT_ADMIN_ID:
+    env_id = _env_admin_id()
+    env_user = _env_admin_username()
+    if env_id is not None and user_id and int(user_id) == env_id:
         return True
     uname = (username or "").strip().lstrip("@").lower()
-    if uname and uname == DEFAULT_ADMIN_USERNAME:
+    if env_user and uname and uname == env_user:
         return True
     admin = get_admin_data()
     if admin.get("id") and user_id and int(user_id) == int(admin["id"]):
@@ -364,6 +410,16 @@ def _is_admin_identity(user_id: int | None, username: str | None = "") -> bool:
     if admin.get("username") and uname and uname == str(admin["username"]).lower():
         return True
     return False
+
+
+_USERNAME_RE = re.compile(r"^[a-z0-9_]{1,32}$")
+
+
+def _normalize_target_username(raw: str | None) -> str | None:
+    clean = (raw or "").strip().lstrip("@").lower()
+    if not clean or not _USERNAME_RE.fullmatch(clean):
+        return None
+    return clean
 
 
 # --- Клавиатуры ---
@@ -702,7 +758,7 @@ async def _collect_active_chat_humans(chat_id: int) -> tuple[list[dict], int]:
                     }
             elif tag == "gone":
                 if uid in extra_probe_ids:
-                    non_members.add(uid)
+                    _add_non_member_cache(chat_id, uid)
                 else:
                     remove_chat_member(chat_id, uid)
             elif tag == "error" and uid in candidates and not candidates[uid].get("is_bot"):
@@ -824,6 +880,12 @@ async def cmd_everyone(message: types.Message, state: FSMContext):
             delay=5,
         )
         return
+    if len(_EVERYONE_COOLDOWN) >= _EVERYONE_COOLDOWN_MAX:
+        cutoff = now - (EVERYONE_COOLDOWN_SEC * 2)
+        for k in [cid for cid, ts in _EVERYONE_COOLDOWN.items() if ts < cutoff]:
+            _EVERYONE_COOLDOWN.pop(k, None)
+        if len(_EVERYONE_COOLDOWN) >= _EVERYONE_COOLDOWN_MAX:
+            _EVERYONE_COOLDOWN.pop(next(iter(_EVERYONE_COOLDOWN)), None)
     _EVERYONE_COOLDOWN[chat_id] = now
 
     try:
@@ -912,7 +974,7 @@ async def show_profile_card(message: types.Message, username: str):
     trg_count = len(prof.get("triggers", [])) if prof else 0
 
     text = (
-        f"👤 <b>Карточка цели: @{username}</b>\n\n"
+        f"👤 <b>Карточка цели: @{html.escape(username)}</b>\n\n"
         f"⚡ <b>Авто-говно:</b> {auto_status}\n"
         f"🖼 <b>Персональных стикеров:</b> {stk_count} шт.\n"
         f"📝 <b>Фраз-триггеров:</b> {trg_count} шт.\n\n"
@@ -1051,14 +1113,16 @@ async def cmd_add_target_prompt(message: types.Message, state: FSMContext):
 
     parts = (message.text or "").split()[1:]
     if parts:
-        clean = parts[0].strip().lstrip("@").lower()
+        clean = _normalize_target_username(parts[0])
         if clean:
             create_target_profile(clean)
             await message.reply(
-                f"✅ Цель <b>@{clean}</b> успешно добавлена!\nОткрываю карточку управления:",
+                f"✅ Цель <b>@{html.escape(clean)}</b> успешно добавлена!\nОткрываю карточку управления:",
                 reply_markup=get_profile_card_keyboard(clean)
             )
             return
+        await message.reply("⚠️ Некорректный юзернейм. Используйте латиницу, цифры и <code>_</code> (1–32 символа).")
+        return
 
     await state.set_state(UserFlow.waiting_for_new_target)
     builder = InlineKeyboardBuilder()
@@ -1081,16 +1145,16 @@ async def process_new_target_username(message: types.Message, state: FSMContext)
         await message.reply("Отменено.", reply_markup=get_main_reply_keyboard())
         return
 
-    clean = raw.lstrip("@").lower()
+    clean = _normalize_target_username(raw)
     if clean:
         create_target_profile(clean)
         await state.clear()
         await message.reply(
-            f"✅ Цель <b>@{clean}</b> успешно создана!\nВот её карточка управления:",
+            f"✅ Цель <b>@{html.escape(clean)}</b> успешно создана!\nВот её карточка управления:",
             reply_markup=get_profile_card_keyboard(clean)
         )
     else:
-        await message.reply("Некорректный юзернейм. Попробуйте еще раз.")
+        await message.reply("Некорректный юзернейм. Используйте латиницу, цифры и <code>_</code> (1–32 символа). Попробуйте еще раз.")
 
 
 # --- Команды быстрой привязки Тани и Лизы ---
@@ -1101,11 +1165,15 @@ async def cmd_set_tanya(message: types.Message):
     parts = (message.text or "").split()[1:]
     target = "durman_zxz"
     if parts:
-        target = parts[0].strip().lstrip("@").lower()
+        clean = _normalize_target_username(parts[0])
+        if not clean:
+            await message.reply("⚠️ Некорректный юзернейм.")
+            return
+        target = clean
 
     create_target_profile(target, triggers=PRESET_TANYA)
     await message.reply(
-        f"✅ Таня (<b>@{target}</b>) успешно добавлена с готовым пресетом её фраз!\n"
+        f"✅ Таня (<b>@{html.escape(target)}</b>) успешно добавлена с готовым пресетом её фраз!\n"
         "Открываю её карточку управления:",
         reply_markup=get_profile_card_keyboard(target)
     )
@@ -1118,17 +1186,50 @@ async def cmd_set_liza(message: types.Message):
     parts = (message.text or "").split()[1:]
     target = "gromovae1v"
     if parts:
-        target = parts[0].strip().lstrip("@").lower()
+        clean = _normalize_target_username(parts[0])
+        if not clean:
+            await message.reply("⚠️ Некорректный юзернейм.")
+            return
+        target = clean
 
     create_target_profile(target, triggers=PRESET_LIZA)
     await message.reply(
-        f"✅ Лиза (<b>@{target}</b>) успешно добавлена с готовым пресетом её фраз!\n"
+        f"✅ Лиза (<b>@{html.escape(target)}</b>) успешно добавлена с готовым пресетом её фраз!\n"
         "Открываю её карточку управления:",
         reply_markup=get_profile_card_keyboard(target)
     )
 
 
 # --- Callback'и управления карточкой цели ---
+
+_KNOWN_MEDIA_TYPES = ("sticker", "photo", "animation", "video", "video_note", "document")
+
+
+def _parse_profile_media(item: str) -> tuple[str, str]:
+    if isinstance(item, str) and ":" in item:
+        kind, fid = item.split(":", 1)
+        if kind in _KNOWN_MEDIA_TYPES and fid:
+            return kind, fid
+    return "sticker", str(item)
+
+
+async def _send_profile_media(chat_id: int, item: str, reply_to_message_id: int | None = None):
+    kind, file_id = _parse_profile_media(item)
+    kwargs = {"chat_id": chat_id}
+    if reply_to_message_id is not None:
+        kwargs["reply_to_message_id"] = reply_to_message_id
+    if kind == "sticker":
+        return await bot.send_sticker(sticker=file_id, **kwargs)
+    if kind == "photo":
+        return await bot.send_photo(photo=file_id, **kwargs)
+    if kind == "animation":
+        return await bot.send_animation(animation=file_id, **kwargs)
+    if kind == "video":
+        return await bot.send_video(video=file_id, **kwargs)
+    if kind == "video_note":
+        return await bot.send_video_note(video_note=file_id, **kwargs)
+    return await bot.send_document(document=file_id, **kwargs)
+
 
 @dp.callback_query(F.data.startswith("prof_view:"))
 async def cb_view_profile(callback: CallbackQuery):
@@ -1148,7 +1249,7 @@ async def cb_view_profile(callback: CallbackQuery):
     trg_count = len(prof.get("triggers", []))
 
     text = (
-        f"👤 <b>Карточка цели: @{username}</b>\n\n"
+        f"👤 <b>Карточка цели: @{html.escape(username)}</b>\n\n"
         f"⚡ <b>Авто-говно:</b> {auto_status}\n"
         f"🖼 <b>Персональных стикеров:</b> {stk_count} шт.\n"
         f"📝 <b>Фраз-триггеров:</b> {trg_count} шт.\n\n"
@@ -1181,6 +1282,7 @@ async def cb_show_all(callback: CallbackQuery):
 @dp.callback_query(F.data == "btn_add_target")
 async def cb_add_target_btn(callback: CallbackQuery, state: FSMContext):
     if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
         return
     await state.set_state(UserFlow.waiting_for_new_target)
     builder = InlineKeyboardBuilder()
@@ -1209,6 +1311,7 @@ async def cb_toggle_profile_auto(callback: CallbackQuery):
 @dp.callback_query(F.data.startswith("prof_delete:"))
 async def cb_delete_profile(callback: CallbackQuery):
     if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
         return
 
     username = callback.data.split(":")[1]
@@ -1219,16 +1322,22 @@ async def cb_delete_profile(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("prof_poop_n:"))
 async def cb_prompt_poop_n(callback: CallbackQuery):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+        return
     username = callback.data.split(":")[1]
-    text = f"💩 <b>Сколько сообщений @{username} забомбить реакцией 💩?</b>"
+    text = f"💩 <b>Сколько сообщений @{html.escape(username)} забомбить реакцией 💩?</b>"
     await callback.message.edit_text(text, reply_markup=get_count_select_keyboard("poop", username))
     await callback.answer()
 
 
 @dp.callback_query(F.data.startswith("prof_unpoop_n:"))
 async def cb_prompt_unpoop_n(callback: CallbackQuery):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+        return
     username = callback.data.split(":")[1]
-    text = f"🧹 <b>С какого количества сообщений @{username} снять реакции?</b>"
+    text = f"🧹 <b>С какого количества сообщений @{html.escape(username)} снять реакции?</b>"
     await callback.message.edit_text(text, reply_markup=get_count_select_keyboard("unpoop", username))
     await callback.answer()
 
@@ -1238,6 +1347,7 @@ async def cb_prompt_unpoop_n(callback: CallbackQuery):
 @dp.callback_query(F.data.startswith("prof_stickers:"))
 async def cb_profile_stickers(callback: CallbackQuery):
     if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
         return
 
     username = callback.data.split(":")[1]
@@ -1253,11 +1363,12 @@ async def cb_profile_stickers(callback: CallbackQuery):
         InlineKeyboardButton(text="⬅️ Назад в профиль", callback_data=f"prof_view:{username}")
     )
 
+    safe_u = html.escape(username)
     text = (
-        f"🖼 <b>Стикеры для @{username}:</b>\n\n"
+        f"🖼 <b>Стикеры для @{safe_u}:</b>\n\n"
         f"Загружено стикеров: <b>{len(stickers)} шт.</b>\n\n"
         "👉 <b>Как добавить новый стикер:</b>\n"
-        f"Просто отправьте любой стикер или фото боту в этот чат, и нажмите «Привязать к @{username}»!"
+        f"Просто отправьте любой стикер или фото боту в этот чат, и нажмите «Привязать к @{safe_u}»!"
     )
     try:
         await callback.message.edit_text(text, reply_markup=builder.as_markup())
@@ -1266,7 +1377,7 @@ async def cb_profile_stickers(callback: CallbackQuery):
 
     if stickers and callback.message.chat.type == "private":
         try:
-            await bot.send_sticker(chat_id=callback.message.chat.id, sticker=stickers[-1])
+            await _send_profile_media(callback.message.chat.id, stickers[-1])
         except Exception:
             pass
     await callback.answer()
@@ -1275,6 +1386,7 @@ async def cb_profile_stickers(callback: CallbackQuery):
 @dp.callback_query(F.data.startswith("stk_clear:"))
 async def cb_clear_stickers(callback: CallbackQuery):
     if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
         return
     username = callback.data.split(":")[1]
     clear_profile_stickers(username)
@@ -1287,18 +1399,19 @@ async def cb_clear_stickers(callback: CallbackQuery):
 @dp.callback_query(F.data.startswith("prof_triggers:"))
 async def cb_profile_triggers(callback: CallbackQuery):
     if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
         return
 
     username = callback.data.split(":")[1]
     prof = get_target_profile(username)
     triggers = prof.get("triggers", []) if prof else []
 
-    sample = ", ".join([f"«{t}»" for t in triggers[:8]])
+    sample = ", ".join([f"«{html.escape(t)}»" for t in triggers[:8]])
     if len(triggers) > 8:
         sample += f" ...и ещё {len(triggers) - 8} шт."
 
     text = (
-        f"📝 <b>Фразы-триггеры для @{username}:</b>\n\n"
+        f"📝 <b>Фразы-триггеры для @{html.escape(username)}:</b>\n\n"
         f"Всего триггеров: <b>{len(triggers)} шт.</b>\n"
         f"Примеры: {sample if triggers else 'нет фраз'}\n\n"
         "Выберите действие:"
@@ -1313,6 +1426,7 @@ async def cb_profile_triggers(callback: CallbackQuery):
 @dp.callback_query(F.data.startswith("trg_clear:"))
 async def cb_clear_triggers(callback: CallbackQuery):
     if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
         return
     username = callback.data.split(":")[1]
     set_profile_triggers(username, [])
@@ -1322,6 +1436,9 @@ async def cb_clear_triggers(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("trg_preset_liza:"))
 async def cb_preset_liza(callback: CallbackQuery):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+        return
     username = callback.data.split(":")[1]
     set_profile_triggers(username, PRESET_LIZA)
     await callback.answer("Установлен пресет Лизы!")
@@ -1330,6 +1447,9 @@ async def cb_preset_liza(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("trg_preset_tanya:"))
 async def cb_preset_tanya(callback: CallbackQuery):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+        return
     username = callback.data.split(":")[1]
     set_profile_triggers(username, PRESET_TANYA)
     await callback.answer("Установлен пресет Тани!")
@@ -1338,6 +1458,9 @@ async def cb_preset_tanya(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("trg_add:"))
 async def cb_prompt_add_trigger(callback: CallbackQuery, state: FSMContext):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+        return
     username = callback.data.split(":")[1]
     await state.set_state(UserFlow.waiting_for_trigger_phrase)
     await state.update_data(target=username)
@@ -1345,7 +1468,7 @@ async def cb_prompt_add_trigger(callback: CallbackQuery, state: FSMContext):
     builder = InlineKeyboardBuilder()
     builder.button(text="❌ Отмена", callback_data=f"prof_triggers:{username}")
     await callback.message.answer(
-        f"✍️ Напишите фразу или слово для <b>@{username}</b> (можно через запятую несколько):",
+        f"✍️ Напишите фразу или слово для <b>@{html.escape(username)}</b> (можно через запятую несколько):",
         reply_markup=builder.as_markup()
     )
     await callback.answer()
@@ -1353,6 +1476,9 @@ async def cb_prompt_add_trigger(callback: CallbackQuery, state: FSMContext):
 
 @dp.message(UserFlow.waiting_for_trigger_phrase)
 async def process_trigger_input(message: types.Message, state: FSMContext):
+    if not is_admin(message.from_user):
+        await state.clear()
+        return
     data = await state.get_data()
     username = data.get("target")
     await state.clear()
@@ -1371,14 +1497,14 @@ async def process_trigger_input(message: types.Message, state: FSMContext):
 
     set_profile_triggers(username, current)
     await message.reply(
-        f"✅ Фразы успешно добавлены для <b>@{username}</b>! (Всего: {len(current)} шт.)",
+        f"✅ Фразы успешно добавлены для <b>@{html.escape(str(username))}</b>! (Всего: {len(current)} шт.)",
         reply_markup=get_profile_card_keyboard(username)
     )
 
 
 # --- Загрузка стикера / фото / видео-стикера и привязка к ЛЮБОМУ юзеру ---
 
-@dp.message(F.sticker | F.photo | F.document | F.animation | F.video_note | F.video, any_state)
+@dp.message(F.chat.type == "private", F.sticker | F.photo | F.document | F.animation | F.video_note | F.video, any_state)
 async def handle_incoming_sticker_or_media(message: types.Message, state: FSMContext):
     await state.clear()
     user = message.from_user
@@ -1390,32 +1516,46 @@ async def handle_incoming_sticker_or_media(message: types.Message, state: FSMCon
         return
 
     file_id = None
+    media_type = "sticker"
     media_name = "стикер"
     if message.sticker:
         file_id = message.sticker.file_id
+        media_type = "sticker"
         media_name = "стикер"
     elif message.photo:
         file_id = message.photo[-1].file_id
+        media_type = "photo"
         media_name = "фото"
     elif message.animation:
         file_id = message.animation.file_id
+        media_type = "animation"
         media_name = "анимацию"
     elif message.video_note:
         file_id = message.video_note.file_id
+        media_type = "video_note"
         media_name = "кругляшок"
     elif message.video:
         file_id = message.video.file_id
+        media_type = "video"
         media_name = "видео"
     elif message.document:
         file_id = message.document.file_id
+        media_type = "document"
         media_name = "документ"
 
     if not file_id:
         return
 
+    now = time.time()
+    for uid_k in [k for k, v in _PENDING_MEDIA_BY_USER.items() if now - v.get("ts", 0) > _PENDING_MEDIA_TTL]:
+        _PENDING_MEDIA_BY_USER.pop(uid_k, None)
+    if len(_PENDING_MEDIA_BY_USER) >= _PENDING_MEDIA_MAX:
+        _PENDING_MEDIA_BY_USER.pop(next(iter(_PENDING_MEDIA_BY_USER)), None)
     _PENDING_MEDIA_BY_USER[user.id] = {
         "file_id": file_id,
-        "media_name": media_name
+        "media_type": media_type,
+        "media_name": media_name,
+        "ts": now,
     }
 
     profiles = get_all_target_profiles()
@@ -1439,11 +1579,14 @@ async def handle_incoming_sticker_or_media(message: types.Message, state: FSMCon
         )
     except Exception as e:
         logging.error(f"Ошибка отправки меню стикера: {e}")
-        await message.reply(f"Ошибка при обработке стикера: {e}")
+        await message.reply(f"Ошибка при обработке стикера: {html.escape(str(e))}")
 
 
 @dp.callback_query(F.data.startswith("bind_stk:"))
 async def cb_bind_sticker(callback: CallbackQuery):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+        return
     parts = callback.data.split(":")
     username = parts[1]
     pending = _PENDING_MEDIA_BY_USER.get(callback.from_user.id)
@@ -1453,29 +1596,25 @@ async def cb_bind_sticker(callback: CallbackQuery):
         return
 
     file_id = pending["file_id"]
+    media_type = pending.get("media_type", "sticker")
     media_name = pending.get("media_name", "стикер")
+    stored_item = f"{media_type}:{file_id}"
 
-    add_profile_sticker(username, file_id)
+    add_profile_sticker(username, stored_item)
     _PENDING_MEDIA_BY_USER.pop(callback.from_user.id, None)
 
     prof = get_target_profile(username)
     total = len(prof.get("stickers", [])) if prof else 1
 
+    safe_u = html.escape(username)
     await callback.message.edit_text(
-        f"✅ <b>{media_name.capitalize()} успешно привязан к @{username}!</b>\n\n"
-        f"📊 Всего стикеров у @{username}: <b>{total} шт.</b>\n"
+        f"✅ <b>{media_name.capitalize()} успешно привязан к @{safe_u}!</b>\n\n"
+        f"📊 Всего стикеров у @{safe_u}: <b>{total} шт.</b>\n"
         "Теперь бот будет отправлять его при срабатывании фраз-триггеров этого человека.",
         reply_markup=None
     )
     try:
-        if media_name == "стикер":
-            await bot.send_sticker(chat_id=callback.message.chat.id, sticker=file_id)
-        elif media_name == "фото":
-            await bot.send_photo(chat_id=callback.message.chat.id, photo=file_id)
-        elif media_name == "анимацию":
-            await bot.send_animation(chat_id=callback.message.chat.id, animation=file_id)
-        else:
-            await bot.send_document(chat_id=callback.message.chat.id, document=file_id)
+        await _send_profile_media(callback.message.chat.id, stored_item)
     except Exception as e:
         logging.debug(f"Не удалось отправить тестовый стикер: {e}")
 
@@ -1494,15 +1633,20 @@ async def cmd_poop_shortcut(message: types.Message, state: FSMContext):
 
     if message.reply_to_message and message.reply_to_message.from_user:
         target_user = message.reply_to_message.from_user
-        username = target_user.username.lower() if target_user.username else str(target_user.id)
-        create_target_profile(username)
-
         parts = (message.text or "").split()
         count = 100
         if len(parts) > 1 and parts[1].isdigit():
             count = max(1, min(int(parts[1]), 100))
 
-        await execute_reaction_action(message, message.chat.id, username, count, is_poop=True)
+        if target_user.username:
+            username = target_user.username.lower()
+            create_target_profile(username)
+            await execute_reaction_action(message, message.chat.id, username, count, is_poop=True)
+        else:
+            label = target_user.full_name or str(target_user.id)
+            await execute_reaction_action(
+                message, message.chat.id, label, count, is_poop=True, target_user_id=target_user.id
+            )
         return
 
     parts = (message.text or "").split()[1:]
@@ -1512,8 +1656,10 @@ async def cmd_poop_shortcut(message: types.Message, state: FSMContext):
         for p in parts:
             if p.isdigit():
                 count = max(1, min(int(p), 100))
-            elif p.startswith("@") or p.isalnum() or "_" in p:
-                target = p.lstrip("@").lower()
+            else:
+                clean = _normalize_target_username(p)
+                if clean:
+                    target = clean
 
         if target:
             create_target_profile(target)
@@ -1536,14 +1682,19 @@ async def cmd_unpoop_shortcut(message: types.Message, state: FSMContext):
 
     if message.reply_to_message and message.reply_to_message.from_user:
         target_user = message.reply_to_message.from_user
-        username = target_user.username.lower() if target_user.username else str(target_user.id)
-
         parts = (message.text or "").split()
         count = 100
         if len(parts) > 1 and parts[1].isdigit():
             count = max(1, min(int(parts[1]), 100))
 
-        await execute_reaction_action(message, message.chat.id, username, count, is_poop=False)
+        if target_user.username:
+            username = target_user.username.lower()
+            await execute_reaction_action(message, message.chat.id, username, count, is_poop=False)
+        else:
+            label = target_user.full_name or str(target_user.id)
+            await execute_reaction_action(
+                message, message.chat.id, label, count, is_poop=False, target_user_id=target_user.id
+            )
         return
 
     parts = (message.text or "").split()[1:]
@@ -1553,8 +1704,10 @@ async def cmd_unpoop_shortcut(message: types.Message, state: FSMContext):
         for p in parts:
             if p.isdigit():
                 count = max(1, min(int(p), 100))
-            elif p.startswith("@") or p.isalnum() or "_" in p:
-                target = p.lstrip("@").lower()
+            else:
+                clean = _normalize_target_username(p)
+                if clean:
+                    target = clean
 
         if target:
             await execute_reaction_action(message, message.chat.id, target, count, is_poop=False)
@@ -1575,17 +1728,17 @@ async def cmd_autopoop_user(message: types.Message):
     parts = (message.text or "").split()[1:]
     target = None
     if parts:
-        target = parts[0].strip().lstrip("@").lower()
+        target = _normalize_target_username(parts[0])
     elif message.reply_to_message and message.reply_to_message.from_user:
-        target = (message.reply_to_message.from_user.username or "").lower()
+        target = _normalize_target_username(message.reply_to_message.from_user.username)
 
     if not target:
-        await message.reply("Использование: <code>/autopoop @username</code> (или ответом на сообщение)")
+        await message.reply("Использование: <code>/autopoop @username</code> (или ответом на сообщение пользователя с @username)")
         return
 
     new_val = toggle_profile_auto_poop(target)
     status_text = "🟢 ВКЛЮЧЕНО (на каждое сообщение)" if new_val else "🔴 ВЫКЛЮЧЕНО"
-    sent = await message.reply(f"⚡ Авто-говно для <b>@{target}</b>: {status_text}")
+    sent = await message.reply(f"⚡ Авто-говно для <b>@{html.escape(target)}</b>: {status_text}")
     schedule_delete(sent, delay=5)
 
 
@@ -1632,6 +1785,9 @@ async def cb_execute_count(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("custom_count:"))
 async def cb_custom_count_prompt(callback: CallbackQuery, state: FSMContext):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+        return
     parts = callback.data.split(":")
     action = parts[1]
     target = parts[2]
@@ -1642,7 +1798,7 @@ async def cb_custom_count_prompt(callback: CallbackQuery, state: FSMContext):
     builder = InlineKeyboardBuilder()
     builder.button(text="❌ Отмена", callback_data=f"prof_view:{target}")
     sent = await callback.message.answer(
-        f"✍️ Напишите число сообщений для @{target} (от 1 до 100):",
+        f"✍️ Напишите число сообщений для @{html.escape(target)} (от 1 до 100):",
         reply_markup=builder.as_markup()
     )
     schedule_delete(sent, delay=15)
@@ -1671,34 +1827,45 @@ async def process_custom_count_input(message: types.Message, state: FSMContext):
     await execute_reaction_action(message, chat_id, target, count, is_poop=(action == "poop"))
 
 
-async def execute_reaction_action(message: types.Message, chat_id: int, target: str, count: int, is_poop: bool):
+async def execute_reaction_action(
+    message: types.Message,
+    chat_id: int,
+    target: str,
+    count: int,
+    is_poop: bool,
+    target_user_id: int | None = None,
+):
+    display_target = html.escape(target) if target_user_id is not None else f"@{html.escape(target)}"
     if message.chat.type == "private":
-        target_chat_id = get_last_chat_for_user(username=target)
+        target_chat_id = get_last_chat_for_user(user_id=target_user_id) if target_user_id is not None else get_last_chat_for_user(username=target)
         if not target_chat_id:
-            sent = await message.reply(f"ℹ️ В базе пока нет сообщений от <b>@{target}</b>.")
+            sent = await message.reply(f"ℹ️ В базе пока нет сообщений от <b>{display_target}</b>.")
             schedule_delete(sent, delay=5)
             return
         chat_id = target_chat_id
 
-    msg_ids = get_user_messages(chat_id, username=target, limit=count)
+    msg_ids = get_user_messages(chat_id, user_id=target_user_id, limit=count) if target_user_id is not None else get_user_messages(chat_id, username=target, limit=count)
     if not msg_ids:
-        sent = await message.reply(f"ℹ️ В базе чата не найдено сообщений от <b>@{target}</b>.")
+        sent = await message.reply(f"ℹ️ В базе чата не найдено сообщений от <b>{display_target}</b>.")
         schedule_delete(sent, delay=5)
         return
 
     verb = "Ставлю 💩" if is_poop else "Снимаю реакции"
-    status_msg = await message.reply(f"⏳ {verb} на {len(msg_ids)} сообщений от @{target}...")
+    status_msg = await message.reply(f"⏳ {verb} на {len(msg_ids)} сообщений от {display_target}...")
     success = await apply_reactions(chat_id, msg_ids, add_poop=is_poop)
 
     done_verb = "поставлены на" if is_poop else "удалены с"
     await status_msg.edit_text(
-        f"✅ Реакции 💩 успешно {done_verb} <b>{success}</b> из {len(msg_ids)} сообщений от <b>@{target}</b>!"
+        f"✅ Реакции 💩 успешно {done_verb} <b>{success}</b> из {len(msg_ids)} сообщений от <b>{display_target}</b>!"
     )
     schedule_delete(status_msg, delay=5)
 
 
 @dp.callback_query(F.data == "btn_cancel")
 async def cb_cancel_all(callback: CallbackQuery, state: FSMContext):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+        return
     await state.clear()
     _PENDING_MEDIA_BY_USER.pop(callback.from_user.id, None)
     await callback.answer("Отменено")
@@ -2063,7 +2230,16 @@ async def cb_game_leaderboard_refresh(callback: CallbackQuery):
                 text=text,
                 reply_markup=kb,
             )
-        await callback.answer("👑 Рейтинг ивента" if is_tab_switch and tab == "raid" else ("🏆 Глобальный рейтинг" if is_tab_switch else "🔄 Рейтинг обновлён!"))
+        tab_answer = (
+            "👑 Рейтинг ивента"
+            if is_tab_switch and tab == "raid"
+            else (
+                "♾ Бесконечный режим"
+                if is_tab_switch and tab == "endless"
+                else ("🏆 Глобальный рейтинг" if is_tab_switch else "🔄 Рейтинг обновлён!")
+            )
+        )
+        await callback.answer(tab_answer)
     except TelegramBadRequest as e:
         if "message is not modified" in str(e.message).lower():
             await callback.answer("✅ Рейтинг уже актуален!")
@@ -2158,6 +2334,8 @@ def _spec_back_cb(spec: str) -> str:
         return f"gadmin:pl:{parts[1]}"
     if kind == "st":
         return "gadmin:settings"
+    if kind in ("raid", "raiddmg"):
+        return "gadmin:raid"
     return "gadmin:home"
 
 
@@ -2532,9 +2710,9 @@ def _render_gadmin_cards(page: int = 0) -> tuple[str, InlineKeyboardMarkup]:
     builder.adjust(2)
     nav = []
     if page > 0:
-        nav.append(InlineKeyboardButton(text="◀️ Стр. 1", callback_data=f"gadmin:bal:cards:{page - 1}"))
+        nav.append(InlineKeyboardButton(text=f"◀️ Стр. {page}", callback_data=f"gadmin:bal:cards:{page - 1}"))
     if page < max_page:
-        nav.append(InlineKeyboardButton(text="Стр. 2 ▶️", callback_data=f"gadmin:bal:cards:{page + 1}"))
+        nav.append(InlineKeyboardButton(text=f"Стр. {page + 2} ▶️", callback_data=f"gadmin:bal:cards:{page + 1}"))
     if nav:
         builder.row(*nav)
     builder.row(InlineKeyboardButton(text="⬅️ Баланс", callback_data="gadmin:balance"))
@@ -3348,12 +3526,13 @@ async def cmd_debug_tg(message: types.Message):
     profiles = get_all_target_profiles()
     lines = []
     for u, p in sorted(profiles.items()):
-        lines.append(f"• @{u}: авто-говно={'ВКЛ 🟢' if p.get('auto_poop') else 'ВЫКЛ 🔴'}, стикеров={len(p.get('stickers', []))}, триггеров={len(p.get('triggers', []))}")
+        lines.append(f"• @{html.escape(u)}: авто-говно={'ВКЛ 🟢' if p.get('auto_poop') else 'ВЫКЛ 🔴'}, стикеров={len(p.get('stickers', []))}, триггеров={len(p.get('triggers', []))}")
 
+    sender_un = html.escape(message.from_user.username or "без_ника")
     text = (
         f"🛠 <b>Отладка бота:</b>\n"
-        f"Чат ID: <code>{message.chat.id}</code> ({message.chat.type})\n"
-        f"Отправитель: @{message.from_user.username} (ID: <code>{message.from_user.id}</code>)\n\n"
+        f"Чат ID: <code>{message.chat.id}</code> ({html.escape(message.chat.type)})\n"
+        f"Отправитель: @{sender_un} (ID: <code>{message.from_user.id}</code>)\n\n"
         f"<b>Цели в базе:</b>\n" + "\n".join(lines)
     )
     sent = await message.reply(text)
@@ -3414,23 +3593,17 @@ async def handle_incoming_chat_message(message: types.Message):
         if not stickers:
             logging.info(f"⚠️ Триггер совпал для @{username} («{text_content}»), но стикеры у этой цели не загружены!")
         else:
-            sticker_id = random.choice(stickers)
+            sticker_item = random.choice(stickers)
             try:
-                sent_sticker = await message.reply_sticker(sticker=sticker_id)
+                sent_sticker = await _send_profile_media(
+                    chat_id=message.chat.id,
+                    item=sticker_item,
+                    reply_to_message_id=message.message_id,
+                )
                 schedule_delete(sent_sticker, delay=25)
-                logging.info(f"🎭 Отправлен персональный стикер для @{username} в чате {message.chat.id}")
-            except Exception as e:
-                try:
-                    sent_sticker = await message.reply_photo(photo=sticker_id)
-                    schedule_delete(sent_sticker, delay=25)
-                    logging.info(f"🎭 Отправлено персональное фото для @{username} в чате {message.chat.id}")
-                except Exception:
-                    try:
-                        sent_sticker = await message.reply_document(document=sticker_id)
-                        schedule_delete(sent_sticker, delay=25)
-                        logging.info(f"🎭 Отправлен персональный документ для @{username} в чате {message.chat.id}")
-                    except Exception as e2:
-                        logging.error(f"Не удалось отправить стикер/медиа в чат {message.chat.id}: {e2}")
+                logging.info(f"🎭 Отправлено персональное медиа для @{username} в чате {message.chat.id}")
+            except Exception as e2:
+                logging.error(f"Не удалось отправить стикер/медиа в чат {message.chat.id}: {e2}")
 
     # 3. Проверка индивидуального авто-говна для этого пользователя
     if prof.get("auto_poop", False):
@@ -3453,12 +3626,51 @@ async def health_check(request):
 def _is_admin_http_request(request) -> bool:
     token = request.query.get("token", "") or request.headers.get("X-Admin-Token", "")
     if not token:
+        auth = request.headers.get("Authorization", "")
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip()
+    if not token:
         return False
-    secret = os.getenv("ADMIN_HTTP_SECRET", "").strip()
-    if secret and hmac.compare_digest(token, secret):
-        return True
+    for env_key in ("ADMIN_HTTP_SECRET", "LOG_SECRET"):
+        secret = os.getenv(env_key, "").strip()
+        if secret and hmac.compare_digest(token, secret):
+            return True
     payload = verify_game_token(token)
     return bool(payload and _is_admin_identity(payload.get("uid"), str(payload.get("un", ""))))
+
+
+def _safe_int(val, lo: int, hi: int, default: int = 0) -> int:
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(num):
+        return default
+    return max(lo, min(hi, int(num)))
+
+
+def _check_rate_limit(uid: int, endpoint: str, max_calls: int = 40, window: float = 10.0) -> bool:
+    now = time.monotonic()
+    key = (uid, endpoint)
+    if key not in _API_RATE_LIMITS and len(_API_RATE_LIMITS) >= _API_RATE_LIMIT_MAX_KEYS:
+        _API_RATE_LIMITS.pop(next(iter(_API_RATE_LIMITS)), None)
+    dq = _API_RATE_LIMITS.setdefault(key, collections.deque())
+    while dq and (now - dq[0]) > window:
+        dq.popleft()
+    if len(dq) >= max_calls:
+        return False
+    dq.append(now)
+    return True
+
+
+def _is_maintenance_active() -> bool:
+    return bool(get_admin_settings().get("maintenance", False))
+
+
+def _is_leaderboard_frozen() -> bool:
+    return bool(get_admin_settings().get("freeze_leaderboard", False))
 
 
 async def logs_endpoint(request):
@@ -3523,71 +3735,83 @@ async def game_index_handler(request):
 async def game_config_api(request):
     token = request.query.get("token", "")
     user_payload = verify_game_token(token)
-    player_stats = None
-    uid = None
-    un = ""
-    if user_payload and user_payload.get("uid"):
-        uid = int(user_payload["uid"])
-        un = str(user_payload.get("un", ""))
-        player_stats = get_player_game_stats(uid)
 
-    lb_meta = get_game_leaderboard_meta(uid)
-    saved_run = None
-    custom_deck = None
-    if uid:
-        raw_save = get_game_run(uid)
-        if raw_save:
-            try:
-                saved_run = json.loads(raw_save)
-            except Exception:
-                saved_run = None
-        raw_deck = get_game_deck(uid)
-        if raw_deck:
-            try:
-                custom_deck = json.loads(raw_deck)
-            except Exception:
-                custom_deck = None
+    def _build_payload():
+        player_stats = None
+        uid = None
+        un = ""
+        if user_payload and user_payload.get("uid"):
+            uid = int(user_payload["uid"])
+            un = str(user_payload.get("un", ""))
+            player_stats = get_player_game_stats(uid)
 
-    return web.json_response({
-        "ok": True,
-        "player": {
-            "user_id": user_payload.get("uid") if user_payload else 0,
-            "username": un,
-            "display_name": user_payload.get("fn", "Гость") if user_payload else "Гость",
-            "authorized": bool(user_payload),
-            "is_admin": _is_admin_identity(uid, un),
-            "dm_blocked": (uid in get_dm_blocked_uids()) if uid else False,
-            "bot_username": _BOT_USERNAME or "Ga4iGnida_bot",
-            "stats": player_stats,
-        },
-        "saved_run": saved_run,
-        "custom_deck": custom_deck,
-        "raid": get_raid_event("vlad_husband"),
-        "raid_participant": get_raid_participant(
-            "vlad_husband",
-            uid,
-            create_if_missing=True,
-            username=un,
-            display_name=user_payload.get("fn", "Игрок") if user_payload else "Игрок",
-        ) if uid else None,
-        "raid_leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
-        "game": get_client_game_config(),
-        "leaderboard": get_game_leaderboard(limit=50),
-        "endless_leaderboard": get_endless_leaderboard(limit=50),
-        "total_players": lb_meta["total_players"],
-        "player_rank": lb_meta["player_rank"]
-    })
+        lb_meta = get_game_leaderboard_meta(uid)
+        saved_run = None
+        custom_deck = None
+        if uid:
+            raw_save = get_game_run(uid)
+            if raw_save:
+                try:
+                    saved_run = json.loads(raw_save)
+                except Exception:
+                    saved_run = None
+            raw_deck = get_game_deck(uid)
+            if raw_deck:
+                try:
+                    custom_deck = json.loads(raw_deck)
+                except Exception:
+                    custom_deck = None
+
+        return {
+            "ok": True,
+            "player": {
+                "user_id": user_payload.get("uid") if user_payload else 0,
+                "username": un,
+                "display_name": user_payload.get("fn", "Гость") if user_payload else "Гость",
+                "authorized": bool(user_payload),
+                "is_admin": _is_admin_identity(uid, un),
+                "dm_blocked": (uid in get_dm_blocked_uids()) if uid else False,
+                "bot_username": _BOT_USERNAME or "Ga4iGnida_bot",
+                "stats": player_stats,
+            },
+            "saved_run": saved_run,
+            "custom_deck": custom_deck,
+            "raid": get_raid_event("vlad_husband"),
+            "raid_participant": get_raid_participant(
+                "vlad_husband",
+                uid,
+                create_if_missing=True,
+                username=un,
+                display_name=user_payload.get("fn", "Игрок") if user_payload else "Игрок",
+            ) if uid else None,
+            "raid_leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
+            "game": get_client_game_config(),
+            "leaderboard": get_game_leaderboard(limit=50),
+            "endless_leaderboard": get_endless_leaderboard(limit=50),
+            "total_players": lb_meta["total_players"],
+            "player_rank": lb_meta["player_rank"]
+        }
+
+    return web.json_response(await asyncio.to_thread(_build_payload))
 
 
 async def game_save_api(request):
+    if request.content_length and request.content_length > 65536:
+        return web.json_response({"ok": False, "error": "save_too_large"}, status=413)
     try:
         data = await request.json()
     except Exception:
+        return web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    if not isinstance(data, dict):
         return web.json_response({"ok": False, "error": "bad_json"}, status=400)
     user_payload = verify_game_token(str(data.get("token", "")))
     if not user_payload or not user_payload.get("uid"):
         return web.json_response({"ok": False, "error": "unauthorized"}, status=403)
     uid = int(user_payload["uid"])
+    if _is_maintenance_active() and not _is_admin_identity(uid, str(user_payload.get("un", ""))):
+        return web.json_response({"ok": False, "error": "maintenance"}, status=503)
+    if not _check_rate_limit(uid, "save", max_calls=30, window=10.0):
+        return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
     if data.get("clear"):
         clear_game_run(uid)
         return web.json_response({"ok": True, "cleared": True})
@@ -3602,22 +3826,28 @@ async def game_save_api(request):
 
 
 async def game_leaderboard_api(request):
-    lb_meta = get_game_leaderboard_meta(None)
-    return web.json_response({
-        "ok": True,
-        "leaderboard": get_game_leaderboard(limit=50),
-        "endless_leaderboard": get_endless_leaderboard(limit=50),
-        "raid": get_raid_event("vlad_husband"),
-        "raid_leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
-        "total_players": lb_meta["total_players"],
-        "player_rank": None
-    })
+    def _load():
+        lb_meta = get_game_leaderboard_meta(None)
+        return {
+            "ok": True,
+            "leaderboard": get_game_leaderboard(limit=50),
+            "endless_leaderboard": get_endless_leaderboard(limit=50),
+            "raid": get_raid_event("vlad_husband"),
+            "raid_leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
+            "total_players": lb_meta["total_players"],
+            "player_rank": None
+        }
+    return web.json_response(await asyncio.to_thread(_load))
 
 
 async def game_score_api(request):
+    if request.content_length and request.content_length > 65536:
+        return web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
     try:
         body = await request.json()
     except Exception:
+        return web.json_response({"ok": False, "error": "Invalid JSON"}, status=400)
+    if not isinstance(body, dict):
         return web.json_response({"ok": False, "error": "Invalid JSON"}, status=400)
 
     token = str(body.get("token", ""))
@@ -3628,14 +3858,21 @@ async def game_score_api(request):
     uid = int(user_payload["uid"])
     username = str(user_payload.get("un", ""))
     display_name = str(user_payload.get("fn", "Игрок"))
-    score = max(0, min(999999, int(body.get("score", 0))))
-    stage = max(0, min(8, int(body.get("stage", 0))))
-    won = bool(body.get("won", False))
-    turns = max(1, min(9999, int(body.get("turns", 1))))
-    damage = max(0, min(999999, int(body.get("damage", 0))))
+    if _is_maintenance_active() and not _is_admin_identity(uid, username):
+        return web.json_response({"ok": False, "error": "maintenance"}, status=503)
+    if not _check_rate_limit(uid, "score", max_calls=15, window=10.0):
+        return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
 
-    cfg = get_client_game_config()
-    if cfg.get("admin_settings", {}).get("freeze_leaderboard"):
+    mode_raw = str(body.get("mode", "story"))
+    mode = mode_raw if mode_raw in ("story", "endless") else "story"
+    score = _safe_int(body.get("score"), 0, 999999, 0)
+    stage = _safe_int(body.get("stage"), 0, 8, 0)
+    won = bool(body.get("won", False))
+    turns = _safe_int(body.get("turns"), 1, 9999, 1)
+    damage = _safe_int(body.get("damage"), 0, 999999, 0)
+    endless_wave = _safe_int(body.get("endless_wave"), 0, 9999, 0)
+
+    if _is_leaderboard_frozen():
         lb_meta = get_game_leaderboard_meta(uid)
         return web.json_response({
             "ok": True,
@@ -3643,7 +3880,7 @@ async def game_score_api(request):
             "stats": get_player_game_stats(uid),
             "tg_synced": False,
             "leaderboard": get_game_leaderboard(limit=50),
-        "endless_leaderboard": get_endless_leaderboard(limit=50),
+            "endless_leaderboard": get_endless_leaderboard(limit=50),
             "total_players": lb_meta["total_players"],
             "player_rank": lb_meta["player_rank"],
         })
@@ -3657,8 +3894,8 @@ async def game_score_api(request):
         won=won,
         turns=turns,
         damage=damage,
-        mode=str(body.get("mode", "story")),
-        endless_wave=max(0, min(9999, int(body.get("endless_wave", 0) or 0))),
+        mode=mode,
+        endless_wave=endless_wave,
     )
 
     # Синхронизация со встроенным рейтингом Telegram HTML5 Game (если игра запущена через sendGame)
@@ -3697,15 +3934,23 @@ async def game_score_api(request):
 
 
 async def game_deck_api(request):
+    if request.content_length and request.content_length > 65536:
+        return web.json_response({"ok": False, "error": "deck_too_large"}, status=413)
     try:
         data = await request.json()
     except Exception:
         return web.json_response({"ok": False, "error": "bad_json"}, status=400)
-    token = data.get("token", "")
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    token = str(data.get("token", ""))
     user_payload = verify_game_token(token)
     if not user_payload or not user_payload.get("uid"):
         return web.json_response({"ok": False, "error": "unauthorized"}, status=403)
     uid = int(user_payload["uid"])
+    if _is_maintenance_active() and not _is_admin_identity(uid, str(user_payload.get("un", ""))):
+        return web.json_response({"ok": False, "error": "maintenance"}, status=503)
+    if not _check_rate_limit(uid, "deck", max_calls=20, window=10.0):
+        return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
     deck_obj = data.get("deck")
     if not isinstance(deck_obj, dict) or not isinstance(deck_obj.get("cards"), list):
         return web.json_response({"ok": False, "error": "bad_deck"}, status=400)
@@ -3731,28 +3976,55 @@ async def game_raid_state_api(request):
 
 
 async def game_raid_sync_api(request):
+    if request.content_length and request.content_length > 65536:
+        return web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
     try:
         data = await request.json()
     except Exception:
         return web.json_response({"ok": False, "error": "bad_json"}, status=400)
-    token = data.get("token", "")
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    token = str(data.get("token", ""))
     user_payload = verify_game_token(token)
     if not user_payload or not user_payload.get("uid"):
         return web.json_response({"ok": False, "error": "unauthorized"}, status=403)
     uid = int(user_payload["uid"])
     un = str(user_payload.get("un", ""))
     fn = str(user_payload.get("fn", "Игрок"))
+    if _is_maintenance_active() and not _is_admin_identity(uid, un):
+        return web.json_response({"ok": False, "error": "maintenance"}, status=503)
+    if not _check_rate_limit(uid, "raid_sync", max_calls=30, window=10.0):
+        return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
+    if _is_leaderboard_frozen():
+        ev = get_raid_event("vlad_husband")
+        part = get_raid_participant("vlad_husband", uid, create_if_missing=False)
+        return web.json_response({
+            "ok": True,
+            "frozen": True,
+            "raid": ev,
+            "best_run_damage": part["best_run_damage"] if part else 0,
+            "today_best_damage": part["today_best_damage"] if part else 0,
+            "delta": 0,
+            "participant": part,
+            "leaderboard": get_raid_leaderboard("vlad_husband", limit=50),
+        })
+    raw_cl = data.get("card_levels")
+    safe_cl = None
+    if isinstance(raw_cl, dict):
+        safe_cl = {str(k)[:48]: _safe_int(v, 1, 3, 1) for k, v in list(raw_cl.items())[:40]}
+    raw_ec = data.get("extra_cards")
+    safe_ec = [str(x)[:48] for x in raw_ec[:40]] if isinstance(raw_ec, list) else None
     res = sync_raid_damage(
         "vlad_husband",
         uid,
         un,
         fn,
-        run_damage=int(data.get("run_damage", 0) or 0),
-        kents_killed=int(data.get("kents_killed", 0) or 0),
-        unlocked_pct=int(data.get("unlocked_pct", 100) if data.get("unlocked_pct") is not None else 100),
+        run_damage=_safe_int(data.get("run_damage"), 0, 500000, 0),
+        kents_killed=_safe_int(data.get("kents_killed"), 0, 100, 0),
+        unlocked_pct=_safe_int(data.get("unlocked_pct"), 0, 100, 100),
         run_finished=bool(data.get("run_finished", False)),
-        card_levels=data.get("card_levels") if isinstance(data.get("card_levels"), dict) else None,
-        extra_cards=data.get("extra_cards") if isinstance(data.get("extra_cards"), list) else None,
+        card_levels=safe_cl,
+        extra_cards=safe_ec,
     )
     return web.json_response({
         "ok": True,
@@ -3766,47 +4038,70 @@ async def game_raid_sync_api(request):
 
 
 async def game_raid_roulette_api(request):
+    if request.content_length and request.content_length > 65536:
+        return web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
     try:
         data = await request.json()
     except Exception:
         return web.json_response({"ok": False, "error": "bad_json"}, status=400)
-    token = data.get("token", "")
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    token = str(data.get("token", ""))
     user_payload = verify_game_token(token)
     if not user_payload or not user_payload.get("uid"):
         return web.json_response({"ok": False, "error": "unauthorized"}, status=403)
     uid = int(user_payload["uid"])
     un = str(user_payload.get("un", ""))
     fn = str(user_payload.get("fn", "Игрок"))
+    if _is_maintenance_active() and not _is_admin_identity(uid, un):
+        return web.json_response({"ok": False, "error": "maintenance"}, status=503)
+    if not _check_rate_limit(uid, "raid_roulette", max_calls=20, window=10.0):
+        return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
+    raw_cl = data.get("card_levels")
+    safe_cl = {str(k)[:48]: _safe_int(v, 1, 3, 1) for k, v in list(raw_cl.items())[:40]} if isinstance(raw_cl, dict) else None
+    raw_ec = data.get("extra_cards")
+    safe_ec = [str(x)[:48] for x in raw_ec[:40]] if isinstance(raw_ec, list) else None
+    raw_ss = data.get("seen_story")
+    safe_ss = [str(x)[:48] for x in raw_ss[:30]] if isinstance(raw_ss, list) else None
     p = save_raid_progress_state(
         "vlad_husband",
         uid,
         username=un,
         display_name=fn,
-        append_roulette_id=str(data.get("bonus_id", "") or ""),
-        card_levels=data.get("card_levels") if isinstance(data.get("card_levels"), dict) else None,
-        extra_cards=data.get("extra_cards") if isinstance(data.get("extra_cards"), list) else None,
-        seen_story=data.get("seen_story") if isinstance(data.get("seen_story"), list) else None,
+        append_roulette_id=str(data.get("bonus_id", "") or "")[:48],
+        card_levels=safe_cl,
+        extra_cards=safe_ec,
+        seen_story=safe_ss,
     )
     return web.json_response({"ok": True, "participant": p})
 
 
 async def game_raid_hit_api(request):
     global _RAID_HIT_SEQ
+    if request.content_length and request.content_length > 16384:
+        return web.json_response({"ok": False, "error": "payload_too_large"}, status=413)
     try:
         data = await request.json()
     except Exception:
         return web.json_response({"ok": False, "error": "bad_json"}, status=400)
-    token = data.get("token", "")
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    token = str(data.get("token", ""))
     user_payload = verify_game_token(token)
     if not user_payload or not user_payload.get("uid"):
         return web.json_response({"ok": False, "error": "unauthorized"}, status=403)
-    dmg = max(0, min(99999, int(data.get("dmg", 0) or 0)))
+    uid = int(user_payload["uid"])
+    if _is_maintenance_active() and not _is_admin_identity(uid, str(user_payload.get("un", ""))):
+        return web.json_response({"ok": False, "error": "maintenance"}, status=503)
+    if not _check_rate_limit(uid, "raid_hit", max_calls=60, window=10.0):
+        return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
+    dmg = _safe_int(data.get("dmg"), 0, 99999, 0)
     if dmg <= 0:
         return web.json_response({"ok": True, "seq": _RAID_HIT_SEQ})
     _RAID_HIT_SEQ += 1
     hit = {
         "seq": _RAID_HIT_SEQ,
-        "user_id": int(user_payload["uid"]),
+        "user_id": uid,
         "display_name": str(user_payload.get("fn", "Игрок"))[:32],
         "username": str(user_payload.get("un", ""))[:32],
         "dmg": dmg,
@@ -3843,12 +4138,16 @@ async def game_raid_feed_api(request):
 
 async def game_avatar_api(request):
     token = request.query.get("token", "")
-    if not verify_game_token(token):
+    caller_payload = verify_game_token(token)
+    if not caller_payload:
         return web.Response(status=403)
     raw_uid = request.match_info.get("uid", "")
     if not raw_uid.isdigit():
         return web.Response(status=404)
     uid = int(raw_uid)
+    caller_uid = int(caller_payload.get("uid") or 0)
+    if uid != caller_uid and uid not in set(get_all_game_player_ids()):
+        return web.Response(status=404)
     now = time.time()
     cached = _AVATAR_CACHE.get(uid)
     if cached and (now - cached[0]) < 3600:
@@ -3863,11 +4162,13 @@ async def game_avatar_api(request):
         if photos and photos.photos and photos.photos[0]:
             file_id = photos.photos[0][0].file_id
             tg_file = await bot.get_file(file_id)
-            if tg_file and tg_file.file_path:
+            if tg_file and tg_file.file_path and (tg_file.file_size or 0) <= _AVATAR_MAX_BYTES:
                 downloaded = await bot.download_file(tg_file.file_path)
                 if hasattr(downloaded, "read"):
-                    img_bytes = downloaded.read()
-                elif isinstance(downloaded, (bytes, bytearray)):
+                    data = downloaded.read(_AVATAR_MAX_BYTES + 1)
+                    if len(data) <= _AVATAR_MAX_BYTES:
+                        img_bytes = data
+                elif isinstance(downloaded, (bytes, bytearray)) and len(downloaded) <= _AVATAR_MAX_BYTES:
                     img_bytes = bytes(downloaded)
     except Exception:
         img_bytes = None
