@@ -118,3 +118,44 @@ async def test_loadout_http_endpoint(isolated_db):
         assert d["ok"]
         assert d["profile"]["active_hero"] == "ruslan"
         assert d["profile"]["active_allies"] == ["artem", "jenya"]
+
+
+@pytest.mark.asyncio
+async def test_final_clear_awards_when_damage_already_posted(isolated_db):
+    uid = 888004
+    tok = game_data.sign_game_token({"uid": uid, "un": "p2final", "fn": "Final Clear"})
+    app = web.Application()
+    register_web_routes(app)
+    base = {
+        "token": tok,
+        "score": 100,
+        "stage": 1,
+        "won": False,
+        "turns": 5,
+        "damage": 500,
+        "run_id": "final-clear-test",
+        "mode": "story",
+    }
+
+    async with TestClient(TestServer(app)) as client:
+        r = await client.post("/api/game/score", json={**base, "battle_won": True, "enemy_kind": "creep"})
+        assert r.status == 200
+        d = await r.json()
+        assert d["meta_rewards"]["ally_xp"] == 5
+
+        # Final damage was already posted by the boss-win sync, delta is 0 now.
+        final = {**base, "score": 500, "stage": 8, "won": True, "battle_won": False, "enemy_kind": ""}
+        r = await client.post("/api/game/score", json=final)
+        assert r.status == 200
+        d = await r.json()
+        assert d["meta_rewards"] is not None, "final clear must not be skipped on zero damage delta"
+        assert d["meta_rewards"]["gained_tugriki"] > 0
+        prof = database.get_or_create_meta_profile(uid)
+        assert prof["story_cleared_tanya"] is True
+        assert prof["stats"].get("story_wins") == 1
+
+        # Repeated final post for the same run must not pay twice.
+        r = await client.post("/api/game/score", json=final)
+        assert r.status == 200
+        d = await r.json()
+        assert d["meta_rewards"] is None

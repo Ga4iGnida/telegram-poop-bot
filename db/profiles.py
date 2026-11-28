@@ -417,6 +417,8 @@ def award_run_rewards(
     if run_id:
         stats["score_run_id"] = str(run_id)[:64]
         stats["score_run_damage"] = max(0, int(run_total))
+        if won:
+            stats["score_won_run_id"] = str(run_id)[:64]
     if mode == "story" and won:
         stats["story_wins"] = int(stats.get("story_wins", 0)) + 1
     if mode == "endless":

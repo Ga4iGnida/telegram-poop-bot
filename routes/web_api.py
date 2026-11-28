@@ -372,6 +372,7 @@ async def game_score_api(request):
     # клиент постит последовательно, плюс rate-limit — гонка редка и мала.
     run_id = str(body.get("run_id") or "").strip()[:64]
     damage_delta = damage
+    prev_stats = None
     if run_id:
         prev_stats = get_or_create_meta_profile(uid)["stats"]
         baseline = (
@@ -380,6 +381,10 @@ async def game_score_api(request):
             else 0
         )
         damage_delta = max(0, damage - baseline)
+    won_duplicate = bool(
+        run_id and won and prev_stats
+        and prev_stats.get("score_won_run_id") == run_id
+    )
 
     if _is_leaderboard_frozen():
         lb_meta = get_game_leaderboard_meta(uid)
@@ -443,8 +448,9 @@ async def game_score_api(request):
         fork_tug_pct = 0.0
 
     meta_rewards = None
-    # Дельта 0 = повторный пост того же total: награды нет вовсе.
-    if not run_id or damage_delta > 0:
+    # Дельта 0 = повторный пост того же total, но финальный клир оплачиваем один раз
+    # даже если урон уже был отправлен предыдущим postом (иначе теряются story_wins/AP).
+    if not run_id or damage_delta > 0 or (won and not won_duplicate):
         meta_rewards = award_run_rewards(
             uid,
             damage=reward_damage,
