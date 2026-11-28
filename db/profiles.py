@@ -465,7 +465,7 @@ def award_run_rewards(
         ally_xp = 20
     elif battle_won and mode in ("event_active", "event_archive"):
         ally_xp = 30
-    award_ally_xp(uid, prof.get("active_allies", []), ally_xp)
+    updated_allies = award_ally_xp(uid, prof.get("active_allies", []), ally_xp) if ally_xp else None
     inc = {"total_damage": max(0, int(damage))}
     mx = {"max_endless_wave": int(stats.get("max_endless_wave", 0))}
     if synergies_triggered:
@@ -491,6 +491,8 @@ def award_run_rewards(
         "xp": xp,
         "xp_next": xp_to_next_level(lv),
         "tugriki": new_bal,
+        "ally_xp": ally_xp,
+        "allies": updated_allies,
     }
 
 

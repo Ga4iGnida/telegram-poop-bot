@@ -49,6 +49,7 @@ from database import (
 from routes.api_meta import build_meta_bundle, register_meta_routes
 from routes.api_shop import register_shop_routes
 from db.profiles import award_run_rewards, unlock_hero
+from db.allies import award_ally_xp
 
 STATIC_GAME_DIR = Path(__file__).parent.parent / "static" / "game"
 _API_RATE_LIMITS: dict[tuple[int, str], collections.deque] = {}
@@ -122,6 +123,17 @@ def _safe_int(val, lo: int, hi: int, default: int = 0) -> int:
     if not math.isfinite(num):
         return default
     return max(lo, min(hi, int(num)))
+
+
+def _award_ally_battle_xp(uid: int, battle_won: bool, enemy_kind: str) -> dict | None:
+    if not battle_won:
+        return None
+    xp = {"creep": 5, "boss": 20, "event": 30}.get(str(enemy_kind or ""), 0)
+    if xp <= 0:
+        return None
+    prof = get_or_create_meta_profile(uid)
+    allies = award_ally_xp(uid, prof.get("active_allies", []), xp)
+    return {"xp": xp, "allies": allies}
 
 
 def _check_rate_limit(uid: int, endpoint: str, max_calls: int = 40, window: float = 10.0) -> bool:
@@ -558,13 +570,21 @@ async def game_raid_sync_api(request):
         uid,
         un,
         fn,
-        run_damage=_safe_int(data.get("run_damage"), 0, 500000, 0),
+        # анти-чит заграждение, не геймплейный кап: сильные билды реально делают 900к+ за заход
+        run_damage=_safe_int(data.get("run_damage"), 0, 5000000, 0),
         kents_killed=_safe_int(data.get("kents_killed"), 0, 100, 0),
         unlocked_pct=_safe_int(data.get("unlocked_pct"), 0, 100, 100),
         run_finished=bool(data.get("run_finished", False)),
         card_levels=safe_cl,
         extra_cards=safe_ec,
     )
+    ally_rewards = None
+    if res.get("event", {}).get("active", True):
+        ally_rewards = _award_ally_battle_xp(
+            uid,
+            bool(data.get("battle_won", False)),
+            str(data.get("enemy_kind", "")),
+        )
     meta_rewards = None
     # Награда только за новый дневной максимум: повторный run_finished без урона не платит.
     if res.get("delta", 0) > 0:
@@ -584,6 +604,7 @@ async def game_raid_sync_api(request):
         "delta": res["delta"],
         "participant": res["participant"],
         "meta_rewards": meta_rewards,
+        "ally_rewards": ally_rewards,
         "leaderboard": get_raid_leaderboard(event_id, limit=50),
     })
 

@@ -507,16 +507,20 @@ function renderDeckLoadoutBox() {
         </div>
       </button>`;
     });
-    html += `</div></div><div class="loadout-row"><span class="loadout-lbl">Напарники (выбери 2 · тап меняет слот):</span><div class="loadout-ally-grid">`;
+    html += `</div></div><div class="loadout-row"><span class="loadout-lbl">Напарники (выбери 2 · XP получают только выбранные):</span><div class="loadout-ally-grid">`;
     Object.values(CONFIG.allies || {}).forEach((al) => {
       if (al.id === activeHero) return;
       const isSel = activeAllies.includes(al.id);
-      const alLv = (alliesMeta[al.id] && alliesMeta[al.id].level) || 1;
+      const alMeta = alliesMeta[al.id] || {};
+      const alLv = alMeta.level || 1;
+      const alXp = Number(alMeta.xp) || 0;
+      const alNext = Number(alMeta.xp_next) || 0;
+      const xpTxt = alNext > 0 ? ` · ${alXp}/${alNext} XP` : "";
       html += `<button type="button" class="loadout-unit-card ${isSel ? "is-active" : ""}" data-lally="${al.id}">
         <img src="${escHtml(al.avatar)}" alt="" />
         <div class="loadout-unit-meta">
           <strong>${escHtml(al.name)}</strong>
-          <span>Ур.${alLv}${isSel ? " · В отряде" : ""}</span>
+          <span>Ур.${alLv}${xpTxt}${isSel ? " · В отряде" : ""}</span>
         </div>
         <span class="loadout-ally-info" data-ally-info="${al.id}" title="Скиллы и условия">?</span>
       </button>`;

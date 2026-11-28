@@ -438,15 +438,15 @@ async function saveRaidRouletteSpinToServer(bonusId) {
   } catch (_) {}
 }
 
-function syncRaidToServer(runFinished = false, runWon = false) {
-  const p = _doSyncRaidToServer(runFinished, runWon).finally(() => {
+function syncRaidToServer(runFinished = false, runWon = false, battleWon = false, enemyKind = "") {
+  const p = _doSyncRaidToServer(runFinished, runWon, battleWon, enemyKind).finally(() => {
     if (raidSyncInFlight === p) raidSyncInFlight = null;
   });
   raidSyncInFlight = p;
   return p;
 }
 
-async function _doSyncRaidToServer(runFinished = false, runWon = false) {
+async function _doSyncRaidToServer(runFinished = false, runWon = false, battleWon = false, enemyKind = "") {
   if (!state || state.mode !== "raid" || !state.raid || !TOKEN) return;
   if (state.raid.isSolo) return;
   try {
@@ -460,6 +460,8 @@ async function _doSyncRaidToServer(runFinished = false, runWon = false) {
         unlocked_pct: Math.max(0, 100 - (state.raid.kentsKilled || 0) * 5),
         run_finished: !!runFinished,
         run_won: !!runWon,
+        battle_won: !!battleWon,
+        enemy_kind: enemyKind,
         card_levels: state.cardLevels || {},
         extra_cards: state.raid.extraCards || []
       })
@@ -475,6 +477,14 @@ async function _doSyncRaidToServer(runFinished = false, runWon = false) {
       if (d.meta_rewards && state && state.raid && !runFinished) {
         state.raid.gainedXp = (state.raid.gainedXp || 0) + (d.meta_rewards.gained_xp || 0);
         state.raid.gainedTugriki = (state.raid.gainedTugriki || 0) + (d.meta_rewards.gained_tugriki || 0);
+      }
+      if (d.ally_rewards) {
+        if (META && d.ally_rewards.allies) META.allies = d.ally_rewards.allies;
+        const allyXp = Number(d.ally_rewards.xp) || 0;
+        if (allyXp > 0 && state && state.raid) {
+          state.raid.allyXpGained = (state.raid.allyXpGained || 0) + allyXp;
+          logMsg(`Союзники: +${allyXp} XP за победу.`);
+        }
       }
       renderRaidMenuBanner();
       return d;

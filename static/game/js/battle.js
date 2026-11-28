@@ -2661,7 +2661,7 @@ function checkBattleOutcome(victoryDelayMs = 700) {
           }, victoryDelayMs);
         } else {
           logMsg(`Кент повержен! (${state.raid.kentsKilled}/19 порогов). Крутим рулетку!`);
-          syncRaidToServer(false);
+          syncRaidToServer(false, false, true, "creep");
           setTimeout(() => openRaidRoulette(), victoryDelayMs);
         }
       } else if (state.raid.isSolo) {
@@ -2671,7 +2671,7 @@ function checkBattleOutcome(victoryDelayMs = 700) {
         }, victoryDelayMs);
       } else {
         setTimeout(async () => {
-          await syncRaidToServer(false);
+          await syncRaidToServer(false, false, true, "boss");
           if ((RAID_STATE.current_hp ?? 0) <= 0) {
             await finishRun(true);
           } else {
@@ -2881,6 +2881,9 @@ async function submitScoreToServer(won, stageReached, battleWon = false, enemyKi
     });
     const data = await resp.json();
     if (data.ok) {
+      if (data.meta_rewards && data.meta_rewards.allies && META) META.allies = data.meta_rewards.allies;
+      const allyXp = Number((data.meta_rewards && data.meta_rewards.ally_xp) || 0);
+      if (allyXp > 0) logMsg(`Союзники: +${allyXp} XP.`);
       if (data.stats) PLAYER.stats = data.stats;
       if (data.leaderboard) LEADERBOARD = data.leaderboard;
       if (data.endless_leaderboard) ENDLESS_LEADERBOARD = data.endless_leaderboard;
