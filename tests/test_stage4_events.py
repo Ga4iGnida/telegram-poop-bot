@@ -217,6 +217,12 @@ def test_events_hub_binds_every_archive_solo_button():
     assert 'querySelectorAll("#events-hub-body .js-events-solo")' in js
 
 
+def test_fresh_solo_run_starts_at_full_hero_hp():
+    js = (BOT_DIR / "static/game/js/raid.js").read_text(encoding="utf-8")
+    assert "savedHeroHp > 0" in js, "null/0 hero_hp из свежего забега не должен давать 1 HP"
+    assert "Number.isFinite(Number(runData.hero_hp))" not in js
+
+
 def test_events_hub_payload(isolated_db, monkeypatch):
     _seed_vlad_participants()
     uid = 990004

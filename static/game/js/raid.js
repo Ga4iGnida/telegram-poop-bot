@@ -711,6 +711,8 @@ function startSoloRaidRun(eventId, runData) {
     alliesState[aid] = { cd: Math.max(0, (aCfg.initial_cd ?? 1) - Math.round(T("ally_cd_reduce"))), uses: 0, ultReady: false };
   });
   const heroMaxHp = heroObj.max_hp;
+  // null/0 от сервера = свежий забег, а не «1 HP»: Number(null) === 0.
+  const savedHeroHp = Number(runData.hero_hp);
   state = {
     mode: "raid",
     heroId: "artem",
@@ -753,7 +755,7 @@ function startSoloRaidRun(eventId, runData) {
       bonuses: { max_hp: 0, dmg_pct: 0, crit: 0, energy: 0, turn_block: 0, lifesteal: 0, on_hit_poison: 0, ally_cd_reduce: 0, rage_mult: 0, ult_mult: 0 }
     },
     hero: {
-      hp: Number.isFinite(Number(runData.hero_hp)) ? Math.max(1, Math.min(heroMaxHp, Number(runData.hero_hp))) : heroMaxHp,
+      hp: Number.isFinite(savedHeroHp) && savedHeroHp > 0 ? Math.max(1, Math.min(heroMaxHp, savedHeroHp)) : heroMaxHp,
       maxHp: heroMaxHp,
       block: 0,
       energy: heroObj.energy_per_turn,
