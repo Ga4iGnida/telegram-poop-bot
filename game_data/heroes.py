@@ -248,8 +248,8 @@ HEROES = {
 HERO_TANYA = HEROES["tanya"]
 
 
-def _sk(sid, name, desc, art, **stats):
-    return {"id": sid, "name": name, "desc": desc, "art": art, **stats}
+def _sk(sid, name, desc, art=None, **stats):
+    return {"id": sid, "name": name, "desc": desc, "art": f"/game/assets/skills/{sid}.jpg", **stats}
 
 
 ALLIES = {
@@ -271,7 +271,7 @@ ALLIES = {
             "id": "liza_ult",
             "name": "Снова дать Кириллу",
             "desc": "Депрессия ГГ (-25% урона от карт на 2 х.), а врагу — Венерический букет: 20 урона ядом сквозь броню и +6 стаков Яда!",
-            "art": "/game/assets/cards/card_ult_liza.jpg",
+            "art": "/game/assets/skills/liza_ult.jpg",
             "required_uses": 3,
             "poison_instant": 20,
             "poison_stacks": 6,
@@ -296,7 +296,7 @@ ALLIES = {
             "id": "rita_ult",
             "name": "Банкет с битой бабушки",
             "desc": "+16 HP, +12 Щита, +1 ОД, снимает ВСЕ дебаффы, 20 (26 по 8-10/10!) ур. сквозь броню и СТАН!",
-            "art": "/game/assets/cards/card_ult_rita.jpg",
+            "art": "/game/assets/skills/rita_ult.jpg",
             "required_uses": 3,
             "heal": 16,
             "block": 12,
@@ -323,7 +323,7 @@ ALLIES = {
             "id": "tanya_ally_ult",
             "name": "БИЙСКИЙ ВЛЕТ",
             "desc": "26 урона сквозь броню, +20% Ярости ГГ, +10 Щита и 60% СТАН врага!",
-            "art": "/game/assets/cards/card_leg_queen.jpg",
+            "art": "/game/assets/skills/tanya_ally_ult.jpg",
             "required_uses": 3,
             "dmg": 26,
             "block": 10,
@@ -349,7 +349,7 @@ ALLIES = {
             "id": "artem_ally_ult",
             "name": "АБСОЛЮТНЫЙ ПОХУИЗМ",
             "desc": "Полная чистка дебаффов, +24 Щита, +1 ОД и 22 чистого урона!",
-            "art": "/game/assets/cards/card_leg_sisters.jpg",
+            "art": "/game/assets/skills/artem_ally_ult.jpg",
             "required_uses": 3,
             "dmg": 22,
             "block": 24,
@@ -366,21 +366,62 @@ ALLIES = {
         "initial_cd": 1,
         "quote": "Я рыжий Женёк, я обожаю побеждать!",
         "skills": [
-            _sk("jenya_win", "Обожаю побеждать!", "+45% к шансу Крита ГГ на 2 хода и +8 урона", "/game/assets/cards/card_fist.jpg", crit_turns=2, dmg=8, crit_pct=0.45),
-            _sk("jenya_bus", "Угар в маршрутке", "15 урона с повышенным шансом Крита (+25%)", "/game/assets/cards/card_knife.jpg", dmg=15, crit=0.25),
-            _sk("jenya_plush", "Плюшевый плед ПНД", "Лечит +11 HP и даёт +7 Брони", "/game/assets/cards/card_pelmeni.jpg", heal=11, block=7),
-            _sk("jenya_thief", "Вор у витрины!", "Снимает броню врага, +1 ОД и добор 1 карты", "/game/assets/cards/card_numbers.jpg", energy=1, draw=1, strip=True),
+            _sk(
+                "jenya_win", "Обожаю побеждать!",
+                "Рулетка эмоций: от «полный тильт» (ничего или -4 HP) до +65% Крита, 18 ур. и +1 ОД!",
+                "/game/assets/cards/card_fist.jpg",
+                random_outcomes=[
+                    {"weight": 22, "note": "Нихуя не прокнуло (чистый тильт)"},
+                    {"weight": 23, "self_dmg": 4, "rage": 10, "note": "Психанул: -4 HP себе, но +10% Ярости"},
+                    {"weight": 35, "crit_turns": 2, "crit_pct": 0.40, "dmg": 10},
+                    {"weight": 20, "crit_turns": 2, "crit_pct": 0.65, "dmg": 18, "energy": 1, "note": "ДЖЕКПОТ!"},
+                ],
+            ),
+            _sk(
+                "jenya_bus", "Угар в маршрутке",
+                "Рандом маршрутки: от позора (-3 HP) или пустоты до 26 ур. сквозь броню и Стана!",
+                "/game/assets/cards/card_knife.jpg",
+                random_outcomes=[
+                    {"weight": 20, "note": "Маршрутка проехала мимо (ничего)"},
+                    {"weight": 20, "self_dmg": 3, "dmg": 5, "note": "Высадили на конечной"},
+                    {"weight": 40, "dmg": 16, "vuln": 2},
+                    {"weight": 20, "dmg": 26, "stun": 1.0, "note": "УГАР ВЕСЬ САЛОН!"},
+                ],
+            ),
+            _sk(
+                "jenya_plush", "Плюшевый плед ПНД",
+                "Уют или духота: от 0 эффекта до +20 HP, +14 Брони и полной чистки дебаффов!",
+                "/game/assets/cards/card_pelmeni.jpg",
+                random_outcomes=[
+                    {"weight": 20, "note": "Плед сполз (ничего не дало)"},
+                    {"weight": 25, "heal": 6},
+                    {"weight": 35, "heal": 13, "block": 9},
+                    {"weight": 20, "heal": 20, "block": 14, "cleanse": True, "note": "МЕГА-УЮТ!"},
+                ],
+            ),
+            _sk(
+                "jenya_thief", "Вор у витрины!",
+                "Авантюра: либо спалился (-4 HP и 0 толку), либо срыв щита, +2 ОД и +2 карты!",
+                "/game/assets/cards/card_numbers.jpg",
+                random_outcomes=[
+                    {"weight": 22, "self_dmg": 4, "note": "Спалился у витрины: -4 HP себе"},
+                    {"weight": 20, "note": "Охранник рядом — ушёл с пустыми руками"},
+                    {"weight": 38, "strip": True, "energy": 1, "draw": 1},
+                    {"weight": 20, "strip": True, "energy": 2, "draw": 2, "dmg": 12, "note": "ВЫНЕС КАССУ!"},
+                ],
+            ),
         ],
         "ult": {
             "id": "jenya_ally_ult",
             "name": "ЭМОЦИОНАЛЬНЫЙ ДЖЕКПОТ",
-            "desc": "32 критических урона сквозь броню, +1 ОД, добор 2 карт и +50% Крита!",
-            "art": "/game/assets/cards/card_leg_vhs.jpg",
+            "desc": "Дикий рандом: от слабого пшика (+1 карта) до 38 ур., +2 ОД, +2 карты и +60% Крита!",
+            "art": "/game/assets/skills/jenya_ally_ult.jpg",
             "required_uses": 3,
-            "dmg": 32,
-            "energy": 1,
-            "draw": 2,
-            "crit_turns": 2,
+            "random_outcomes": [
+                {"weight": 15, "draw": 1, "note": "Эмоции сдулись (+1 карта)"},
+                {"weight": 45, "dmg": 26, "energy": 1, "draw": 2, "crit_turns": 2, "crit_pct": 0.45},
+                {"weight": 40, "dmg": 38, "energy": 2, "draw": 2, "crit_turns": 2, "crit_pct": 0.60, "note": "ТОТАЛЬНЫЙ ДЖЕКПОТ!"},
+            ],
         },
     },
     "ruslan": {
@@ -401,7 +442,7 @@ ALLIES = {
             "id": "ruslan_ally_ult",
             "name": "ДОН ЖИРЛИОНЕ: ПОЛНЫЙ УВОЛ",
             "desc": "Срывает щит, вешает Уязвимость + Слабость (2 х.), +2 ОД и 28 чистого урона!",
-            "art": "/game/assets/cards/card_leg_bat.jpg",
+            "art": "/game/assets/skills/ruslan_ally_ult.jpg",
             "required_uses": 3,
             "dmg": 28,
             "energy": 2,

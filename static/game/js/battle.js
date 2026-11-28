@@ -2003,11 +2003,23 @@ function executeAllySkill(allyId, skillId) {
       // Generic data-driven resolver for all 6 allies' new skills & team ults
       const kit = getAllyEffectiveKit(allyId);
       const isUlt = ally.ult && skillId === ally.ult.id;
-      const obj = isUlt ? ally.ult : sk;
+      const baseObj = isUlt ? ally.ult : sk;
+      let obj = baseObj;
+      if (Array.isArray(baseObj.random_outcomes) && baseObj.random_outcomes.length) {
+        const totalW = baseObj.random_outcomes.reduce((s, o) => s + (o.weight || 1), 0);
+        let roll = Math.random() * totalW;
+        obj = baseObj.random_outcomes[baseObj.random_outcomes.length - 1];
+        for (const cand of baseObj.random_outcomes) {
+          roll -= (cand.weight || 1);
+          if (roll <= 0) { obj = cand; break; }
+        }
+      }
       const idx = (ally.skills || []).findIndex((x) => x.id === skillId);
       const scale = isUlt ? (1 + (kit.ultLv - 1) * 0.25) : (1 + ((idx >= 0 ? kit.skillLv(idx) : 1) - 1) * 0.20);
       if (isUlt) al.ultReady = false;
       const parts = [];
+      if (obj.note) parts.push(obj.note);
+      if (obj.self_dmg) { h.hp = Math.max(1, h.hp - obj.self_dmg); spawnFloat("hero-float-layer", `-${obj.self_dmg} HP`, "dmg"); parts.push(`-${obj.self_dmg} себе`); }
       if (obj.strip) { b.block = 0; b.atkBonus = 0; parts.push("снят щит"); }
       if (obj.atk_strip) { b.atkBonus = Math.max(-5, (b.atkBonus || 0) - obj.atk_strip); parts.push(`-${obj.atk_strip} АТК`); }
       if (obj.cleanse) { h.poison = 0; h.burn = 0; h.vulnerableTurns = 0; h.depressionTurns = 0; h.healCut = false; parts.push("чистка"); }
@@ -3410,15 +3422,6 @@ $("btn-home").onclick = () => {
 if ($("btn-minimize-battle")) $("btn-minimize-battle").onclick = () => {
   window.GameSFX.click();
   saveRunProgress();
-  updateContinueButton();
-  showScreen("menu");
-};
-if ($("btn-collapse-app")) $("btn-collapse-app").onclick = () => {
-  window.GameSFX.click();
-  saveRunProgress();
-  if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.close === "function") {
-    try { window.Telegram.WebApp.close(); return; } catch (_) {}
-  }
   updateContinueButton();
   showScreen("menu");
 };

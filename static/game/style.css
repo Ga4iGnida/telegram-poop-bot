@@ -4006,8 +4006,9 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 .asc-switch-btn.is-viewing { border-color:#ffd24d; background:#232920; }
 .asc-switch-btn.is-chosen span { color:#7ae582; font-weight:700; }
 .asc-subtitle { font-size:11px; margin-bottom:6px; }
-.asc-tree-viewport { position:relative; width:100%; height:360px; overflow:auto; background:#0d1210; border:2px solid #2e3832; margin-bottom:8px; display:flex; justify-content:center; align-items:center; }
-.asc-tree-canvas { position:relative; width:420px; height:420px; flex-shrink:0; }
+.asc-tree-viewport { position:relative; width:100%; height:360px; overflow:hidden; background:#0d0a12; border:2px solid #443963; border-radius:8px; margin-bottom:8px; touch-action:none; cursor:grab; }
+.asc-tree-viewport:active { cursor:grabbing; }
+.asc-tree-canvas { position:absolute; left:50%; top:50%; width:420px; height:420px; margin-left:-210px; margin-top:-210px; transform-origin:center center; }
 .asc-edges-svg { position:absolute; inset:0; width:420px; height:420px; pointer-events:none; }
 .asc-nodes-layer { position:absolute; inset:0; }
 .asc-node { position:absolute; transform:translate(-50%,-50%); border-radius:50%; display:flex; align-items:center; justify-content:center; cursor:pointer; border:2px solid #44524a; background:#181f1c; color:#e9efe9; padding:0; }

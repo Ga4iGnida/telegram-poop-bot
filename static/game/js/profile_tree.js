@@ -5,6 +5,7 @@ let selectedTreeNodeId = "origin";
 let treePan = { x: 0, y: 0, zoom: 0.72, dragging: false, sx: 0, sy: 0 };
 let ascPreviewId = "";
 let selectedAscNodeId = "";
+let ascPan = { x: 0, y: 0, zoom: 0.92, dragging: false, sx: 0, sy: 0 };
 
 function getCustomAvatarKey(uid) {
   return `tanya_custom_avatar_${uid || 0}`;
@@ -430,8 +431,13 @@ function renderProfileAscendancies(body, p, t, mc) {
 
   body.innerHTML = `
     <div class="asc-topbar">
-      <div class="muted">Герой: <b>${escHtml(hero.name)}</b> · AP: <b>${t.ascendancy_points_avail || 0}/${t.ascendancy_points_total || 0}</b> · Нодов: ${smallCnt} обычн. + ${keyCnt} ключ.</div>
-      ${chosenAsc ? `<button id="btn-asc-reset" class="btn-small btn-danger-sm">Сбросить Восхождение</button>` : ""}
+      <div class="muted">Герой: <b>${escHtml(hero.name)}</b> · AP: <b>${t.ascendancy_points_avail || 0}/${t.ascendancy_points_total || 0}</b> · ${smallCnt} обычн. + ${keyCnt} ключ.</div>
+      <div class="tree-zoom-btns">
+        <button id="btn-asc-zout" class="btn-small">-</button>
+        <button id="btn-asc-center" class="btn-small">Центр</button>
+        <button id="btn-asc-zin" class="btn-small">+</button>
+        ${chosenAsc ? `<button id="btn-asc-reset" class="btn-small btn-danger-sm">Сбросить</button>` : ""}
+      </div>
     </div>
     <div class="asc-switch-row">
       ${heroAscs.map((a) => {
@@ -444,8 +450,8 @@ function renderProfileAscendancies(body, p, t, mc) {
       }).join("")}
     </div>
     <div class="asc-subtitle muted">${escHtml(curAsc.subtitle)}${lockedOther ? " · Предпросмотр (для выбора сбросьте текущее Восхождение)" : ""}</div>
-    <div class="asc-tree-viewport">
-      <div class="asc-tree-canvas">
+    <div id="asc-tree-viewport" class="asc-tree-viewport">
+      <div id="asc-tree-canvas" class="asc-tree-canvas">
         <svg id="asc-edges-svg" class="asc-edges-svg" viewBox="-210 -225 420 420"></svg>
         <div id="asc-nodes-layer" class="asc-nodes-layer"></div>
       </div>
@@ -478,7 +484,8 @@ function renderProfileAscendancies(body, p, t, mc) {
     el.style.top = `${n.y + 225}px`;
     el.title = n.name;
     el.innerHTML = n.icon ? `<img class="px-ico-sm" src="${escHtml(n.icon)}" alt="" />` : (n.tier === "key" ? "K" : "+");
-    el.onclick = () => {
+    el.onclick = (e) => {
+      if (e && typeof e.stopPropagation === "function") e.stopPropagation();
       sfx("click");
       selectedAscNodeId = n.id;
       layer.querySelectorAll(".asc-node").forEach((x) => x.classList.remove("is-selected"));
@@ -487,6 +494,38 @@ function renderProfileAscendancies(body, p, t, mc) {
     };
     layer.appendChild(el);
   });
+
+  const ascVp = $("asc-tree-viewport");
+  const ascCanvas = $("asc-tree-canvas");
+  const applyAscTransform = () => {
+    if (ascCanvas) ascCanvas.style.transform = `translate(${ascPan.x}px, ${ascPan.y}px) scale(${ascPan.zoom})`;
+  };
+  applyAscTransform();
+  if (ascVp) {
+    ascVp.onpointerdown = (e) => {
+      if (e.target && e.target.closest && e.target.closest(".asc-node")) return;
+      ascPan.dragging = true;
+      ascPan.sx = e.clientX - ascPan.x;
+      ascPan.sy = e.clientY - ascPan.y;
+    };
+    ascVp.onpointermove = (e) => {
+      if (!ascPan.dragging) return;
+      ascPan.x = e.clientX - ascPan.sx;
+      ascPan.y = e.clientY - ascPan.sy;
+      applyAscTransform();
+    };
+    ascVp.onpointerup = () => { ascPan.dragging = false; };
+    ascVp.onpointerleave = () => { ascPan.dragging = false; };
+    ascVp.onwheel = (e) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.12 : -0.12;
+      ascPan.zoom = Math.max(0.45, Math.min(2.0, +(ascPan.zoom + delta).toFixed(2)));
+      applyAscTransform();
+    };
+  }
+  if ($("btn-asc-zin")) $("btn-asc-zin").onclick = () => { ascPan.zoom = Math.min(2.0, +(ascPan.zoom + 0.18).toFixed(2)); applyAscTransform(); };
+  if ($("btn-asc-zout")) $("btn-asc-zout").onclick = () => { ascPan.zoom = Math.max(0.45, +(ascPan.zoom - 0.18).toFixed(2)); applyAscTransform(); };
+  if ($("btn-asc-center")) $("btn-asc-center").onclick = () => { ascPan = { x: 0, y: 0, zoom: 0.92, dragging: false, sx: 0, sy: 0 }; applyAscTransform(); };
 
   const selNode = byId[selectedAscNodeId] || curAsc.nodes[0];
   if (selNode) {
@@ -591,7 +630,7 @@ function renderProfileWardrobe(body, p, mc) {
         : it.icon ? `<img class="px-ico-sm" src="${escHtml(it.icon)}" alt="" />` : "";
       const actBtn = isSel ? `<button class="btn-small btn-cos-act" data-slot="${slot}" data-cid="${it.id}">НАДЕТО</button>`
         : isOwned ? `<button class="btn-small btn-cos-act" data-slot="${slot}" data-cid="${it.id}">НАДЕТЬ</button>`
-        : it.event_top ? `<span class="meta-chip meta-chip-tug">ТОП-${it.event_top} ИВЕНТА</span>`
+        : it.event_top ? `<span class="meta-chip meta-chip-tug">${escHtml(it.event_label || `ТОП-${it.event_top} ИВЕНТА`)}</span>`
         : `<button class="btn-small btn-cos-act" data-slot="${slot}" data-cid="${it.id}">КУПИТЬ (${it.price})</button>`;
       html += `<div class="cosmetic-card ${isSel ? "is-selected" : ""}">
         <div class="cos-head">${swatch}<strong>${escHtml(it.name)}</strong></div>

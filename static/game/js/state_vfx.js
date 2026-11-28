@@ -826,6 +826,9 @@ async function init() {
     try {
       window.Telegram.WebApp.ready();
       window.Telegram.WebApp.expand();
+      if (window.Telegram.WebApp.BackButton && typeof window.Telegram.WebApp.BackButton.hide === "function") {
+        window.Telegram.WebApp.BackButton.hide();
+      }
       if (!TOKEN && window.Telegram.WebApp.initData) {
         const authResp = await fetchWithTimeout("/api/game/auth/telegram", {
           method: "POST",
