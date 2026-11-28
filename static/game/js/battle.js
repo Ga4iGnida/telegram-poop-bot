@@ -3639,7 +3639,7 @@ if ($("btn-continue-run")) $("btn-continue-run").onclick = () => {
   window.GameSFX.click();
   resumeSavedRun();
 };
-$("btn-start-run").onclick = () => startNewRun(false, "story");
+// «НАЧАТЬ ЗАБЕГ» биндится в boot.js (ведёт в сюжет с хардмод-пикером)
 if ($("btn-raid-event")) $("btn-raid-event").onclick = startRaidRun;
 if ($("btn-endless")) $("btn-endless").onclick = () => startNewRun(false, "endless");
 if ($("btn-deckbuilder")) $("btn-deckbuilder").onclick = () => {

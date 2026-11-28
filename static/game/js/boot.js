@@ -7,7 +7,8 @@ document.addEventListener("visibilitychange", () => {
 $("btn-tutorial").onclick = () => {
   openTutorialHub();
 };
-$("btn-story").onclick = () => {
+// «НАЧАТЬ ЗАБЕГ» = вход в сюжет: хроника + хардмод-пикер (бывшая кнопка «СЮЖЕТ»)
+$("btn-start-run").onclick = () => {
   window.GameSFX.click();
   renderStoryChronicle();
   showScreen("story");

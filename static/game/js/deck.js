@@ -481,6 +481,7 @@ function renderDeckLoadoutBox() {
   const activeAllies = getActiveAllies(activeHero);
   const alliesMeta = (META && META.allies) || {};
   const heroObj = CONFIG.heroes[activeHero] || CONFIG.hero;
+  const heroUlt = heroObj.ult || {};
   const uNames = (heroObj.unique_cards || []).map((c) => c.name).join(", ");
   const allyNames = activeAllies.map((aid) => ((CONFIG.allies && CONFIG.allies[aid] && CONFIG.allies[aid].name) || aid)).join(", ");
 
@@ -493,6 +494,7 @@ function renderDeckLoadoutBox() {
         ${deckLoadoutOpen ? "Свернуть ▲" : "Сменить ГГ / Напарников ▼"}
       </button>
     </div>
+    <div class="muted loadout-uniques">Ульта ГГ — <b>${escHtml(heroUlt.name || "—")}</b>: ${escHtml(heroUlt.desc || "")} · Готова при 100% Ярости</div>
   `;
   if (deckLoadoutOpen) {
     html += `<div class="loadout-row"><span class="loadout-lbl">Главный герой:</span><div class="loadout-hero-grid">`;

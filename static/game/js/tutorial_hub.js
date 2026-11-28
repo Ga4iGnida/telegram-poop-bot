@@ -306,7 +306,7 @@ const TUT_HUB_ACTIONS = {
     else if (typeof renderDeckBuilder === "function") { renderDeckBuilder(); showScreen("deckbuilder"); }
   },
   story: () => {
-    const btn = $("btn-story");
+    const btn = $("btn-start-run");
     if (btn) btn.click();
     else if (typeof renderStoryChronicle === "function") { renderStoryChronicle(); showScreen("story"); }
   },

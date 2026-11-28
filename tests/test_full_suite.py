@@ -236,8 +236,8 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   elements['btn-close-settings-done'].onclick();
   assert.ok(elements['modal-settings'].classList.contains('hidden'));
 
-  // Check story screen from menu and tutorial button launching Stage 1 with live coach marks
-  elements['btn-story'].onclick();
+  // Check story screen from menu («НАЧАТЬ ЗАБЕГ» открывает хронику с хардмод-пикером)
+  elements['btn-start-run'].onclick();
   assert.ok(elements['screen-story'].classList.contains('active'));
   elements['btn-home'].onclick();
   assert.ok(elements['screen-menu'].classList.contains('active'));
@@ -250,8 +250,10 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   elements['btn-home'].onclick();
   assert.ok(elements['screen-menu'].classList.contains('active'));
 
-  // 1) Click PLAY ("btn-start-run"): prologue dialogue between girls opens before Stage 1 battle
+  // 1) Click PLAY ("btn-start-run"): story screen + hardmode picker, then «В БОЙ» starts the run
   elements['btn-start-run'].onclick();
+  assert.ok(elements['screen-story'].classList.contains('active'));
+  elements['btn-hardmode-start'].onclick();
   assert.ok(elements['screen-battle'].classList.contains('active'));
   assert.ok(!elements['modal-story'].classList.contains('hidden'));
   assert.strictEqual(elements['story-speaker-name'].textContent, 'Таня');

@@ -481,7 +481,12 @@ def award_run_rewards(
         ally_xp = 30
     updated_allies = award_ally_xp(uid, prof.get("active_allies", []), ally_xp) if ally_xp else None
     inc = {"total_damage": max(0, int(damage))}
-    mx = {"max_endless_wave": int(stats.get("max_endless_wave", 0))}
+    inc["tugriki_earned"] = gained_tugriki + first_clear_bonus + max(0, int(bonus_tugriki or 0))
+    mx = {
+        "max_endless_wave": int(stats.get("max_endless_wave", 0)),
+        "hardmode_best_tier": max(0, int(stats.get("hardmode_best_tier", 0))),
+        "hardmode_ap": max(0, int(stats.get("hardmode_ap", 0))),
+    }
     if synergies_triggered:
         inc["synergies_triggered"] = synergies_triggered
     if summons_spawned:

@@ -23,6 +23,7 @@ from database import (
     is_postgres,
     get_pg_connection,
     get_all_target_profiles,
+    get_all_game_player_ids,
     get_dm_blocked_uids,
     submit_game_run,
     get_game_leaderboard,
@@ -60,6 +61,9 @@ _RAID_HIT_SEQ: int = 0
 _AVATAR_CACHE: collections.OrderedDict[int, tuple[float, bytes | None]] = collections.OrderedDict()
 _AVATAR_CACHE_MAX = 250
 _AVATAR_MAX_BYTES = 2 * 1024 * 1024
+_AVATAR_TTL = 3600.0
+_AVATAR_NEG_TTL = 600.0  # неудача/таймаут Telegram — короткий TTL, чтобы аватарка догрузилась позже
+_AVATAR_TIMEOUT = 5
 _AUTH_NOTIFY_AT: dict[int, float] = {}
 _AUTH_NOTIFY_WINDOW = 3600.0
 
@@ -982,27 +986,31 @@ async def game_avatar_api(request):
         return web.Response(status=404)
     now = time.time()
     cached = _AVATAR_CACHE.get(uid)
-    if cached and (now - cached[0]) < 3600:
-        _AVATAR_CACHE.move_to_end(uid)
-        if cached[1]:
-            return web.Response(body=cached[1], content_type="image/jpeg", headers={"Cache-Control": "private, max-age=1800"})
-        return web.Response(status=404)
+    if cached:
+        ttl = _AVATAR_TTL if cached[1] else _AVATAR_NEG_TTL
+        if (now - cached[0]) < ttl:
+            _AVATAR_CACHE.move_to_end(uid)
+            if cached[1]:
+                return web.Response(body=cached[1], content_type="image/jpeg", headers={"Cache-Control": "private, max-age=1800"})
+            return web.Response(status=404, headers={"Cache-Control": "no-store"})
 
     img_bytes: bytes | None = None
     try:
-        photos = await _m().bot.get_user_profile_photos(uid, limit=1)
+        bot = _m().bot
+        photos = await bot.get_user_profile_photos(uid, limit=1, request_timeout=_AVATAR_TIMEOUT)
         if photos and photos.photos and photos.photos[0]:
-            file_id = photos.photos[0][0].file_id
-            tg_file = await _m().bot.get_file(file_id)
+            file_id = photos.photos[0][-1].file_id  # Telegram отдаёт размеры по возрастанию — берём самый крупный
+            tg_file = await bot.get_file(file_id, request_timeout=_AVATAR_TIMEOUT)
             if tg_file and tg_file.file_path and (tg_file.file_size or 0) <= _AVATAR_MAX_BYTES:
-                downloaded = await _m().bot.download_file(tg_file.file_path)
+                downloaded = await bot.download_file(tg_file.file_path, timeout=_AVATAR_TIMEOUT)
                 if hasattr(downloaded, "read"):
                     data = downloaded.read(_AVATAR_MAX_BYTES + 1)
                     if len(data) <= _AVATAR_MAX_BYTES:
                         img_bytes = data
                 elif isinstance(downloaded, (bytes, bytearray)) and len(downloaded) <= _AVATAR_MAX_BYTES:
                     img_bytes = bytes(downloaded)
-    except Exception:
+    except Exception as e:
+        logging.debug("avatar fetch failed for %s: %s", uid, e)
         img_bytes = None
 
     _AVATAR_CACHE[uid] = (now, img_bytes)
@@ -1011,7 +1019,7 @@ async def game_avatar_api(request):
         _AVATAR_CACHE.popitem(last=False)
     if img_bytes:
         return web.Response(body=img_bytes, content_type="image/jpeg", headers={"Cache-Control": "private, max-age=1800"})
-    return web.Response(status=404)
+    return web.Response(status=404, headers={"Cache-Control": "no-store"})
 
 
 
