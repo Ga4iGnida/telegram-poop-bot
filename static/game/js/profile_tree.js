@@ -53,6 +53,9 @@ function promptUploadAvatar(uid) {
 }
 
 async function metaApiPost(url, body = {}) {
+  if (!TOKEN || (typeof GUEST_MODE !== "undefined" && GUEST_MODE)) {
+    return { ok: false, error: "Гостевой режим (локально): войди через Telegram для сохранения прогресса в БД." };
+  }
   try {
     const resp = await fetchWithTimeout(url, {
       method: "POST",

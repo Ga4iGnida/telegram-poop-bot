@@ -151,10 +151,11 @@ function playGenshinCaseAnimation(res) {
   revAllBtn.classList.add("hidden");
   closeBtn.classList.add("hidden");
 
-  // TastyDrop-style spinning roulette tape
+  // TastyDrop-style spinning roulette tape (3.0s - 5.0s random spin)
+  const spinMs = 3000 + Math.floor(Math.random() * 2001);
   const pool = Object.values((CONFIG && CONFIG.cards) || {});
-  const WIN_IDX = 22;
-  const TOTAL_SLOTS = 28;
+  const WIN_IDX = 30;
+  const TOTAL_SLOTS = 36;
   if (rouletteStage && rouletteTrack && topRw && pool.length) {
     rouletteStage.classList.remove("hidden");
     rouletteTrack.style.transition = "none";
@@ -175,7 +176,7 @@ function playGenshinCaseAnimation(res) {
       const itemW = 86;
       const stageW = rouletteStage.clientWidth || 300;
       const offset = WIN_IDX * itemW - stageW / 2 + itemW / 2 + Math.round((Math.random() - 0.5) * 20);
-      rouletteTrack.style.transition = "transform 1.85s cubic-bezier(0.08, 0.88, 0.18, 1)";
+      rouletteTrack.style.transition = `transform ${spinMs}ms cubic-bezier(0.08, 0.88, 0.18, 1)`;
       rouletteTrack.style.transform = `translateX(-${Math.max(0, offset)}px)`;
     }, 30);
   }
@@ -234,7 +235,7 @@ function playGenshinCaseAnimation(res) {
       sfx("revealAll");
       cardsStage.querySelectorAll(".case-flip-card").forEach((c) => c.click());
     };
-  }, 1950);
+  }, spinMs + 150);
 
   closeBtn.onclick = () => {
     modal.classList.add("hidden");

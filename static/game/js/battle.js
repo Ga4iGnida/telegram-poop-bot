@@ -1584,7 +1584,7 @@ function renderUltPreview() {
     const stunTxt = ultHasStun(ult) ? ", СТАН (1 ход)" : "";
     const blkTxt = ult.block ? `, +${ult.block} Щита` : "";
     $("preview-title").innerHTML = `${ico("rage", "px-ico-sm")} ${escHtml(ult.name)} (${rage}% / 100%)`;
-    $("preview-desc").textContent = `Сейчас по боссу: ${expectedDmg} ур. сквозь броню${blkTxt}${stunTxt}. ${ult.desc}${raidNote}`;
+    $("preview-desc").textContent = `Сейчас по боссу: ${expectedDmg} урона сквозь броню${blkTxt}${stunTxt}. ${ult.desc}${raidNote}`;
     $("preview-flavor").textContent = ult.flavor;
   }
   const playBtn = $("btn-play-selected");
@@ -1597,12 +1597,20 @@ function renderUltPreview() {
 function showUltFx(dealt) {
   const overlay = $("ult-overlay");
   if (!overlay) return;
+  const ult = getUltInfo();
+  const hid = (state && state.heroId) || "tanya";
+  const heroObj = (CONFIG && CONFIG.heroes && CONFIG.heroes[hid]) || (CONFIG && CONFIG.hero) || {};
+  const avaEl = $("ult-avatar");
+  if (avaEl && heroObj.avatar) avaEl.src = heroObj.avatar;
+  const titleEl = $("ult-fx-title");
+  if (titleEl) titleEl.textContent = ult.name || "УЛЬТА!";
   const fxDesc = $("ult-fx-desc");
   if (fxDesc) {
-    const ult = getUltInfo();
     const stunTxt = ultHasStun(ult) ? " · СТАН (1 ход)" : "";
     const blkTxt = ult.block ? ` · +${ult.block} Щит` : "";
-    fxDesc.textContent = `-${dealt} ур. сквозь броню${blkTxt}${stunTxt}`;
+    fxDesc.textContent = dealt > 0
+      ? `-${dealt} урона сквозь броню${blkTxt}${stunTxt}`
+      : `${ult.desc || "Ульта активирована!"}${blkTxt}${stunTxt}`;
   }
   overlay.classList.remove("hidden");
   triggerAnim(overlay, "ult-overlay");
@@ -1617,9 +1625,10 @@ function showUltFx(dealt) {
 function triggerUlt() {
   if (!state || state.busy) return;
   if (state.hero.rage < 100) {
+    const ultInfo = getUltInfo();
     window.GameSFX.click();
     showUltPreview();
-    logMsg(`Ярость Бийска: ${state.hero.rage}%/100%. Нужно 100% для «БИЙСКОГО РАЗНОСА»!`);
+    logMsg(`Ярость: ${state.hero.rage}%/100%. Нужно 100% для «${ultInfo.name}»!`);
     return;
   }
   const ult = getUltInfo();
@@ -1687,7 +1696,7 @@ function triggerUlt() {
   } else {
     let dmg = Math.round(dmgBase * ultMult);
     if (ult.crit && ult.crit >= 1.0) dmg = Math.round(dmg * 1.75);
-    dealtTotal = dealDamageToBoss(dmg, { pierce: true, direct: false, applyDepression: false });
+    dealtTotal = dmg > 0 ? dealDamageToBoss(dmg, { pierce: true, direct: false, applyDepression: false }) : 0;
     if (ult.poison) applyBossPoison(ult.poison);
     if (ult.weak) state.boss.weakTurns = Math.max(state.boss.weakTurns || 0, debuffDur(ult.weak));
     if (ult.vuln) state.boss.vulnTurns = Math.max(state.boss.vulnTurns || 0, debuffDur(ult.vuln));

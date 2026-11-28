@@ -1,6 +1,7 @@
 // Module: state_vfx.js
 const params = new URLSearchParams(window.location.search);
-const TOKEN = params.get("token") || "";
+let TOKEN = params.get("token") || "";
+let GUEST_MODE = false;
 
 let CONFIG = null;
 let META = null;
@@ -809,6 +810,17 @@ async function init() {
     try {
       window.Telegram.WebApp.ready();
       window.Telegram.WebApp.expand();
+      if (!TOKEN && window.Telegram.WebApp.initData) {
+        const authResp = await fetchWithTimeout("/api/game/auth/telegram", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ initData: window.Telegram.WebApp.initData }),
+        }, 6000);
+        const authData = await authResp.json();
+        if (authData && authData.ok && authData.token) {
+          TOKEN = authData.token;
+        }
+      }
     } catch (_) {}
   }
 
@@ -854,6 +866,32 @@ async function init() {
 
   const loader = $("loading-screen");
   if (loader) loader.classList.add("hidden");
+
+  if (!TOKEN || !(PLAYER && PLAYER.authorized)) {
+    const isGuestSaved = (() => { try { return window.sessionStorage && window.sessionStorage.getItem("tanya_guest_mode") === "1"; } catch (_) { return false; } })();
+    if (isGuestSaved) {
+      GUEST_MODE = true;
+    } else {
+      const authModal = $("modal-auth-guest");
+      const tgLink = $("btn-auth-tg-link");
+      const guestBtn = $("btn-auth-guest-play");
+      if (tgLink && PLAYER && PLAYER.bot_username) {
+        tgLink.href = `https://t.me/${PLAYER.bot_username}?start=game`;
+      }
+      if (authModal && guestBtn) {
+        authModal.classList.remove("hidden");
+        guestBtn.onclick = () => {
+          sfx("click");
+          GUEST_MODE = true;
+          try { if (window.sessionStorage) window.sessionStorage.setItem("tanya_guest_mode", "1"); } catch (_) {}
+          authModal.classList.add("hidden");
+          if (uiPrefs.introEnabled) openIntroVideo(false);
+        };
+        return;
+      }
+    }
+  }
+
   openPatchNotesIfNew();
 
   if (uiPrefs.introEnabled) {

@@ -7,8 +7,8 @@
   <title>Таня vs Бывшие · 90s Edition</title>
   <script src="https://telegram.org/js/games.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261128_9" />
-  <link rel="stylesheet" href="/game/style.css?v=20261128_9" />
+  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261128_10" />
+  <link rel="stylesheet" href="/game/style.css?v=20261128_10" />
 </head>
 <body>
   <div id="crt-overlay" aria-hidden="true"></div>
@@ -82,7 +82,7 @@
       <img id="ult-avatar" src="/game/assets/chars/tanya.jpg" alt="Таня" />
       <div class="ult-banner-text">
         <div class="ult-tag"><img src="/game/assets/icons/icon_rage.png" class="px-ico-sm" alt="" /> УЛЬТА · 100% ЯРОСТИ</div>
-        <strong>БИЙСКИЙ РАЗНОС!</strong>
+        <strong id="ult-fx-title">БИЙСКИЙ РАЗНОС!</strong>
         <span id="ult-fx-desc">-28 чистого урона сквозь броню · +12 Щит · СТАН</span>
       </div>
     </div>
@@ -739,6 +739,19 @@
     </div>
   </div>
 
+  <!-- Auth / Guest Mode Modal (URL access without token) -->
+  <div id="modal-auth-guest" class="modal hidden">
+    <div class="modal-box" style="max-width:360px;">
+      <div class="poster-tag">ВХОД В ИГРУ</div>
+      <h3>ВЫБЕРИ РЕЖИМ ВХОДА</h3>
+      <p class="muted">Ты открыл игру по прямой ссылке без авторизации. Войди через Telegram для сохранения прогресса в БД или играй как гость локально.</p>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
+        <a id="btn-auth-tg-link" class="btn-primary" href="https://t.me/Ga4iGnida_bot?start=game" target="_blank" rel="noopener" style="text-align:center;text-decoration:none;">ВОЙТИ ЧЕРЕЗ TELEGRAM</a>
+        <button id="btn-auth-guest-play" class="btn-secondary" type="button">ИГРАТЬ КАК ГОСТЬ (ЛОКАЛЬНО)</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Public Player Profile Modal (Leaderboard inspect) -->
   <div id="modal-player-profile" class="modal hidden">
     <div class="modal-box player-prof-modal-box">
@@ -778,15 +791,15 @@
     </div>
   </div>
 
-  <script src="/game/sfx.js?v=20261128_9"></script>
-  <script src="/game/js/state_vfx.js?v=20261128_9"></script>
-  <script src="/game/js/story_dossier.js?v=20261128_9"></script>
-  <script src="/game/js/deck.js?v=20261128_9"></script>
-  <script src="/game/js/raid.js?v=20261128_9"></script>
-  <script src="/game/js/battle.js?v=20261128_9"></script>
-  <script src="/game/js/events_hub.js?v=20261128_9"></script>
-  <script src="/game/js/profile_tree.js?v=20261128_9"></script>
-  <script src="/game/js/shop_cases.js?v=20261128_9"></script>
-  <script src="/game/js/boot.js?v=20261128_9"></script>
+  <script src="/game/sfx.js?v=20261128_10"></script>
+  <script src="/game/js/state_vfx.js?v=20261128_10"></script>
+  <script src="/game/js/story_dossier.js?v=20261128_10"></script>
+  <script src="/game/js/deck.js?v=20261128_10"></script>
+  <script src="/game/js/raid.js?v=20261128_10"></script>
+  <script src="/game/js/battle.js?v=20261128_10"></script>
+  <script src="/game/js/events_hub.js?v=20261128_10"></script>
+  <script src="/game/js/profile_tree.js?v=20261128_10"></script>
+  <script src="/game/js/shop_cases.js?v=20261128_10"></script>
+  <script src="/game/js/boot.js?v=20261128_10"></script>
 </body>
 </html>

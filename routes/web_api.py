@@ -821,6 +821,76 @@ async def game_raid_solo_finish_api(request):
     return web.json_response({"ok": True, "rewards": rewards, "completions_count": res["completions_count"]})
 
 
+def _verify_tg_webapp_init_data(init_data: str, bot_token: str) -> dict | None:
+    if not init_data or not bot_token:
+        return None
+    from urllib.parse import parse_qsl
+    import hmac, hashlib
+    pairs = dict(parse_qsl(init_data, keep_blank_values=True))
+    recv_hash = pairs.pop("hash", "")
+    if not recv_hash:
+        return None
+    check_str = "\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
+    secret = hmac.new(b"WebAppData", bot_token.encode("utf-8"), hashlib.sha256).digest()
+    calc = hmac.new(secret, check_str.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(calc, recv_hash):
+        return None
+    try:
+        auth_date = int(pairs.get("auth_date") or 0)
+        if abs(time.time() - auth_date) > 86400:
+            return None
+        user_obj = json.loads(pairs.get("user") or "{}")
+        if not user_obj.get("id"):
+            return None
+        return user_obj
+    except Exception:
+        return None
+
+
+def _verify_tg_login_widget(user_obj: dict, bot_token: str) -> dict | None:
+    if not isinstance(user_obj, dict) or not bot_token:
+        return None
+    import hmac, hashlib
+    data = {k: str(v) for k, v in user_obj.items() if v is not None and k != "hash"}
+    recv_hash = str(user_obj.get("hash") or "")
+    if not recv_hash or not data.get("id"):
+        return None
+    check_str = "\n".join(f"{k}={v}" for k, v in sorted(data.items()))
+    secret = hashlib.sha256(bot_token.encode("utf-8")).digest()
+    calc = hmac.new(secret, check_str.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(calc, recv_hash):
+        return None
+    try:
+        auth_date = int(data.get("auth_date") or 0)
+        if abs(time.time() - auth_date) > 86400:
+            return None
+    except Exception:
+        return None
+    return user_obj
+
+
+async def game_auth_telegram_api(request):
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "bad_json"}, status=400)
+    bot_token = os.getenv("BOT_TOKEN", "").strip()
+    user_obj = None
+    if isinstance(body, dict):
+        if body.get("initData"):
+            user_obj = _verify_tg_webapp_init_data(str(body["initData"]), bot_token)
+        elif body.get("user"):
+            user_obj = _verify_tg_login_widget(body["user"], bot_token)
+    if not user_obj or not user_obj.get("id"):
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=403)
+    from game_data import sign_game_token
+    uid = int(user_obj["id"])
+    un = str(user_obj.get("username") or "")
+    fn = str(user_obj.get("first_name") or un or f"Игрок #{uid}")
+    tok = sign_game_token({"uid": uid, "un": un, "fn": fn})
+    return web.json_response({"ok": True, "token": tok})
+
+
 async def game_public_profile_api(request):
     token = request.query.get("token", "")
     if not verify_game_token(token):
@@ -908,6 +978,7 @@ def register_web_routes(app: web.Application):
     app.router.add_post("/api/game/raid/solo/finish", game_raid_solo_finish_api)
     app.router.add_get("/api/game/avatar/{uid}", game_avatar_api)
     app.router.add_get("/api/game/profile/{uid}", game_public_profile_api)
+    app.router.add_post("/api/game/auth/telegram", game_auth_telegram_api)
     register_meta_routes(app)
     register_shop_routes(app)
     app.router.add_static("/game/", path=str(STATIC_GAME_DIR), show_index=False)

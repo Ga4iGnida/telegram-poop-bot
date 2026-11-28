@@ -4100,6 +4100,8 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 .back_velvet { animation:frame-pulse 2s steps(4) infinite; }
 .back_top_gold { background:linear-gradient(135deg,#ffd24d,#b57c16,#00f5d4)!important; color:#111!important; border-color:#ffd24d!important; animation:frame-prism-spin 2s steps(6) infinite; }
 
+.loadout-collapse-bar { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px; }
+.loadout-summary-txt { font-size:11px; color:#d7ded9; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .loadout-hero-grid, .loadout-ally-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; margin:4px 0 8px; }
 .loadout-unit-card { display:flex; align-items:center; gap:6px; padding:5px 6px; background:#161c19; border:2px solid #35403a; color:#eae6dc; cursor:pointer; text-align:left; font-size:11px; }
 .loadout-unit-card img { width:30px; height:30px; object-fit:cover; image-rendering:pixelated; border:1px solid #555; flex-shrink:0; }

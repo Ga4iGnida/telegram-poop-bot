@@ -471,6 +471,8 @@ function isSameDeckObj(a, b) {
   return sa === sb;
 }
 
+let deckLoadoutOpen = false;
+
 function renderDeckLoadoutBox() {
   const box = $("db-loadout-box");
   if (!box || !CONFIG || !CONFIG.heroes) return;
@@ -480,34 +482,55 @@ function renderDeckLoadoutBox() {
   const alliesMeta = (META && META.allies) || {};
   const heroObj = CONFIG.heroes[activeHero] || CONFIG.hero;
   const uNames = (heroObj.unique_cards || []).map((c) => c.name).join(", ");
+  const allyNames = activeAllies.map((aid) => ((CONFIG.allies && CONFIG.allies[aid] && CONFIG.allies[aid].name) || aid)).join(", ");
 
-  let html = `<div class="loadout-row"><span class="loadout-lbl">Главный герой:</span><div class="loadout-hero-grid">`;
-  Object.values(CONFIG.heroes).forEach((h) => {
-    const isUnl = unlocked.has(h.id);
-    const isAct = h.id === activeHero;
-    html += `<button type="button" class="loadout-unit-card ${isAct ? "is-active" : ""} ${!isUnl ? "is-locked" : ""}" data-lhero="${h.id}" ${!isUnl ? "disabled" : ""}>
-      <img src="${escHtml(h.avatar)}" alt="" />
-      <div class="loadout-unit-meta">
-        <strong>${escHtml(h.name)}</strong>
-        <span>${isAct ? "Выбран" : isUnl ? "Доступен" : "Закрыт"}</span>
+  let html = `
+    <div class="loadout-collapse-bar">
+      <div class="loadout-summary-txt">
+        <b>Отряд:</b> ${escHtml(heroObj.name)} + ${escHtml(allyNames || "—")}
       </div>
-    </button>`;
-  });
-  html += `</div></div><div class="loadout-row"><span class="loadout-lbl">Напарники (выбери 2 · тап меняет слот):</span><div class="loadout-ally-grid">`;
-  Object.values(CONFIG.allies || {}).forEach((al) => {
-    if (al.id === activeHero) return;
-    const isSel = activeAllies.includes(al.id);
-    const alLv = (alliesMeta[al.id] && alliesMeta[al.id].level) || 1;
-    html += `<button type="button" class="loadout-unit-card ${isSel ? "is-active" : ""}" data-lally="${al.id}">
-      <img src="${escHtml(al.avatar)}" alt="" />
-      <div class="loadout-unit-meta">
-        <strong>${escHtml(al.name)}</strong>
-        <span>Ур.${alLv}${isSel ? " · В отряде" : ""}</span>
-      </div>
-    </button>`;
-  });
-  html += `</div></div><div class="muted loadout-uniques">Уник. карты ГГ: <b>${escHtml(uNames || "—")}</b> · Пассивка: ${escHtml((heroObj.passive && heroObj.passive.desc) || "")}</div>`;
+      <button type="button" id="btn-toggle-loadout" class="btn-small">
+        ${deckLoadoutOpen ? "Свернуть ▲" : "Сменить ГГ / Напарников ▼"}
+      </button>
+    </div>
+  `;
+  if (deckLoadoutOpen) {
+    html += `<div class="loadout-row"><span class="loadout-lbl">Главный герой:</span><div class="loadout-hero-grid">`;
+    Object.values(CONFIG.heroes).forEach((h) => {
+      const isUnl = unlocked.has(h.id);
+      const isAct = h.id === activeHero;
+      html += `<button type="button" class="loadout-unit-card ${isAct ? "is-active" : ""} ${!isUnl ? "is-locked" : ""}" data-lhero="${h.id}" ${!isUnl ? "disabled" : ""}>
+        <img src="${escHtml(h.avatar)}" alt="" />
+        <div class="loadout-unit-meta">
+          <strong>${escHtml(h.name)}</strong>
+          <span>${isAct ? "Выбран" : isUnl ? "Доступен" : "Закрыт"}</span>
+        </div>
+      </button>`;
+    });
+    html += `</div></div><div class="loadout-row"><span class="loadout-lbl">Напарники (выбери 2 · тап меняет слот):</span><div class="loadout-ally-grid">`;
+    Object.values(CONFIG.allies || {}).forEach((al) => {
+      if (al.id === activeHero) return;
+      const isSel = activeAllies.includes(al.id);
+      const alLv = (alliesMeta[al.id] && alliesMeta[al.id].level) || 1;
+      html += `<button type="button" class="loadout-unit-card ${isSel ? "is-active" : ""}" data-lally="${al.id}">
+        <img src="${escHtml(al.avatar)}" alt="" />
+        <div class="loadout-unit-meta">
+          <strong>${escHtml(al.name)}</strong>
+          <span>Ур.${alLv}${isSel ? " · В отряде" : ""}</span>
+        </div>
+      </button>`;
+    });
+    html += `</div></div><div class="muted loadout-uniques">Уник. карты ГГ: <b>${escHtml(uNames || "—")}</b> · Пассивка: ${escHtml((heroObj.passive && heroObj.passive.desc) || "")}</div>`;
+  }
   box.innerHTML = html;
+  const tog = $("btn-toggle-loadout");
+  if (tog) {
+    tog.onclick = () => {
+      sfx("click");
+      deckLoadoutOpen = !deckLoadoutOpen;
+      renderDeckLoadoutBox();
+    };
+  }
 
   const saveLoadout = async (newHero, newAllies) => {
     if (!META || !META.profile) return;
