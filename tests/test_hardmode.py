@@ -79,7 +79,7 @@ def test_tier_modifiers_attached_as_mechanics():
     bosses = copy.deepcopy(BOSSES)
     difficulty.apply_tier_to_enemies(bosses, 3)
     labels = [m["id"] for m in bosses[0]["mechanics"]]
-    assert labels == ["hardmode_tier", "atk_growth", "hm_start_shield", "thorns_light"]
+    assert labels == ["hardmode_tier", "atk_growth", "hm_start_shield", "hm_thorns"]
 
 
 # --- 3. AP-линейка ---

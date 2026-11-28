@@ -177,7 +177,6 @@ const STAT_META = {
   bonus_poison: { label: "Доп. стаки Яда", pct: false },
   poison_start_tick: { label: "Тик Яда в начале", pct: true },
   poison_instant_tick: { label: "Мгновенный тик Яда", pct: true },
-  poison_no_decay: { label: "Яд не спадает", flag: true },
   summon_atk_pct: { label: "АТК суммонов", pct: true },
   summon_hp_pct: { label: "HP суммонов", pct: true },
   summon_armor: { label: "Броня суммонов", pct: false },

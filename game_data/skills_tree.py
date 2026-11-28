@@ -77,7 +77,7 @@ def _node_icon(branch: str, tier: str, stats: dict) -> str:
         return "/game/assets/tree/t_shield.png"
     if "max_hp" in stats or "max_hp_pct" in stats or "heal_pct" in stats:
         return "/game/assets/tree/t_hp.png"
-    if "poison_instant_tick" in stats or "poison_no_decay" in stats or "poison_start_tick" in stats:
+    if "poison_instant_tick" in stats or "poison_start_tick" in stats:
         return "/game/assets/tree/t_vial.png"
     if "poison_pct" in stats or "bonus_poison" in stats or "debuff_duration" in stats or "pohui_burn" in stats or "debuff_dmg_pct" in stats or "vuln_bonus_dmg" in stats:
         return "/game/assets/tree/t_poison.png"
@@ -184,12 +184,12 @@ def _build_skill_tree() -> dict[str, dict]:
     add("em_7", "Толстые коробки", "emerald", "small", 340, -250, {"summon_hp_pct": 0.18}, "+18% к HP суммонов.", ["em_n1"])
     add("em_8", "Язва в пробирке", "emerald", "small", 310, -330, {"bonus_poison": 1}, "+1 доп. стак Яда и Ожога.", ["em_6", "em_n1"])
     add("em_n2", "Зверинец на точке", "emerald", "notable", 390, -330, {"summon_armor": 4, "summon_poison": 1}, "ЗНАЧИМЫЙ: ваши суммоны выходят с +4 Брони и вешают 1 Яд при атаке.", ["em_7", "em_8"])
-    add("em_9", "Палёная жижа", "emerald", "small", 150, -300, {"poison_pct": 0.12}, "+12% к урону Яда и Ожога.", ["em_3", "em_6"])
+    add("em_9", "Пепельный налёт", "emerald", "small", 150, -300, {"strip_bonus_dmg": 0.15}, "Ожог выжигает щит: +15% урона по врагам без щита.", ["em_3", "em_6"])
     add("em_10", "Реликвии Суммонов", "emerald", "small", 420, -210, {"item_weight_summon": 0.25}, "+25% шанс дропа предметов для Суммонов.", ["em_7"])
     add("em_11", "Реликвии Яда", "emerald", "small", 390, -410, {"item_weight_toxic": 0.25}, "+25% шанс дропа предметов на Яд и Ожог.", ["em_n2"])
-    add("em_12", "Быстрый призыв", "emerald", "small", 470, -280, {"summon_atk_pct": 0.15}, "+15% к атаке суммонов.", ["em_10", "em_n2"])
-    add("em_13", "Хроника заразы", "emerald", "small", 270, -400, {"poison_pct": 0.15}, "+15% к урону Яда и Ожога.", ["em_8"])
-    add("em_14", "Запасные бойцы", "emerald", "small", 480, -370, {"summon_hp_pct": 0.20}, "+20% к HP суммонов.", ["em_n2", "em_12"])
+    add("em_12", "Разряд в броню", "emerald", "small", 470, -280, {"armor_pen": 0.20}, "Молния ищет щель: атаки игнорируют 20% щита врага.", ["em_10", "em_n2"])
+    add("em_13", "Букет заразы", "emerald", "notable", 270, -400, {"debuff_dmg_pct": 0.15}, "ЗНАЧИМЫЙ: +15% урона по врагам под ДоТом или дебаффом (эквивалент +5% за каждый ДоТ, кап +15%).", ["em_8"])
+    add("em_14", "Стылая завеса", "emerald", "small", 480, -370, {"debuff_duration": 1, "debuff_resist": 0.10}, "Мороз сковывает: +1 ход Ослабления/Уязвимости и +10% сопр. дебаффам.", ["em_n2", "em_12"])
     add("em_15", "Дымовая завеса", "emerald", "small", 340, -460, {"debuff_duration": 1}, "+1 ход к длительности Ослабления/Уязвимости.", ["em_11", "em_13"])
     add("em_k1", "Некромант Киоска", "emerald", "keystone", 520, -450, {"summon_atk_pct": 0.50, "summon_double_first": 1, "turn1_energy": -1}, "КЛЮЧЕВОЙ КАМЕНЬ: суммоны наносят +50% урона и бьют дважды в ход призыва, но на 1-м ходе боя у вас -1 ОД.", ["em_11", "em_14", "em_15"])
 
@@ -350,7 +350,7 @@ HERO_ASCENDANCIES = {
     "liza_ulcer": _asc("liza_ulcer", "liza", "Врождённая Язва", "Экстремальный яд и тики", [
         ("Яд Красного 45", "", {"bonus_poison": 1}, "Ядовитые карты дают +1 доп. стак Яда."),
         ("Едкий пар", "", {"poison_pct": 0.12}, "+12% к урону Яда и Ожога."),
-        ("Стойкая инфекция", "", {"poison_no_decay": 1}, "КЛЮЧЕВОЙ: Яд на врагах не уменьшается после срабатывания!"),
+        ("Долгий яд", "", {"poison_start_tick": 0.35}, "КЛЮЧЕВОЙ: Яд дополнительно тикает в начале хода врага на 35% силы."),
         ("Токсичный выпад", "", {"poison_pct": 0.12}, "+12% к урону Яда и Ожога."),
         ("Едкий сарказм", "", {"poison_pct": 0.30}, "КЛЮЧЕВОЙ: +30% к урону от Яда."),
         ("Двойная доза", "", {"bonus_poison": 1}, "+1 доп. стак Яда."),

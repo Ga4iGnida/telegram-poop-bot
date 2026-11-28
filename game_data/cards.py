@@ -594,11 +594,12 @@ _NEW_CARDS = {
         "type": "defense",
         "rarity": "common",
         "art": "/game/assets/cards/card_moroz_v_lenske.png",
-        "short_desc": "+9 щита · -1 АТК",
-        "desc": "+9 Щита, а враг до конца боя теряет 1 АТК — ленский мороз не отпускает (до -3 АТК на 10 урона).",
+        "short_desc": "+9 щита · Мороз 2 х.",
+        "desc": "+9 Щита и Мороз 2 х.: враг лечится вдвое слабее и бьёт на 25% тише.",
+        "flavor": "«В Ленске минус тридцать пять — и это ещё считается тепло».",
         "starter": False,
         "copies": 1,
-        "levels": [{"block": 9, "atk_strip": 1}],
+        "levels": [{"block": 9, "frost": 2}],
     },
     "ochered_v_pyaterochke": {
         "id": "ochered_v_pyaterochke",
@@ -676,11 +677,16 @@ _NEW_CARDS = {
         "rarity": "rare",
         "cooldown": 2,
         "art": "/game/assets/cards/card_kasik_ok_opta.png",
-        "short_desc": "+5 яда · Ожог 3",
-        "desc": "Вешает 5 Яда и Ожог 3 (3 ур./ход 2 х., выжигает Щит); если цель уже в Яде — +1 карта.",
+        "short_desc": "6 урона · Ожог 5",
+        "desc": "6 урона и Ожог 5 (5 ур./ход, выжигает Щит); если у врага есть Щит — Ожог 7.",
+        "flavor": "«Опт — это когда берёшь ящик, а платишь как за полтора».",
         "starter": False,
         "copies": 1,
-        "levels": [{"poison": 5, "burn": 3, "draw_if_poisoned": 1}],
+        "levels": [
+            {"dmg": 6, "burn": 5, "burn_bonus_if_shield": 2, "short_desc": "6 урона · Ожог 5 (7 при щите)", "desc": "6 урона и Ожог 5; если у врага есть Щит — Ожог 7."},
+            {"dmg": 9, "burn": 7, "burn_bonus_if_shield": 2, "short_desc": "9 урона · Ожог 7 (9 при щите)", "desc": "9 урона и Ожог 7; если у врага есть Щит — Ожог 9."},
+            {"dmg": 12, "burn": 9, "burn_bonus_if_shield": 2, "short_desc": "12 урона · Ожог 9 (11 при щите)", "desc": "12 урона и Ожог 9; если у врага есть Щит — Ожог 11!"}
+        ],
     },
     "marshrutka_na_pokrovku": {
         "id": "marshrutka_na_pokrovku",
@@ -696,19 +702,22 @@ _NEW_CARDS = {
         "copies": 1,
         "levels": [{"draw": 2, "cd_reduce": 2}],
     },
-    "dvoinik_spletnitsa": {
-        "id": "dvoinik_spletnitsa",
-        "name": "Двойник-сплетница",
+    "frost_dush": {
+        "id": "frost_dush",
+        "name": "Холодный душ от бывшей",
         "cost": 1,
-        "type": "control",
+        "type": "toxic",
         "rarity": "rare",
-        "cooldown": 2,
-        "art": "/game/assets/cards/card_dvoinik_spletnitsa.png",
-        "short_desc": "Снос щита · +5 яда",
-        "desc": "Снимает щиты с вражеских суммонов и переносит 5 Яда.",
+        "art": "/game/assets/cards/card_frost_dush.png",
+        "short_desc": "6 урона · Мороз 2 х.",
+        "desc": "6 урона и Мороз 2 х.: враг лечится вдвое слабее и бьёт на 25% тише.",
+        "flavor": "«Остынь» — и больше ничего объяснять не стала.",
         "starter": False,
         "copies": 1,
-        "levels": [{"shield_steal": 12, "poison": 5}],
+        "levels": [
+            {"dmg": 6, "frost": 2},
+            {"dmg": 12, "frost": 3}
+        ],
     },
     "energos_tornado": {
         "id": "energos_tornado",
@@ -727,16 +736,19 @@ _NEW_CARDS = {
     "nochnaya_smena_12_chasov": {
         "id": "nochnaya_smena_12_chasov",
         "name": "Ночная смена 12 часов",
-        "cost": 2,
-        "type": "attack",
+        "cost": 1,
+        "type": "toxic",
         "rarity": "rare",
-        "cooldown": 2,
         "art": "/game/assets/cards/card_nochnaya_smena_12_chasov.png",
-        "short_desc": "3x6 урона · +15% ярости",
-        "desc": "3 удара по 6 урона и +15% Ярости.",
+        "short_desc": "5 урона · Ожог 3 · +2 щита",
+        "desc": "5 урона, Ожог 3 и +2 Щита — до утра ещё дожить надо.",
+        "flavor": "Смена с восьми вечера до восьми утра, а на кассе всё ещё очередь.",
         "starter": False,
         "copies": 1,
-        "levels": [{"dmg": 6, "hits": 3, "rage": 15}],
+        "levels": [
+            {"dmg": 5, "burn": 3, "block": 2},
+            {"dmg": 9, "burn": 6, "block": 4}
+        ],
     },
     "balans_kassy_soshelsya": {
         "id": "balans_kassy_soshelsya",
@@ -956,11 +968,152 @@ _NEW_CARDS = {
         "rarity": "legendary",
         "cooldown": 5,
         "art": "/game/assets/cards/card_leg_chumnoy_prigovor.png",
-        "short_desc": "ЛЕГЕНДА · +12 яда · Ожог 8",
-        "desc": "+12 Яда, Ожог 8 (8 ур./ход, выжигает Щит) и мгновенный двойной тик обоих дотов без потери стаков.",
+        "short_desc": "ЛЕГЕНДА · Ожог 14 · тик дотов x2",
+        "desc": "Ожог 14 (14 ур./ход, выжигает Щит) и мгновенный двойной тик всех дотов.",
+        "flavor": "Приговор зачитан. Обжалованию не подлежит — только догорает.",
         "starter": False,
         "copies": 1,
-        "levels": [{"poison": 12, "burn": 8, "tick_dots": 2}],
+        "levels": [{"burn": 14, "tick_dots": 2}],
+    },
+    "frost_balkon": {
+        "id": "frost_balkon",
+        "name": "Закалить балкон (-38°)",
+        "cost": 1,
+        "type": "defense",
+        "rarity": "common",
+        "art": "/game/assets/cards/card_frost_balkon.png",
+        "short_desc": "+6 щита · Мороз 2 х.",
+        "desc": "+6 Щита и Мороз 2 х.: враг лечится вдвое слабее и бьёт на 25% тише.",
+        "flavor": "Балкон обледенел насквозь — теперь это броня, а не лоджия.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"block": 6, "frost": 2},
+            {"block": 11, "frost": 3}
+        ],
+    },
+    "frost_kolotun": {
+        "id": "frost_kolotun",
+        "name": "Колотун с Немировича",
+        "cost": 2,
+        "type": "toxic",
+        "rarity": "rare",
+        "art": "/game/assets/cards/card_frost_kolotun.png",
+        "short_desc": "8 урона · Мороз 3 х.",
+        "desc": "8 урона и Мороз 3 х.: враг лечится вдвое слабее и бьёт на 25% тише.",
+        "flavor": "С Немировича ветер такой, что колотит до костей.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"dmg": 8, "frost": 3},
+            {"dmg": 15, "frost": 4}
+        ],
+    },
+    "frost_holodilnik": {
+        "id": "frost_holodilnik",
+        "name": "Морозилка на общей кухне",
+        "cost": 1,
+        "type": "defense",
+        "rarity": "rare",
+        "cooldown": 2,
+        "art": "/game/assets/cards/card_frost_holodilnik.png",
+        "short_desc": "+10 щита · Мороз 1 х.",
+        "desc": "+10 Щита и Мороз 1 х.: враг лечится вдвое слабее и бьёт на 25% тише.",
+        "flavor": "Полка с чужими пельменями — святое. Но дверь всё равно не держит.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"block": 10, "frost": 1},
+            {"block": 16, "frost": 2}
+        ],
+    },
+    "lightning_girlyanda": {
+        "id": "lightning_girlyanda",
+        "name": "Гирлянда на балконе",
+        "cost": 1,
+        "type": "attack",
+        "rarity": "common",
+        "art": "/game/assets/cards/card_lightning_girlyanda.png",
+        "short_desc": "4 урона · Молния",
+        "desc": "4 урона Молнией: бьёт врага и всех его суммонов, +1 сквозь каждую ед. Щита врага.",
+        "flavor": "Двадцать лампочек, один удлинитель и сосед-электрик.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"dmg": 4, "lightning": True},
+            {"dmg": 9, "lightning": True}
+        ],
+    },
+    "lightning_probok": {
+        "id": "lightning_probok",
+        "name": "Пробки в щитке",
+        "cost": 1,
+        "type": "attack",
+        "rarity": "common",
+        "art": "/game/assets/cards/card_lightning_probok.png",
+        "short_desc": "6 урона · Молния",
+        "desc": "6 урона Молнией: бьёт врага и всех его суммонов, +1 сквозь каждую ед. Щита врага.",
+        "flavor": "Выбило весь подъезд — зато врагу досталось.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"dmg": 6, "lightning": True},
+            {"dmg": 12, "lightning": True}
+        ],
+    },
+    "lightning_fen": {
+        "id": "lightning_fen",
+        "name": "Фен в ванной",
+        "cost": 2,
+        "type": "attack",
+        "rarity": "rare",
+        "cooldown": 2,
+        "art": "/game/assets/cards/card_lightning_fen.png",
+        "short_desc": "10 урона · Молния · КД 2",
+        "desc": "10 урона Молнией: бьёт врага и всех его суммонов, +1 сквозь каждую ед. Щита врага.",
+        "flavor": "«Я только волосы посушить» — последние слова Жени.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"dmg": 10, "lightning": True},
+            {"dmg": 18, "lightning": True}
+        ],
+    },
+    "lightning_perenapryazhenie": {
+        "id": "lightning_perenapryazhenie",
+        "name": "Перенапряжение сети",
+        "cost": 3,
+        "type": "attack",
+        "rarity": "epic",
+        "cooldown": 3,
+        "art": "/game/assets/cards/card_lightning_perenapryazhenie.png",
+        "short_desc": "14 урона · Молния · КД 3",
+        "desc": "14 урона Молнией: бьёт врага и всех его суммонов, +1 сквозь каждую ед. Щита врага.",
+        "flavor": "Весь дом разом включил обогреватели — сеть не выдержала.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"dmg": 14, "lightning": True},
+            {"dmg": 24, "lightning": True}
+        ],
+    },
+    "lightning_chajnik": {
+        "id": "lightning_chajnik",
+        "name": "Электрочайник на ресепшне",
+        "cost": 2,
+        "type": "attack",
+        "rarity": "epic",
+        "cooldown": 3,
+        "art": "/game/assets/cards/card_lightning_chajnik.png",
+        "short_desc": "8 урона · Молния · КД 3",
+        "desc": "8 урона Молнией: бьёт врага и всех его суммонов, +1 сквозь каждую ед. Щита врага.",
+        "flavor": "Женя с ресепшна кипятит воду и всех вокруг.",
+        "starter": False,
+        "copies": 1,
+        "levels": [
+            {"dmg": 8, "lightning": True},
+            {"dmg": 16, "lightning": True}
+        ],
     },
 }
 
@@ -1013,8 +1166,14 @@ def _level_text(card: dict, lv: dict, num: int) -> tuple[str, str]:
         parts.append(f"+{int(lv['poison'])} яда")
     if lv.get("burn"):
         parts.append(f"ожог {int(lv['burn'])}/ход")
+    if lv.get("burn_bonus_if_shield"):
+        parts.append(f"+{int(lv['burn_bonus_if_shield'])} ожога при щите")
     if lv.get("burn_double"):
         parts.append("ожог x2")
+    if lv.get("frost"):
+        parts.append(f"мороз {int(lv['frost'])} х.")
+    if lv.get("lightning"):
+        parts.append("молния (АоЕ + пробой щита)")
     if lv.get("tick_dots"):
         parts.append(f"тик дотов x{int(lv['tick_dots'])}")
     if lv.get("weak"):

@@ -26,7 +26,10 @@ function applyBurn(target, val) {
 }
 function applyFrost(target, turns) {
   if (!target || !(Number(turns) > 0)) return;
-  target.frostTurns = Math.max(target.frostTurns || 0, Math.round(Number(turns)));
+  let t = Math.round(Number(turns));
+  // хардмод: ДоТы на враге держатся на 1 ход меньше (мод ступени 8)
+  if (state && target === state.boss && getBossMechVal(target, "hm_dot_shrug")) t = Math.max(0, t - 1);
+  if (t > 0) target.frostTurns = Math.max(target.frostTurns || 0, t);
 }
 
 function cardStunChance(base) {
@@ -63,6 +66,8 @@ function drawCards(count) {
 
 function pickNextBossMove() {
   const b = state.boss;
+  // хардмод: стартовые моды (щит/суммон) — сюжетка иначе их не применяет
+  if (b) applyEnemyInitialMechanics(b, true);
   const moves = b.moves;
   if (!b.isCreep && b.id === "vova" && state.battleTurn <= 2) {
     b.nextMove = moves[0];
@@ -100,6 +105,8 @@ function getHeroCritChance(extraCrit = 0, isPreview = false) {
   if (state && state.mode === "raid" && state.raid && state.raid.bonuses && state.raid.bonuses.crit) {
     chance += getRaidBonus("crit");
   }
+  const hmCritDown = getBossMechVal(b, "hm_crit_resist");
+  if (hmCritDown) chance -= Number(hmCritDown); // хардмод: −10% крита (мод ступени 5)
   chance += getItemEffect("crit_bonus");
   chance += T("crit");
   if (state && (state.heroId || "tanya") === "jenya") chance += 0.15;
@@ -419,10 +426,23 @@ function applyBossPhaseMechanics(b) {
 }
 
 // Стартовые механики кентов Сони (щит/суммоны) из их массива mechanics.
-function applyEnemyInitialMechanics(b) {
+// hardmodeOnly — применить только хардмод-моды (зовётся на старте каждого боя).
+function applyEnemyInitialMechanics(b, hardmodeOnly = false) {
   if (!b || !Array.isArray(b.mechanics)) return;
+  const hasHm = b.mechanics.some((m) => m && (m.id === "hm_start_shield" || m.id === "hm_summon"));
+  if (hardmodeOnly) {
+    if (!hasHm || b._hmStartRef === b.mechanics) return;
+    b._hmStartRef = b.mechanics;
+  } else {
+    if (b._initMechApplied) return;
+    b._initMechApplied = true;
+  }
+  const hmDone = b._hmStartRef === b.mechanics; // hm-моды этой фазы уже применены
   b.mechanics.forEach((mc) => {
     if (!mc || !mc.id) return;
+    const isHm = mc.id === "hm_start_shield" || mc.id === "hm_summon";
+    if (hardmodeOnly && !isHm) return;
+    if (!hardmodeOnly && isHm && hmDone) return;
     if (mc.id === "p1_start_shield") {
       b.block += Number(mc.val) || 0;
     } else if (mc.id === "s2_red_line_summon") {
@@ -434,6 +454,9 @@ function applyEnemyInitialMechanics(b) {
     } else if (mc.id === "hm_start_shield") {
       // хардмод: враг начинает со щитом val% от макс. HP (мод ступени 2)
       b.block += Math.round((b.max_hp || 0) * (Number(mc.val) || 0));
+    } else if (mc.id === "hm_summon") {
+      // хардмод: шестёрка с района на старте боя (мод ступени 6)
+      spawnEnemySummon({ id: "hm_shestyorka", name: "Шестёрка с района", atk: 3, hp: 10, tags: { taunt: 1 } });
     }
   });
 }
@@ -447,6 +470,35 @@ function healBossHp(b, amount) {
     const cap = Math.max(1, state.raid.soloCfg.hp);
     state.raid.soloHp = Math.min(cap, (state.raid.soloHp || 0) + amount);
     b.hp = state.raid.soloHp;
+  }
+}
+
+// Хардмод, конец хода врага: щит, дренаж ОД, ярость загнанного (моды 4, 9, 10).
+function applyHardmodeEnemyTurnEnd(b) {
+  if (!b || !(b.hp > 0)) return;
+  const regen = getBossMechVal(b, "hm_regen");
+  if (regen) grantBossShield(b, Math.max(1, Math.round(Number(regen))));
+  const drain = getBossMechVal(b, "hm_energy_drain");
+  if (drain && state.hero && (state.hero.energy || 0) >= 3) {
+    state.hero.energy = Math.max(0, state.hero.energy - Math.max(1, Math.round(Number(drain))));
+    spawnFloat("hero-float-layer", `-${Math.max(1, Math.round(Number(drain)))} ОД`, "dmg");
+  }
+  const enrage = getBossMechVal(b, "hm_enrage");
+  if (enrage && (b.max_hp || 0) > 0 && b.hp < (b.max_hp || 0) * 0.2) {
+    b.atkBonus = (b.atkBonus || 0) + 1;
+    spawnFloat("boss-float-layer", "+1 АТК (ЯРОСТЬ)", "crit");
+  }
+}
+
+// Хардмод, конец хода игрока: штраф за полную руку (мод 7).
+function applyHardmodeHeroTurnEnd(b) {
+  const punish = getBossMechVal(b, "hm_punish_hand");
+  if (!punish || !state.hero) return;
+  if ((state.hand || []).length >= 6) {
+    const dmg = Math.max(1, Math.round(Number(punish)));
+    state.hero.hp = Math.max(0, state.hero.hp - dmg);
+    spawnFloat("hero-float-layer", `-${dmg} РУКА`, "dmg");
+    logMsg(`Хардмод: полная рука — ${dmg} урона.`);
   }
 }
 
@@ -645,7 +697,9 @@ function applyBossPoison(stacks) {
 function dotPoisonTick(target = state.boss, { decay = true } = {}) {
   if (!target || !(target.poison > 0)) return 0;
   const mult = target === state.boss ? (1 + T("poison_pct")) : 1;
-  const dmg = Math.max(1, Math.round(target.poison * mult));
+  let dmg = Math.max(1, Math.round(target.poison * mult));
+  // хардмод: ДоТы по врагу −25%, округление вверх (мод ступени 8)
+  if (target === state.boss && getBossMechVal(target, "hm_dot_shrug")) dmg = Math.max(1, Math.ceil(dmg * 0.75));
   if (target === state.boss) applyBossDamageAndSync(target, dmg, { cardName: "Яд" });
   else target.hp = Math.max(0, target.hp - dmg);
   if (decay) {
@@ -658,7 +712,9 @@ function dotPoisonTick(target = state.boss, { decay = true } = {}) {
 // Тик Ожога: сначала выжигает щит, остаток — в HP; длительность тикает.
 function dotBurnTick(target = state.boss, { tickDown = true } = {}) {
   if (!target || !(target.burn > 0) || !(target.burnTurns > 0)) return 0;
-  const dmg = Math.round(target.burn);
+  let dmg = Math.round(target.burn);
+  // хардмод: ДоТы по врагу −25%, округление вверх (мод ступени 8)
+  if (target === state.boss && getBossMechVal(target, "hm_dot_shrug")) dmg = Math.max(1, Math.ceil(dmg * 0.75));
   const absorbed = Math.min(target.block || 0, dmg);
   target.block = Math.max(0, (target.block || 0) - absorbed);
   const toHp = dmg - absorbed;
@@ -841,6 +897,13 @@ function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepressi
     if (state._dmgTally) state._dmgTally.blocked = (state._dmgTally.blocked || 0) + absorbed;
   }
   applyBossDamageAndSync(b, actualDmg, { isCrit, isUlt: activeAttackLabel === "УЛЬТА", cardName: activeAttackLabel });
+  // хардмод: прямая атака по врагу ранит ГГ (мод ступени 3)
+  const hmThorns = direct ? getBossMechVal(b, "hm_thorns") : null;
+  if (hmThorns && state.hero.hp > 0) {
+    const th = Math.max(1, Math.round(Number(hmThorns)));
+    state.hero.hp = Math.max(0, state.hero.hp - th);
+    spawnFloat("hero-float-layer", `-${th} ОТДАЧА`, "dmg");
+  }
   state._lastHitCrit = isCrit;
   if (state._dmgTally) state._dmgTally.total += actualDmg;
   const tLifesteal = T("lifesteal");
@@ -944,6 +1007,10 @@ function dealDamageToHero(rawDmg, { pierceHalf = false, pierce = false } = {}) {
   if ((b.penalty || 0) > 0) dmg = Math.round(dmg * 0.85);
   if (b.weakTurns > 0) dmg = Math.round(dmg * 0.65);
   if (b.frostTurns > 0) dmg = Math.round(dmg * (1 - DOT_FROST_WEAK)); // мороз: Слабость врага
+  const hmEnrage = getBossMechVal(b, "hm_enrage");
+  if (hmEnrage && (b.max_hp || 0) > 0 && b.hp < (b.max_hp || 0) * 0.2) {
+    dmg = Math.round(dmg * (1 + Number(hmEnrage))); // хардмод: враг <20% HP бьёт +30% (мод ступени 10)
+  }
   if (h.vulnerableTurns > 0) dmg = Math.round(dmg * 1.25);
   dmg = Math.max(0, dmg);
 
@@ -1502,6 +1569,7 @@ function playHandCard(idx) {
     default: {
       // Data-driven effect resolver for hero uniques and the new card pool.
       const parts = [];
+      const hadShield = (b.block || 0) > 0; // до урона карты: «если у врага щит»
       if (st.strip_all_shield) { b.block = 0; parts.push("щит снят"); }
       let dmg = st.dmg || 0;
       if (st.shield_to_dmg_pct) dmg += Math.round((h.block || 0) * st.shield_to_dmg_pct);
@@ -1516,7 +1584,9 @@ function playHandCard(idx) {
         }
         parts.push(`${hits}×${Math.max(1, Math.round(dmg))} = -${mainDealt} HP`);
       } else if (dmg) {
-        mainDealt = dealDamageToBoss(dmg, { pierce: !!st.pierce, extraCrit });
+        mainDealt = st.lightning
+          ? applyLightning(dmg)
+          : dealDamageToBoss(dmg, { pierce: !!st.pierce, extraCrit });
         parts.push(`-${mainDealt} HP`);
       }
       if (activePair && st.repeat_if_synergy && mainDealt > 0) {
@@ -1535,7 +1605,12 @@ function playHandCard(idx) {
       if (st.crit_turns) { applyCritBuff(h, st.crit_turns, st.crit_pct ?? 0.2); parts.push(`+Крит ${st.crit_turns} х.`); }
       if (st.guaranteed_crit) { h.critNextBonus = Math.max(h.critNextBonus || 0, 1.0); parts.push("100% КРИТ"); }
       if (st.poison) { applyBossPoison(st.poison); parts.push(`+${st.poison} Яд`); }
-      if (st.burn) { applyBurn(b, st.burn); parts.push(`+${st.burn} Ожог`); }
+      if (st.burn) {
+        const bv = st.burn + (hadShield ? (Number(st.burn_bonus_if_shield) || 0) : 0);
+        applyBurn(b, bv);
+        parts.push(`+${bv} Ожог`);
+      }
+      if (st.frost) { applyFrost(b, st.frost); parts.push(`Мороз ${st.frost} х.`); }
       if (st.burn_double) { if (b.burn > 0) applyBurn(b, b.burn * 2); parts.push("Ожог x2"); }
       if (st.tick_dots) {
         const n = Math.max(1, Math.round(st.tick_dots));
@@ -2168,6 +2243,8 @@ async function endTurn() {
     const h = state.hero;
     const b = state.boss;
 
+    applyHardmodeHeroTurnEnd(b); // мод ступени 7: полная рука — урон по ГГ
+
     state.discardPile.push(...state.hand);
     if (state.hand.length) {
       sfx("cardDiscard");
@@ -2564,6 +2641,7 @@ async function endTurn() {
         }
         const hmGrow = getBossMechVal(b, "atk_growth");
         if (hmGrow) b.atkBonus = Math.min(10, (b.atkBonus || 0) + Number(hmGrow)); // хардмод: рост АТК (мод ступени 1)
+        applyHardmodeEnemyTurnEnd(b); // хардмод: щит/дренаж ОД/ярость (моды ступеней 4, 9, 10)
       }
       b.tempAtkBonus = 0;
       b.poisonOnHitUsed = false;
