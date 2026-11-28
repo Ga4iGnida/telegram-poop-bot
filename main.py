@@ -707,12 +707,14 @@ async def cmd_start(message: types.Message, state: FSMContext):
         if message.chat.type == "private":
             await message.answer("👇 Выберите режим управления:", reply_markup=get_root_reply_keyboard())
     else:
-        if message.chat.type == "private":
-            await message.reply(
+        if message.chat.type == "private" and message.from_user:
+            payload = (message.text or "").split(maxsplit=1)
+            payload = payload[1].strip().lower() if len(payload) > 1 else ""
+            text = _GAME_AUTH_OK_TEXT if payload == "game" else (
                 "🔔 <b>Уведомления об обновах включены!</b>\n"
-                "Теперь бот сможет писать тебе в ЛС, когда выходят новые ивенты и апдейты. Жми кнопку ниже, чтобы ворваться в игру:",
-                reply_markup=build_game_reply_markup(),
+                "Теперь бот сможет писать тебе в ЛС, когда выходят новые ивенты и апдейты. Жми кнопку ниже, чтобы ворваться в игру:"
             )
+            await message.reply(text, reply_markup=build_game_reply_markup(message.from_user, private=True))
         else:
             sent = await message.reply("👋 Привет! Я бот-реактор 💩. Для запуска игры используй <code>/game</code> или <code>/top</code>, управление ботом доступно только владельцу.")
             schedule_delete(sent, delay=5)
@@ -1983,6 +1985,12 @@ def get_game_short_name() -> str:
     return os.getenv("GAME_SHORT_NAME", "tanya_vs_ex").strip()
 
 
+_GAME_AUTH_OK_TEXT = (
+    "✅ <b>Вы успешно авторизованы!</b>\n\n"
+    "Прогресс привязан к твоему Telegram-аккаунту. Открывай игру кнопкой ниже."
+)
+
+
 def build_user_game_url(user: types.User, chat_id: int | None = None, message_id: int | None = None, inline_message_id: str | None = None) -> str:
     payload = {
         "uid": user.id,
@@ -1996,7 +2004,16 @@ def build_user_game_url(user: types.User, chat_id: int | None = None, message_id
     return f"{get_public_url()}/game/?token={token}"
 
 
-def build_game_reply_markup() -> InlineKeyboardMarkup:
+def build_game_reply_markup(user: types.User | None = None, private: bool = False) -> InlineKeyboardMarkup:
+    # В личке web_app-кнопка открывает игру сразу с подписанным токеном: initData
+    # в браузере нет, поэтому без токена вход через Telegram не срабатывает.
+    if user and private:
+        game_url = build_user_game_url(user)
+        return InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🎮 Играть: Таня vs Бывшие", web_app=WebAppInfo(url=game_url))],
+            [InlineKeyboardButton(text="🌐 Открыть в браузере", url=game_url)],
+            [InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")],
+        ])
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🎮 Играть: Таня vs Бывшие", callback_game=CallbackGame())],
         [InlineKeyboardButton(text="🌐 Открыть на сайте", url=f"{get_public_url()}/game/")],
@@ -2188,6 +2205,9 @@ async def _launch_game_in_chat(chat: types.Chat, caller: types.User, reply_to: t
 @dp.message(Command(commands=["game"]), any_state)
 async def cmd_game(message: types.Message, state: FSMContext):
     await state.clear()
+    if message.chat.type == "private" and message.from_user:
+        await message.reply(_GAME_AUTH_OK_TEXT, reply_markup=build_game_reply_markup(message.from_user, private=True))
+        return
     await _launch_game_in_chat(message.chat, message.from_user, message)
 
 

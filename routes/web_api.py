@@ -58,6 +58,8 @@ _RAID_HIT_SEQ: int = 0
 _AVATAR_CACHE: collections.OrderedDict[int, tuple[float, bytes | None]] = collections.OrderedDict()
 _AVATAR_CACHE_MAX = 250
 _AVATAR_MAX_BYTES = 2 * 1024 * 1024
+_AUTH_NOTIFY_AT: dict[int, float] = {}
+_AUTH_NOTIFY_WINDOW = 3600.0
 
 
 def _m():
@@ -869,6 +871,25 @@ def _verify_tg_login_widget(user_obj: dict, bot_token: str) -> dict | None:
     return user_obj
 
 
+async def _notify_auth_success(uid: int) -> None:
+    now = time.time()
+    if now - _AUTH_NOTIFY_AT.get(uid, 0.0) < _AUTH_NOTIFY_WINDOW:
+        return
+    _AUTH_NOTIFY_AT[uid] = now
+    main_mod = _m()
+    bot = getattr(main_mod, "bot", None) if main_mod else None
+    if not bot:
+        return
+    try:
+        await bot.send_message(
+            uid,
+            "✅ Вы успешно авторизованы в игре «Таня vs Бывшие».\n"
+            "Прогресс сохранён за твоим Telegram-аккаунтом.",
+        )
+    except Exception:
+        pass
+
+
 async def game_auth_telegram_api(request):
     try:
         body = await request.json()
@@ -888,6 +909,7 @@ async def game_auth_telegram_api(request):
     un = str(user_obj.get("username") or "")
     fn = str(user_obj.get("first_name") or un or f"Игрок #{uid}")
     tok = sign_game_token({"uid": uid, "un": un, "fn": fn})
+    asyncio.create_task(_notify_auth_success(uid))
     return web.json_response({"ok": True, "token": tok})
 
 
