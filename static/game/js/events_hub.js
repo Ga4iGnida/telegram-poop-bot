@@ -94,7 +94,7 @@ function renderEventsHubCard(ev, isActive) {
         <div class="muted">${escHtml(lore)}</div>
         <div style="margin:8px 0 4px;">${renderEventsHubRows(ev.hall_of_fame || [])}</div>
         <div class="muted">Топ-3 первого закрытия — навсегда. Закрытий в соло: ${my.completions_count || 0}.</div>
-        <button id="events-solo-btn" class="btn-primary" type="button" data-event-id="${escHtml(ev.event_id || "")}" style="width:100%;margin-top:8px;">${inProgress ? "ПРОДОЛЖИТЬ ЗАБЕГ" : "ПЕРЕПРОЙТИ В СОЛО (30–40 МИН)"}</button>
+        <button class="btn-primary js-events-solo" type="button" data-event-id="${escHtml(ev.event_id || "")}" style="width:100%;margin-top:8px;">${inProgress ? "ПРОДОЛЖИТЬ ЗАБЕГ" : "ПЕРЕПРОЙТИ В СОЛО (30–40 МИН)"}</button>
       </div>
     </div>`;
 }
@@ -115,11 +115,12 @@ function renderEventsHub() {
   body.innerHTML = list.map((ev) => renderEventsHubCard(ev, eventsHubTab !== "archive")).join("");
   const fightBtn = $("events-active-fight");
   if (fightBtn) fightBtn.onclick = () => { sfx("click"); startRaidRun(); };
-  const soloBtn = $("events-solo-btn");
-  if (soloBtn) soloBtn.onclick = () => {
-    sfx("click");
-    startSoloFromHub(soloBtn.dataset.eventId || "");
-  };
+  document.querySelectorAll("#events-hub-body .js-events-solo").forEach((btn) => {
+    btn.onclick = () => {
+      sfx("click");
+      startSoloFromHub(btn.dataset.eventId || "");
+    };
+  });
 }
 
 async function loadEventsHub() {

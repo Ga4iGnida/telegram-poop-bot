@@ -211,6 +211,12 @@ def test_solo_config_keeps_event_overrides(isolated_db):
     assert solo["min_boss_hp"] == 0
 
 
+def test_events_hub_binds_every_archive_solo_button():
+    js = (BOT_DIR / "static/game/js/events_hub.js").read_text(encoding="utf-8")
+    assert 'id="events-solo-btn"' not in js, "несколько архивных карточек не должны делить один id"
+    assert 'querySelectorAll("#events-hub-body .js-events-solo")' in js
+
+
 def test_events_hub_payload(isolated_db, monkeypatch):
     _seed_vlad_participants()
     uid = 990004
