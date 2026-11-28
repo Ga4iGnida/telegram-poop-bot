@@ -1060,6 +1060,7 @@ function startRaidEncounter(summonKent = false) {
     state.hero.critNextBonus = 0;
     state.hero.berserkReady = false;
     state.hero.reflectTurns = 0;
+    resetHeroReviveForNewBattle();
   }
   if (state.raid) {
     state.raid.allyUsedThisTurn = {};
@@ -1306,6 +1307,7 @@ function startEncounter(stageIdx, waveIndex = 0, eliteCfg = null) {
   state.hero.critNextBonus = 0;
   state.hero.berserkReady = false;
   state.hero.synergy = { toxic: 0, attack: 0, guard: 0 };
+  resetHeroReviveForNewBattle();
   state.hero.energy = state.hero.maxEnergy;
   if (Math.random() < Math.min(1, T("turn1_energy_chance"))) state.hero.energy += 1;
   if (waveIndex === 0) state.hero.passiveUsed = false;

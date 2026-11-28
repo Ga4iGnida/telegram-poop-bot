@@ -245,6 +245,13 @@ const endTurn = () => vm.runInNewContext('endTurn()', ctx);
   run('state.hero.hp = 0');
   out.lizaRevive.secondDeath = run('checkBattleOutcome()');
 
+  // 7b. Новый бой: заряд и флаг «уже воскрешал» сбрасываются.
+  run('state.hero.reviveCharge = 1; state.hero.reviveUsed = true; resetHeroReviveForNewBattle();');
+  out.lizaRevive.afterBattleReset = {
+    charge: run('state.hero.reviveCharge'),
+    used: run('state.hero.reviveUsed')
+  };
+
   // 8. Рита-напарник: АоЕ 12 по боссу и суммонам + Стан суммонам.
   reset();
   run("state.enemySummons = [{ id: 's1', name: 'S1', atk: 5, hp: 30, max_hp: 30 }, { id: 's2', name: 'S2', atk: 5, hp: 5, max_hp: 5 }]");
@@ -455,6 +462,7 @@ def test_liza_ally_revives_once(ults):
     assert r["used"] is True
     assert r["secondCharge"] == 0
     assert r["secondDeath"] is True
+    assert r["afterBattleReset"] == {"charge": 0, "used": False}
 
 
 def test_rita_ally_aoe_and_summon_stun(ults):

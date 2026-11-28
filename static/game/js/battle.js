@@ -3031,6 +3031,13 @@ function advanceAfterReward() {
   }
 }
 
+// «1 раз за бой»: заряд воскрешения Лизы не переносится на следующий бой.
+function resetHeroReviveForNewBattle() {
+  if (!state || !state.hero) return;
+  state.hero.reviveCharge = 0;
+  state.hero.reviveUsed = false;
+}
+
 function checkBattleOutcome(victoryDelayMs = 700) {
   if (state.hero.hp <= 0 && (state.hero.reviveCharge || 0) > 0 && !state.hero.reviveUsed) {
     // «Снова дать Кириллу»: единственное воскрешение за бой.
