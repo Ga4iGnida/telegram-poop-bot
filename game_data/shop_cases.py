@@ -212,7 +212,7 @@ ACHIEVEMENTS = [
     {
         "id": "ach_event_sonya",
         "cat": "events",
-        "icon": "/game/assets/icons/icon_poison.png",
+        "icon": "/game/assets/ach/ach_ach_event_sonya.png",
         "name": "Иммунитет к Соньке",
         "desc": "Внести урон в мировом ивенте Соня Сифилисная.",
         "metric": "sonya_runs",
@@ -223,6 +223,9 @@ ACHIEVEMENTS = [
     },
 ]
 
+for _ach in ACHIEVEMENTS:
+    _ach["icon"] = f"/game/assets/ach/{_ach['id']}.png"
+
 COSMETICS = {
     "frames": [
         {"id": "frame_default", "name": "Пластик 90-х", "price": 0, "desc": "Базовая рамка кассеты VHS-94.", "css_class": "frame-default"},
@@ -231,25 +234,31 @@ COSMETICS = {
         {"id": "frame_toxic", "name": "Токсичная Слизь", "price": 750, "desc": "Кислотно-зелёный контур Красного 45.", "css_class": "frame-toxic"},
         {"id": "frame_straponessa", "name": "Пламя Страпонессы", "price": 1200, "desc": "Элитный багровый огонь Риты.", "css_class": "frame-straponessa"},
         {"id": "frame_gold_top", "name": "Золото Зала Славы", "price": 1800, "desc": "Сияющая королевская рамка.", "css_class": "frame-gold"},
+        {"id": "frame_top1_crown", "name": "Корона Топ-1 Рейда", "price": 0, "event_top": 1, "icon": "/game/assets/cosmetics/top_crown.png", "desc": "Эксклюзив Топ-1 рейтинга по итогам мирового ивента.", "css_class": "frame-top-crown"},
+        {"id": "frame_top3_vhs", "name": "Призёр Топ-3 Рейда", "price": 0, "event_top": 3, "icon": "/game/assets/cosmetics/top_vhs.png", "desc": "Эксклюзив Топ-3 рейтинга по итогам мирового ивента.", "css_class": "frame-top-vhs"},
     ],
     "titles": [
         {"id": "title_default", "name": "Новичок Дым'Ок", "price": 0, "desc": "Стартовый статус на точке."},
-        {"id": "title_fury_150", "name": "Полторашка в ярости", "price": 350, "desc": "Легенда Немировича 147."},
-        {"id": "title_pohui", "name": "Феноменально похуй", "price": 500, "desc": "Дзен от Артёма Кальянщика."},
-        {"id": "title_don", "name": "Старший по ККТ", "price": 800, "desc": "Касса сошлась до копейки."},
-        {"id": "title_nerves", "name": "Стальные нервы", "price": 900, "desc": "Пройден путь базовой рукой."},
-        {"id": "title_auditor", "name": "Архитектор колод", "price": 700, "desc": "Мастер коллекции 10 уровня."},
+        {"id": "title_fury_150", "name": "Полторашка в ярости", "price": 350, "desc": "Легенда Немировича 147.", "css_class": "title-fury"},
+        {"id": "title_pohui", "name": "Феноменально похуй", "price": 500, "desc": "Дзен от Артёма Кальянщика.", "css_class": "title-pohui"},
+        {"id": "title_don", "name": "Старший по ККТ", "price": 800, "desc": "Касса сошлась до копейки.", "css_class": "title-kkt"},
+        {"id": "title_nerves", "name": "Стальные нервы", "price": 900, "desc": "Пройден путь базовой рукой.", "css_class": "title-nerves"},
+        {"id": "title_auditor", "name": "Архитектор колод", "price": 700, "desc": "Мастер коллекции 10 уровня.", "css_class": "title-auditor"},
+        {"id": "title_top1_raid", "name": "Легенда Рейда · Топ-1", "price": 0, "event_top": 1, "icon": "/game/assets/cosmetics/top_crown.png", "desc": "Награда за 1 место в мировом ивенте.", "css_class": "title-top1"},
+        {"id": "title_top3_raid", "name": "Элита Дым'Ок · Топ-3", "price": 0, "event_top": 3, "icon": "/game/assets/cosmetics/top_vhs.png", "desc": "Награда за Топ-3 в мировом ивенте.", "css_class": "title-top3"},
     ],
     "card_backs": [
         {"id": "back_default", "name": "Классика Дым'Ок", "price": 0, "desc": "Стандартная рубашка 90-х."},
         {"id": "back_foil", "name": "Фольга кальяна", "price": 450, "desc": "Перфорированный серебряный блеск."},
         {"id": "back_pajama", "name": "Плюшевая пижама", "price": 600, "desc": "Фирменный стиль Жени Пакры."},
         {"id": "back_velvet", "name": "Королевский бархат", "price": 1100, "desc": "Глубокий бордо с золотой нитью."},
+        {"id": "back_top_gold", "name": "Золото Чемпиона Топ-3", "price": 0, "event_top": 3, "icon": "/game/assets/cosmetics/top_crown.png", "desc": "Награда за Топ-3 рейтинга ивента."},
     ],
     "vfx": [
         {"id": "vfx_default", "name": "Стандартный удар", "price": 0, "desc": "Классическая вспышка 90-х."},
         {"id": "vfx_fine", "name": "Чек «ШТРАФ!»", "price": 550, "desc": "Крит печатает чек с штрафом в ЗП."},
         {"id": "vfx_toxic", "name": "Ядовитый брызг", "price": 650, "desc": "Кислотные искры при каждом ударе."},
         {"id": "vfx_vhs", "name": "Глитч VHS-94", "price": 950, "desc": "Неоновый сбой плёнки при критах."},
+        {"id": "vfx_top_prism", "name": "Призма Чемпиона Топ-1", "price": 0, "event_top": 1, "icon": "/game/assets/cosmetics/top_vhs.png", "desc": "Радужный VHS-удар победителя ивента."},
     ],
 }

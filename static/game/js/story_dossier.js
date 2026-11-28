@@ -232,8 +232,60 @@ function positionTutorialUI() {
   }
 }
 
+const RAID_TUTORIAL_STEPS = [
+  {
+    id: "raid_intro",
+    mode: "ack",
+    target: "boss_intent",
+    pos: "bottom",
+    pointer: "МИРОВОЙ РЕЙД / АРХИВ",
+    title: "ШАГ 1/4 · ПРИСПЕШНИКИ И ФАЗЫ",
+    icons: [{ icon: "sword", label: "Приспешники" }, { icon: "shield", label: "5 Фаз босса" }],
+    body: "В мировом ивенте «Соня Сифилисная» (600 000 HP, общий пул чата) и в Архиве Владососа сначала идут 4–5 приспешников, а затем босс меняет фазу каждые 20% HP с новой механикой и артом!",
+    tip: "Тапни по портрету босса, чтобы посмотреть его текущие механики."
+  },
+  {
+    id: "raid_roulette",
+    mode: "ack",
+    target: "hand",
+    pos: "top",
+    pointer: "РУЛЕТКА И ПРЕДМЕТЫ",
+    title: "ШАГ 2/4 · РУЛЕТКА БОНУСОВ И ПРЕДМЕТЫ",
+    icons: [{ icon: "energy", label: "Рулетка" }, { icon: "rage", label: "Предметы" }],
+    body: "За победу над каждым приспешником открывается награда: выбери 1 из 3 предметов (реликвий) или покрути рулетку усилений! Все статы, предметы и прокачка карт сохраняются в БД.",
+    tip: "Все активные статы и предметы можно посмотреть по кнопке «Мои бонусы»."
+  },
+  {
+    id: "raid_artem",
+    mode: "ack",
+    target: "allies",
+    pos: "bottom",
+    pointer: "ГЕРОЙ РЕЙДА",
+    title: "ШАГ 3/4 · АРТЁМ, ПОХУИЗМ И СОЛО-ЧЕКПОЙНТ",
+    icons: [{ avatar: "/game/assets/chars/artem_hero.jpg", label: "Артём" }, { icon: "shield", label: "Сейв" }],
+    body: "В рейде Сони Артём доступен бесплатно всем участникам, а в Архиве Владососа прогресс сохраняется на сервере после каждого кента и фазы — можно выйти и продолжить позже!",
+    tip: "В мировой зачёт Сони идёт твой лучший урон за сутки (UTC+7)."
+  },
+  {
+    id: "raid_ult5",
+    mode: "ack",
+    target: "rage",
+    pos: "bottom",
+    pointer: "ФИНАЛЬНАЯ 5-Я ФАЗА",
+    title: "ШАГ 4/4 · УЛЬТА В 5-Й ФАЗЕ И НАГРАДЫ",
+    icons: [{ icon: "rage", label: "Ульта ×1.5" }, { icon: "poop", label: "Топ-3 Косметика" }],
+    body: "В 5-й фазе Сони Ульта «МНЕ СУПЕР ПОХУЙ» даёт следующий урон ×1.5 и Стан! По итогам ивента Топ-1 и Топ-3 рейтинга получают эксклюзивные рамки, титулы, рубашку и крит-VFX.",
+    tip: "Удачи в бою! Нажми «ДОБИВАЙ!», чтобы закрыть подсказку."
+  }
+];
+
+function getActiveTutorialSteps() {
+  if (state && state.mode === "raid") return RAID_TUTORIAL_STEPS;
+  return (CONFIG && CONFIG.tutorial) || [];
+}
+
 function renderTutorialStep() {
-  const steps = (CONFIG && CONFIG.tutorial) || [];
+  const steps = getActiveTutorialSteps();
   const inBattle = !!(screens.battle && screens.battle.classList.contains("active"));
   if (!steps.length || !inBattle) {
     closeTutorial(false);
@@ -275,7 +327,8 @@ function renderTutorialStep() {
 }
 
 function openTutorial(startIdx = 0) {
-  if (!CONFIG || !CONFIG.tutorial || !CONFIG.tutorial.length) return;
+  const steps = getActiveTutorialSteps();
+  if (!steps.length) return;
   if (!screens.battle || !screens.battle.classList.contains("active")) {
     startNewRun(true);
     return;
@@ -287,7 +340,7 @@ function openTutorial(startIdx = 0) {
 
 function advanceTutorial(expectedId) {
   if (!tutActive) return;
-  const steps = (CONFIG && CONFIG.tutorial) || [];
+  const steps = getActiveTutorialSteps();
   const cur = steps[tutStepIdx];
   if (!cur || cur.id !== expectedId) return;
   if (tutStepIdx >= steps.length - 1) {
@@ -411,9 +464,17 @@ function renderDossier() {
     tb.classList.toggle("active", tb.dataset.dossierTab === dossierTab);
   });
   list.innerHTML = "";
-  if (dossierTab === "raid" && CONFIG.raid_event) {
-    const rev = CONFIG.raid_event;
+  if ((dossierTab === "raid" || dossierTab === "archive")) {
+    const rev = dossierTab === "archive"
+      ? ((CONFIG.raid_events || []).find((e) => e.id === "vlad_husband") || null)
+      : CONFIG.raid_event;
+    if (!rev) {
+      list.innerHTML = `<div class="muted">Данные ивента не найдены.</div>`;
+      return;
+    }
     const boss = rev.boss;
+    const maxHpDefault = (rev.solo_config && rev.solo_config.hp) || (RAID_STATE && RAID_STATE.max_hp) || 600000;
+    const bossLabel = rev.id === "vlad_husband" ? `${boss.name} (Хаванов)` : boss.name;
     if (boss) {
       const phases = boss.phases || [];
       const p0 = phases[0] || {};
@@ -422,8 +483,8 @@ function renderDossier() {
       bossDiv.innerHTML = `
         <img src="${escHtml(boss.art)}" onerror="this.src='/game/assets/card_back.jpg'" alt="${escHtml(boss.name)}" />
         <div class="dossier-meta">
-          <div><strong>${escHtml(boss.name)} (Хаванов)</strong><span class="rating-chip">${boss.rating || 20}/10</span></div>
-          <div style="color:#d8b870;margin:2px 0;">${escHtml(boss.rating_label || "Босс ивента")} · 5 фаз (${(RAID_STATE && RAID_STATE.max_hp || 500000).toLocaleString("ru-RU")} HP)</div>
+          <div><strong>${escHtml(bossLabel)}</strong><span class="rating-chip">${boss.rating || 20}/10</span></div>
+          <div style="color:#d8b870;margin:2px 0;">${escHtml(boss.rating_label || "Босс ивента")} · 5 фаз (${maxHpDefault.toLocaleString("ru-RU")} HP)</div>
           <div class="muted">${escHtml(boss.bio || "")}</div>
         </div>
       `;

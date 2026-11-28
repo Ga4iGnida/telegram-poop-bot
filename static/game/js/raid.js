@@ -177,9 +177,9 @@ function getRaidDailyHintText() {
 function countActiveRaidBonuses() {
   if (!state || !state.raid) return 0;
   const histLen = (state.raid.rouletteHistory || []).length;
-  const extraLen = (state.raid.extraCards || []).length;
+  const itemsLen = (state.items || []).length;
   const upgLen = Object.values(state.cardLevels || {}).filter((lv) => lv > 1).length;
-  return histLen + extraLen + upgLen;
+  return histLen + itemsLen + upgLen;
 }
 
 function openRaidBonusesModal() {
@@ -220,11 +220,20 @@ function openRaidBonusesModal() {
     .filter(([cid, lv]) => lv > 1 && CONFIG.cards && CONFIG.cards[cid])
     .map(([cid, lv]) => `<span class="bonus-card-pill is-lvl">${escHtml(CONFIG.cards[cid].name)} +${lv - 1}</span>`);
 
-  const extraCounts = {};
-  (r.extraCards || []).forEach((cid) => { extraCounts[cid] = (extraCounts[cid] || 0) + 1; });
-  const extraChips = Object.entries(extraCounts)
-    .filter(([cid]) => CONFIG.cards && CONFIG.cards[cid])
-    .map(([cid, cnt]) => `<span class="bonus-card-pill">+${escHtml(CONFIG.cards[cid].name)}${cnt > 1 ? ` x${cnt}` : ""}</span>`);
+  const itemPool = (CONFIG && Array.isArray(CONFIG.items)) ? CONFIG.items : [];
+  const itemCounts = {};
+  (state.items || []).forEach((it) => {
+    const id = typeof it === "string" ? it : (it && it.id);
+    if (id) itemCounts[id] = (itemCounts[id] || 0) + 1;
+  });
+  const itemPills = Object.entries(itemCounts).map(([id, cnt]) => {
+    const def = itemPool.find((x) => x.id === id) || { id, name: id, desc: "" };
+    const art = def.art || `/game/assets/items/item_${id}.png`;
+    return `<span class="raid-bonus-item-pill" title="${escHtml(def.desc || "")}">
+      <img src="${escHtml(art)}" onerror="this.style.display='none'" alt="" />
+      <span><b>${escHtml(def.name)}</b>${cnt > 1 ? ` x${cnt}` : ""}</span>
+    </span>`;
+  });
 
   box.innerHTML = `
     <div>
@@ -242,8 +251,8 @@ function openRaidBonusesModal() {
       <div class="bonus-chips-wrap">${upgChips.length ? upgChips.join("") : '<span class="muted">Карты ещё не улучшались.</span>'}</div>
     </div>
     <div>
-      <div class="bonus-section-title">ДОБАВЛЕННЫЕ В ИВЕНТЕ КАРТЫ (${(r.extraCards || []).length})</div>
-      <div class="bonus-chips-wrap">${extraChips.length ? extraChips.join("") : '<span class="muted">Доп. карты ещё не выбраны.</span>'}</div>
+      <div class="bonus-section-title">ПРЕДМЕТЫ ЗАХОДА (${(state.items || []).length})</div>
+      <div class="bonus-chips-wrap">${itemPills.length ? itemPills.join("") : '<span class="muted">Предметы ещё не выбраны.</span>'}</div>
     </div>
   `;
   modal.classList.remove("hidden");

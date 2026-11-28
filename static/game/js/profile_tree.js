@@ -95,7 +95,7 @@ function renderProfileScreen() {
           <strong>${escHtml(PLAYER.display_name || "Игрок")}</strong>
           <span class="meta-chip meta-chip-lv">Ур. ${p.level}</span>
         </div>
-        <div class="profile-title-txt">${escHtml(selTitle.name)} · ID: <code>${p.user_id}</code>
+        <div class="profile-title-txt"><span class="profile-title-badge ${escHtml(selTitle.css_class || "")}">${escHtml(selTitle.name)}</span> · ID: <code>${p.user_id}</code>
           <button id="btn-copy-uid" class="btn-small">Копир.</button>
         </div>
         <div class="menu-xp-wrap profile-xp-bar"><div class="menu-xp-fill" style="width:${xpPct}%"></div><span>${p.xp_next > 0 ? `${p.xp} / ${p.xp_next} XP` : "MAX LEVEL"}</span></div>
@@ -565,7 +565,7 @@ function renderProfileWardrobe(body, p, mc) {
         <div>
           <div class="muted">Предпросмотр косметики</div>
           <strong>${escHtml(PLAYER.display_name || "Игрок")}</strong>
-          <div class="profile-title-txt">${escHtml(selTitle.name)}</div>
+          <div class="profile-title-txt"><span class="profile-title-badge ${escHtml(selTitle.css_class || "")}">${escHtml(selTitle.name)}</span></div>
           <div class="muted">Рамка: ${escHtml(selFrame.name)} · Эффект: ${escHtml(selVfx.name)}</div>
         </div>
       </div>
@@ -584,13 +584,16 @@ function renderProfileWardrobe(body, p, mc) {
       const isOwned = owned.has(it.id);
       const isSel = selected[slot] === it.id;
       const swatch = slot === "frames" ? `<span class="cos-swatch ${escHtml(it.css_class || "")}"></span>`
-        : slot === "card_backs" ? `<span class="cos-swatch ${escHtml(it.id)}"></span>` : "";
+        : slot === "card_backs" ? `<span class="cos-swatch ${escHtml(it.id)}"></span>`
+        : it.icon ? `<img class="px-ico-sm" src="${escHtml(it.icon)}" alt="" />` : "";
+      const actBtn = isSel ? `<button class="btn-small btn-cos-act" data-slot="${slot}" data-cid="${it.id}">НАДЕТО</button>`
+        : isOwned ? `<button class="btn-small btn-cos-act" data-slot="${slot}" data-cid="${it.id}">НАДЕТЬ</button>`
+        : it.event_top ? `<span class="meta-chip meta-chip-tug">ТОП-${it.event_top} ИВЕНТА</span>`
+        : `<button class="btn-small btn-cos-act" data-slot="${slot}" data-cid="${it.id}">КУПИТЬ (${it.price})</button>`;
       html += `<div class="cosmetic-card ${isSel ? "is-selected" : ""}">
         <div class="cos-head">${swatch}<strong>${escHtml(it.name)}</strong></div>
         <div class="muted">${escHtml(it.desc)}</div>
-        <button class="btn-small btn-cos-act" data-slot="${slot}" data-cid="${it.id}">
-          ${isSel ? "НАДЕТО" : isOwned ? "НАДЕТЬ" : `КУПИТЬ (${it.price})`}
-        </button>
+        ${actBtn}
       </div>`;
     });
     html += `</div></div>`;
@@ -600,6 +603,7 @@ function renderProfileWardrobe(body, p, mc) {
   if (vfxBtn) {
     vfxBtn.onclick = () => {
       sfx("crit");
+      if (typeof playAnimeFX === "function") playAnimeFX("crit", "app", { label: selVfx.name });
       if (typeof showToast === "function") showToast(`КРИТ · ${selVfx.name}`, "stamp");
     };
   }

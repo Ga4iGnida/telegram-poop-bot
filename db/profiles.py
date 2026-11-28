@@ -337,6 +337,8 @@ def handle_cosmetic_action(user_id: int, slot: str, cosmetic_id: str) -> dict:
     owned = list(prof["owned_cosmetics"])
     bal = prof["tugriki"]
     if cosmetic_id not in owned:
+        if item.get("event_top"):
+            return {"ok": False, "error": f"Эксклюзив Топ-{item['event_top']} по итогам ивента"}
         price = int(item.get("price", 0))
         if bal < price:
             return {"ok": False, "error": f"Нужно {price} Тугриков"}

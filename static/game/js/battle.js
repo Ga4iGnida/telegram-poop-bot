@@ -444,7 +444,9 @@ function renderSummons() {
       if (summonTagVal(s, "steal_shield")) tags.push("Кража щита");
     }
     const glyph = ((s.name || "?").trim().slice(0, 1) || "?").toUpperCase();
-    return `<div class="summon-chip${enemy ? " is-enemy" : ""}${taunt ? " is-taunt" : ""}"><span class="summon-portrait">${escHtml(glyph)}</span>${taunt ? `<span class="summon-shield" title="Таунт">${ico("shield", "px-ico-sm")}</span>` : ""}<span class="summon-name">${escHtml(s.name)}</span><span class="summon-stats">${s.atk}/${Math.max(0, s.hp)}</span><span class="summon-tags">${tags.join(" · ")}</span></div>`;
+    const sumArt = `/game/assets/summons/sum_${s.id}.png`;
+    const portHtml = `<img class="summon-portrait-img" src="${escHtml(sumArt)}" onerror="this.outerHTML='<span class=\\'summon-portrait\\'>${escHtml(glyph)}</span>'" alt="" />`;
+    return `<div class="summon-chip${enemy ? " is-enemy" : ""}${taunt ? " is-taunt" : ""}">${portHtml}${taunt ? `<span class="summon-shield" title="Таунт">${ico("shield", "px-ico-sm")}</span>` : ""}<span class="summon-name">${escHtml(s.name)}</span><span class="summon-stats">${s.atk}/${Math.max(0, s.hp)}</span><span class="summon-tags">${tags.join(" · ")}</span></div>`;
   };
   bar.innerHTML = player.map((s) => chip(s, false)).join("") + enemies.map((s) => chip(s, true)).join("");
 }
@@ -2745,7 +2747,7 @@ function openRewardScreen(defeatedEnemy, earned, opts = {}) {
       const btn = document.createElement("button");
       btn.className = "reward-choice item-choice";
       btn.innerHTML = `
-        <div class="item-tag">ПРЕДМЕТ</div>
+        <img class="item-reward-ico" src="${escHtml(item.art || `/game/assets/items/item_${item.id}.png`)}" onerror="this.style.display='none'" alt="" />
         <div>
           <strong>${escHtml(item.name || item.id)}</strong>
           <div class="muted">${escHtml(item.desc || "")}</div>
@@ -3223,14 +3225,14 @@ function renderBattle() {
   const deckMini = typeof document.querySelector === "function" ? document.querySelector(".deck-back-mini") : null;
   if (deckMini) {
     const backId = (META && META.profile && META.profile.selected_cosmetics && META.profile.selected_cosmetics.card_backs) || "back_default";
-    deckMini.classList.remove("back_default", "back_foil", "back_pajama", "back_velvet");
+    deckMini.classList.remove("back_default", "back_foil", "back_pajama", "back_velvet", "back_top_gold");
     deckMini.classList.add(backId);
   }
   const heroBox = $("hero-portrait-box");
   if (heroBox && META && META.profile && META.profile.selected_cosmetics) {
     const cosFrames = (CONFIG && CONFIG.meta_config && CONFIG.meta_config.cosmetics && CONFIG.meta_config.cosmetics.frames) || [];
     const fr = cosFrames.find((f) => f.id === META.profile.selected_cosmetics.frames);
-    heroBox.classList.remove("frame-default", "frame-biysk", "frame-neon", "frame-toxic", "frame-straponessa", "frame-gold");
+    heroBox.classList.remove("frame-default", "frame-biysk", "frame-neon", "frame-toxic", "frame-straponessa", "frame-gold", "frame-top-crown", "frame-top-vhs");
     if (fr && fr.css_class) heroBox.classList.add(fr.css_class);
   }
   if ($("btn-hand-sort")) {

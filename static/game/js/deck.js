@@ -481,18 +481,30 @@ function renderDeckLoadoutBox() {
   const heroObj = CONFIG.heroes[activeHero] || CONFIG.hero;
   const uNames = (heroObj.unique_cards || []).map((c) => c.name).join(", ");
 
-  let html = `<div class="loadout-row"><span class="loadout-lbl">ГГ:</span><div class="loadout-chips">`;
+  let html = `<div class="loadout-row"><span class="loadout-lbl">Главный герой:</span><div class="loadout-hero-grid">`;
   Object.values(CONFIG.heroes).forEach((h) => {
     const isUnl = unlocked.has(h.id);
     const isAct = h.id === activeHero;
-    html += `<button type="button" class="loadout-chip ${isAct ? "is-active" : ""} ${!isUnl ? "is-locked" : ""}" data-lhero="${h.id}" ${!isUnl ? "disabled" : ""}>${escHtml(h.name)}${!isUnl ? " (Замок)" : ""}</button>`;
+    html += `<button type="button" class="loadout-unit-card ${isAct ? "is-active" : ""} ${!isUnl ? "is-locked" : ""}" data-lhero="${h.id}" ${!isUnl ? "disabled" : ""}>
+      <img src="${escHtml(h.avatar)}" alt="" />
+      <div class="loadout-unit-meta">
+        <strong>${escHtml(h.name)}</strong>
+        <span>${isAct ? "Выбран" : isUnl ? "Доступен" : "Закрыт"}</span>
+      </div>
+    </button>`;
   });
-  html += `</div></div><div class="loadout-row"><span class="loadout-lbl">Напарники (2):</span><div class="loadout-chips">`;
+  html += `</div></div><div class="loadout-row"><span class="loadout-lbl">Напарники (выбери 2 · тап меняет слот):</span><div class="loadout-ally-grid">`;
   Object.values(CONFIG.allies || {}).forEach((al) => {
     if (al.id === activeHero) return;
     const isSel = activeAllies.includes(al.id);
     const alLv = (alliesMeta[al.id] && alliesMeta[al.id].level) || 1;
-    html += `<button type="button" class="loadout-chip ${isSel ? "is-active" : ""}" data-lally="${al.id}">${escHtml(al.name)} (Ур.${alLv})</button>`;
+    html += `<button type="button" class="loadout-unit-card ${isSel ? "is-active" : ""}" data-lally="${al.id}">
+      <img src="${escHtml(al.avatar)}" alt="" />
+      <div class="loadout-unit-meta">
+        <strong>${escHtml(al.name)}</strong>
+        <span>Ур.${alLv}${isSel ? " · В отряде" : ""}</span>
+      </div>
+    </button>`;
   });
   html += `</div></div><div class="muted loadout-uniques">Уник. карты ГГ: <b>${escHtml(uNames || "—")}</b> · Пассивка: ${escHtml((heroObj.passive && heroObj.passive.desc) || "")}</div>`;
   box.innerHTML = html;

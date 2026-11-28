@@ -422,9 +422,29 @@ function playAnimeFX(kind, layerId = "boss-float-layer", opts = {}) {
       break;
     case "crit": {
       const selVfx = (META && META.profile && META.profile.selected_cosmetics && META.profile.selected_cosmetics.vfx) || "vfx_default";
-      const critColor = selVfx === "vfx_toxic" ? "#4fe378" : selVfx === "vfx_vhs" ? "#ff3df5" : selVfx === "vfx_fine" ? "#ff6b4a" : "#ffd24d";
-      if (selVfx === "vfx_fine") spawnCallout(layer, "ЧЕК: ШТРАФ!", "#ff6b4a");
-      else if (selVfx === "vfx_vhs") triggerAnim($("app"), "anime-vhs-glitch");
+      const colorMap = {
+        vfx_toxic: "#4fe378",
+        vfx_vhs: "#ff3df5",
+        vfx_fine: "#ff6b4a",
+        vfx_top_prism: "#00f5d4",
+      };
+      const critColor = colorMap[selVfx] || "#ffd24d";
+      if (selVfx === "vfx_fine") {
+        spawnCallout(layer, "ЧЕК: ШТРАФ!", "#ff6b4a");
+        spawnParticles(layer, 12, "px-spark", { color: "#fff3d6", spread: true, dist: 56, dur: 480 });
+      } else if (selVfx === "vfx_toxic") {
+        spawnCallout(layer, "КИСЛОТНЫЙ КРИТ!", "#4fe378");
+        spawnParticles(layer, 14, "px-poison", { color: "#4fe378", spread: true, dist: 58, dur: 520 });
+      } else if (selVfx === "vfx_vhs") {
+        spawnCallout(layer, "VHS СБОЙ!", "#ff3df5");
+        triggerAnim($("app"), "anime-vhs-glitch");
+        flashScreenOverlay("anime-speedlines", 300);
+      } else if (selVfx === "vfx_top_prism") {
+        spawnCallout(layer, "ПРИЗМА ТОП-1!", "#00f5d4");
+        spawnSlash(layer, 0, false);
+        spawnParticles(layer, 14, "px-spark", { color: "#ff3df5", spread: true, dist: 62, dur: 540 });
+        triggerAnim($("app"), "anime-vhs-glitch");
+      }
       spawnSlash(layer, -34, false);
       setTimeout(() => spawnSlash(layer, 32, false), 45);
       spawnShockwave(layer, critColor);
@@ -433,7 +453,7 @@ function playAnimeFX(kind, layerId = "boss-float-layer", opts = {}) {
       if (!prefersReducedMotion()) {
         if (document.body && typeof document.body.appendChild === "function") {
           const frame = document.createElement("div");
-          frame.className = "crit-frame";
+          frame.className = `crit-frame crit-${selVfx}`;
           frame.style.borderColor = critColor;
           document.body.appendChild(frame);
           setTimeout(() => frame.remove(), 260);

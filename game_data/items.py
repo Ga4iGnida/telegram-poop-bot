@@ -72,3 +72,6 @@ ITEMS = [
         "effects": {"energy_every_3": 1},
     },
 ]
+
+for _it in ITEMS:
+    _it["art"] = f"/game/assets/items/item_{_it['id']}.png"
