@@ -389,15 +389,15 @@ def award_run_rewards(
         # финальный full clear — иначе умереть на этапе 11 = 0 Тугриков за весь забег.
         raw_tug = int(STORY_TUGRIKI_BY_STAGE.get(max(1, int(stage)), 80)) if (won or battle_won) else 0
     elif mode == "endless":
-        raw_tug = max(20, int(endless_wave or stage) * 28)
+        raw_tug = max(12, int(endless_wave or stage) * 15)
     elif mode in ("event_active", "event_archive"):
-        raw_tug = max(40, int(round((max(0, damage) ** 0.55) * 4.5)))
+        raw_tug = max(20, int(round((max(0, damage) ** 0.55) * 2.4)))
     else:
-        raw_tug = 25
+        raw_tug = 15
     gained_tugriki = max(0, int(round(raw_tug * coef * (1.0 + float(t_stats.get("tugriki_pct", 0.0))) * (1.0 + max(0.0, min(0.2, float(fork_tug_pct or 0.0)))))))
     # Бесконечный рогалик: сундук Тугриков за босса круга (узел 5, каждые 5 волн).
     if mode == "endless" and battle_won and enemy_kind == "boss":
-        gained_tugriki += min(600, 20 * max(1, int(endless_wave or 1)))
+        gained_tugriki += min(320, 12 * max(1, int(endless_wave or 1)))
 
     xp = prof["xp"] + gained_xp
     lv = prof["level"]

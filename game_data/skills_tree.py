@@ -26,7 +26,7 @@ def damage_to_xp(damage: int, mode: str = "story") -> int:
     if dmg <= 0:
         return 0
     coef = float(MODE_COEFFICIENTS.get(mode, 1.0))
-    return max(1, int(round(coef * 14.0 * (dmg ** 0.72))))
+    return max(1, int(round(coef * 7.5 * (dmg ** 0.72))))
 
 
 def xp_to_next_level(level: int) -> int:

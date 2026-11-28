@@ -130,19 +130,19 @@ def test_story_reward_table_and_first_clear(isolated_db):
     uid = 777006
     database.award_run_rewards(uid, damage=500, mode="story", won=True, stage=1)
     prof = database.get_or_create_meta_profile(uid)
-    assert prof["tugriki"] == 80, "Stage 1 win must pay 80 Tugriki"
+    assert prof["tugriki"] == 45, "Stage 1 win must pay 45 Tugriki"
     assert prof["stats"]["story_wins"] == 1
 
     database.award_run_rewards(uid, damage=500, mode="story", won=True, stage=2)
-    assert database.get_or_create_meta_profile(uid)["tugriki"] == 175, "Stage 2 must add 95"
+    assert database.get_or_create_meta_profile(uid)["tugriki"] == 97, "Stage 2 must add 52"
 
     database.award_run_rewards(uid, damage=500, mode="story", won=True, stage=8)
     prof = database.get_or_create_meta_profile(uid)
-    assert prof["tugriki"] == 175 + 240 + 600, "First stage-8 clear must add +600"
+    assert prof["tugriki"] == 97 + 135 + 600, "First stage-8 clear must add +600"
     assert prof["story_cleared_tanya"]
 
     database.award_run_rewards(uid, damage=500, mode="story", won=True, stage=8)
-    assert database.get_or_create_meta_profile(uid)["tugriki"] == 175 + 240 + 600 + 240, "No second first-clear bonus"
+    assert database.get_or_create_meta_profile(uid)["tugriki"] == 97 + 135 + 600 + 135, "No second first-clear bonus"
 
 
 def test_act2_finale_grants_ap_once(isolated_db):
