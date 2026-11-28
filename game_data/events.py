@@ -641,6 +641,15 @@ RAID_EVENT_SONYA = {
     },
 }
 
+# Соло-архив Сони: 1 800 HP босса, 4 кента и та же награда за закрытие, что у Владика.
+RAID_EVENT_SONYA["solo_config"] = {
+    "hp": 1800,
+    "kent_count": 4,
+    "clear_tugriki": 700,
+    "solo_win_metric": "sonya_solo_wins",
+    "min_boss_hp": 0,
+}
+
 RAID_EVENTS = {
     "vlad_husband": RAID_EVENT,
     "sonya_syphilis": RAID_EVENT_SONYA,

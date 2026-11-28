@@ -179,6 +179,15 @@ def test_active_event_is_sonya_after_migration(isolated_db):
     assert database.get_active_event_id() == "sonya_syphilis"
 
 
+def test_sonya_archive_is_replayable_solo(isolated_db):
+    from game_data import RAID_EVENTS
+
+    for eid, cfg in RAID_EVENTS.items():
+        solo = cfg.get("solo_config") or {}
+        assert int(solo.get("hp") or 0) > 0, f"{eid}: соло-перепрохождение не запустится"
+        assert int(solo.get("kent_count") or 0) == len(cfg.get("kents") or []), eid
+
+
 def test_events_hub_payload(isolated_db, monkeypatch):
     _seed_vlad_participants()
     uid = 990004
