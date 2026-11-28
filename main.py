@@ -714,7 +714,8 @@ async def cmd_start(message: types.Message, state: FSMContext):
                 "🔔 <b>Уведомления об обновах включены!</b>\n"
                 "Теперь бот сможет писать тебе в ЛС, когда выходят новые ивенты и апдейты. Жми кнопку ниже, чтобы ворваться в игру:"
             )
-            await _send_game_card(message.chat.id)
+            if payload == "game":
+                await _send_game_card(message.chat.id)
             await message.reply(text, reply_markup=build_game_reply_markup(message.from_user, private=True))
         else:
             sent = await message.reply("👋 Привет! Я бот-реактор 💩. Для запуска игры используй <code>/game</code> или <code>/top</code>, управление ботом доступно только владельцу.")
