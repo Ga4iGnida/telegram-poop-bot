@@ -327,14 +327,8 @@ RAID_EVENT = {
     },
 }
 
-# Соло-архив: 1 800 HP босса и 5 кентов вместо мирового пула на 500 000.
-RAID_EVENT["solo_config"] = {
-    "hp": 1800,
-    "kent_count": 5,
-    "clear_tugriki": 700,
-    "solo_win_metric": "vlad_solo_wins",
-    "min_boss_hp": 0,
-}
+# Легаси-метрика достижения «соло Владика»; остальное добирается общим дефолтом.
+RAID_EVENT["solo_config"] = {"solo_win_metric": "vlad_solo_wins"}
 
 RAID_EVENT_SONYA = {
     "id": "sonya_syphilis",
@@ -641,18 +635,31 @@ RAID_EVENT_SONYA = {
     },
 }
 
-# Соло-архив Сони: 1 800 HP босса, 4 кента и та же награда за закрытие, что у Владика.
-RAID_EVENT_SONYA["solo_config"] = {
+# Соло-метрика Сони; остальное добирается общим дефолтом ниже.
+RAID_EVENT_SONYA["solo_config"] = {"solo_win_metric": "sonya_solo_wins"}
+
+# Общий соло-архив: используется, если у ивента нет своего solo_config.
+# kent_count берётся из состава ивента; любой ключ можно переопределить в событии.
+DEFAULT_SOLO_CONFIG = {
     "hp": 1800,
-    "kent_count": 4,
     "clear_tugriki": 700,
-    "solo_win_metric": "sonya_solo_wins",
     "min_boss_hp": 0,
 }
+
+
+def build_solo_config(cfg: dict) -> dict:
+    solo = dict(DEFAULT_SOLO_CONFIG)
+    solo.update(cfg.get("solo_config") or {})
+    solo.setdefault("kent_count", len(cfg.get("kents") or []))
+    cfg["solo_config"] = solo
+    return solo
+
 
 RAID_EVENTS = {
     "vlad_husband": RAID_EVENT,
     "sonya_syphilis": RAID_EVENT_SONYA,
 }
+for _event_cfg in RAID_EVENTS.values():
+    build_solo_config(_event_cfg)
 
 

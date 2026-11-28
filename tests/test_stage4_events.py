@@ -179,13 +179,36 @@ def test_active_event_is_sonya_after_migration(isolated_db):
     assert database.get_active_event_id() == "sonya_syphilis"
 
 
-def test_sonya_archive_is_replayable_solo(isolated_db):
+def test_all_raid_events_get_solo_config(isolated_db):
     from game_data import RAID_EVENTS
 
     for eid, cfg in RAID_EVENTS.items():
         solo = cfg.get("solo_config") or {}
         assert int(solo.get("hp") or 0) > 0, f"{eid}: соло-перепрохождение не запустится"
         assert int(solo.get("kent_count") or 0) == len(cfg.get("kents") or []), eid
+
+
+def test_solo_config_defaults_when_event_has_none(isolated_db):
+    from game_data.events import DEFAULT_SOLO_CONFIG, build_solo_config
+
+    cfg = {"kents": [{"id": "a"}, {"id": "b"}]}
+    solo = build_solo_config(cfg)
+    assert solo["hp"] == DEFAULT_SOLO_CONFIG["hp"]
+    assert solo["clear_tugriki"] == DEFAULT_SOLO_CONFIG["clear_tugriki"]
+    assert solo["kent_count"] == 2
+    assert "solo_win_metric" not in solo
+    assert cfg["solo_config"] == solo
+
+
+def test_solo_config_keeps_event_overrides(isolated_db):
+    from game_data.events import build_solo_config
+
+    cfg = {"kents": [{}], "solo_config": {"hp": 2500, "clear_tugriki": 100}}
+    solo = build_solo_config(cfg)
+    assert solo["hp"] == 2500
+    assert solo["clear_tugriki"] == 100
+    assert solo["kent_count"] == 1
+    assert solo["min_boss_hp"] == 0
 
 
 def test_events_hub_payload(isolated_db, monkeypatch):
