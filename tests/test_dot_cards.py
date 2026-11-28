@@ -40,6 +40,7 @@ const prelude = [
   'function spawnFloat(){} function playAnimeFX(){} function sfx(){} function logMsg(){}',
   'function triggerAnim(){} function shakeBoss(){} function shakeApp(){} function flashScreenOverlay(){}',
   'function maybeSpawnEnemyBark(){}',
+  'function haptic(){ return false; }', // тильда вибрации: заглушка (используется applySynergyBonus)
   'function checkBattleOutcome(){ return false; }',
   'function escHtml(s){ return String(s == null ? "" : s); }',
   'function ico(){ return ""; }',
@@ -183,6 +184,33 @@ run("state.boss.max_hp = 1000; state.boss.mechanics = [{ id: 'hm_start_shield', 
 run('applyEnemyInitialMechanics(state.boss)');
 out.startShield = run('state.boss.block');
 
+// 15. Синергия «Спизженный факт»: бонус урона не перекачивает АТК-таланты/крит повторно (direct:false).
+reset();
+run('state.boss.max_hp = 100000; state.boss.hp = 100000');
+run('CONFIG.synergies = [{ a: "fact", b: "steal_plates", name: "Спизженный факт", bonus: { dmg_mult: 1.5, vuln: 2 } }]');
+run('META.talents.computed_stats = { atk_pct: 9, synergy_dmg_pct: 1.0 }');
+run('state.hero.energy = 9');
+run('Math.random = function () { return 0.99; }'); // фиксируем: без критов и рандома
+play('fact');
+out.synBefore = run('state.totalDamage');
+play('steal_plates');
+out.synAfter = run('state.totalDamage');
+
+// 16. Соня: уникальный «Пробив 60% Щита» — Щит ГГ держит только 40%.
+reset();
+run("state.boss.mechanics = [{ id: 'sonya_pierce_60', val: 0.6 }]");
+run('state.hero.block = 100; state.hero.hp = 100');
+run('Math.random = function () { return 0.99; }');
+run('dealDamageToHero(30)');
+out.pierce60 = run('[state.hero.block, state.hero.hp]');
+
+// 16b. Старый p5_pierce_35 (другой ивент-босс) не сломан: щит держит 65%.
+reset();
+run("state.boss.mechanics = [{ id: 'p5_pierce_35', val: 0.35 }]");
+run('state.hero.block = 100; state.hero.hp = 100');
+run('dealDamageToHero(100)');
+out.pierce35 = run('[state.hero.block, state.hero.hp]');
+
 process.stdout.write('DOTCARD_RESULT:' + JSON.stringify(out) + '\n');
 """
 
@@ -195,6 +223,7 @@ def _cards_subset():
         "lightning_girlyanda", "lightning_probok", "lightning_fen",
         "lightning_perenapryazhenie", "lightning_chajnik",
         "kasik_ok_opta", "leg_chumnoy_prigovor", "nochnaya_smena_12_chasov",
+        "fact", "steal_plates",
     ]
     return {
         cid: {
@@ -314,6 +343,25 @@ def test_punish_full_hand(res):
 
 def test_start_shield(res):
     assert res["startShield"] == 120, res["startShield"]
+
+
+def test_synergy_bonus_not_double_dipped(res):
+    # «Спизженный факт» (fact + steal_plates) при fat АТК-таланте: бонус синергии
+    # не должен повторно умножать таланты/крит. Основной удар steal_plates:
+    # round(9 * (1 + atk_pct 9)) = 90, комбо +5% → 95; бонус ≤ round(95 * 0.5 * 2) = 95.
+    before, after = res["synBefore"], res["synAfter"]
+    assert after - before <= 190, (before, after)
+
+
+def test_sonya_pierce_60_shield_keep(res):
+    # Уникальная механика Сони: пробивает 60% Щита → из 100 Щита работает 40.
+    # Удар 30: блок съедает 30 (лимит 40), HP целы.
+    assert res["pierce60"] == [70, 100], res["pierce60"]
+
+
+def test_p5_pierce_35_other_boss_unbroken(res):
+    # Пробив 35% (другой ивент-босс): удар 100 сквозь щит 100 → 65 в щит, 35 в HP.
+    assert res["pierce35"] == [35, 65], res["pierce35"]
 
 
 # --- Данные карт и модов ---

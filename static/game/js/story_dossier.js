@@ -23,7 +23,7 @@ function typeStoryText(el, text) {
       storyTypeTimer = null;
       el.textContent = str;
     }
-  }, 20);
+  }, VIS(20));
 }
 
 function renderStoryLinesHtml(lines) {
@@ -758,8 +758,8 @@ function spawnCrownBurst(count = 24) {
     const dy = Math.round(Math.sin(angle) * dist);
     const rot = Math.round((Math.random() - 0.5) * 540);
     const sc = (0.85 + Math.random() * 0.85).toFixed(2);
-    const dur = (1.4 + Math.random() * 1.1).toFixed(2);
-    const delay = (Math.random() * 0.45).toFixed(2);
+    const dur = ((VIS(1400) + Math.random() * VIS(1100)) / 1000).toFixed(2);
+    const delay = ((Math.random() * VIS(450)) / 1000).toFixed(2);
     img.style.cssText = `--dx:${dx}px;--dy:${dy}px;--rot:${rot}deg;--sc:${sc};--dur:${dur}s;animation-delay:${delay}s;`;
     layer.appendChild(img);
   }
@@ -807,7 +807,7 @@ function openRaidVictoryModal() {
   if (typeof setInterval === "function") {
     crownBurstTimer = setInterval(() => {
       if (!modal.classList.contains("hidden")) spawnCrownBurst(22);
-    }, 2100);
+    }, VIS(2100));
   }
 }
 
@@ -1115,6 +1115,13 @@ function chooseForkPath(path) {
 
 function grantForkItem(floor) {
   if (!Array.isArray(state.items)) state.items = [];
+  // Кап предметов за забег (баланс-патч): на полном рюкзаке даём хил вместо реликвии.
+  if (state.items.length >= 14) {
+    const heal = Math.max(4, Math.round((state.hero && state.hero.maxHp || 80) * 0.1));
+    state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + heal);
+    logMsg(`Рюкзак полон: вместо предмета +${heal} HP.`);
+    return;
+  }
   const items = ((CONFIG && CONFIG.items) || []).slice();
   const minRank = ITEM_RARITY_RANK[floor] || 0;
   const eligible = items.filter((it) => (ITEM_RARITY_RANK[it.rarity] || 0) >= minRank);

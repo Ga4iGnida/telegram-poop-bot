@@ -571,7 +571,9 @@ function applySynergyBonus(bonus) {
     const totalDmg = (state._dmgTally && state._dmgTally.total) || 0;
     const extra = Math.round(totalDmg * (Number(bonus.dmg_mult) - 1) * synMul);
     if (extra > 0) {
-      const dealt = dealDamageToBoss(extra, { pierce: !!bonus.pierce, direct: true });
+      // direct:false — иначе бонус повторно умножает АТК-таланты/крит/Ярость на себя
+      // («+50% урона» разрасталось в тысячи HP за удар).
+      const dealt = dealDamageToBoss(extra, { pierce: !!bonus.pierce, direct: false });
       parts.push(`+${dealt} ур.`);
     }
   }
@@ -1107,6 +1109,8 @@ function dealDamageToHero(rawDmg, { pierceHalf = false, pierce = false } = {}) {
     healBossHp(b, heal);
     spawnFloat("boss-float-layer", `+${heal} HP`, "heal");
   }
+  const sonPierce = getBossMechVal(b, "sonya_pierce_60");
+  if (sonPierce) shieldKeep = Math.min(shieldKeep, 1 - Number(sonPierce));
 
   triggerAnim($("boss-portrait-box"), "anime-boss-pounce");
 
@@ -1250,7 +1254,7 @@ function playHandCard(idx) {
   const b = state.boss;
   const h = state.hero;
   const prevRage = h.rage || 0;
-  h.rage = Math.min(100, prevRage + 5);
+  h.rage = Math.min(100, prevRage + 3);
   h.combo = (h.combo || 0) + 1;
   let msg = "";
   activeAttackLabel = card.name;
@@ -1286,14 +1290,12 @@ function playHandCard(idx) {
       sfx("hit");
       const hpPct = st.hp_pct ?? 0.5;
       if (b.hp <= b.max_hp * hpPct) {
-        const eGain = st.energy ?? 1;
         const cNext = st.crit_next ?? 0.6;
-        h.energy += eGain;
         h.critNextBonus = Math.max(h.critNextBonus || 0, cNext);
         sfx("energy");
         const cPct = Math.round(cNext * 100);
-        playAnimeFX("energy", "hero-float-layer", { label: `+${eGain} ОД / +${cPct}% КРИТ!` });
-        msg = `«${card.displayName}!» ${dealt} чистого урона + ${eGain} ОД и +${cPct}% к Криту на след. удар!`;
+        playAnimeFX("energy", "hero-float-layer", { label: `+${cPct}% КРИТ!` });
+        msg = `«${card.displayName}!» ${dealt} чистого урона и +${cPct}% к Криту на след. удар!`;
       } else {
         msg = `«${card.displayName}!» ${dealt} урона сквозь броню.`;
       }
@@ -3235,7 +3237,7 @@ function openRewardScreen(defeatedEnemy, earned, opts = {}) {
   const container = $("reward-options");
 
   const solo = !!(state.mode === "raid" && state.raid && state.raid.isSolo);
-  const restHeal = solo ? Math.max(1, Math.round(state.hero.maxHp * 0.2)) : (defeatedEnemy.isCreep ? 12 : 22);
+  const restHeal = solo ? Math.max(1, Math.round(state.hero.maxHp * 0.2)) : (defeatedEnemy.isCreep ? 16 : 30);
   const restBtn = document.createElement("button");
   restBtn.className = "reward-choice";
   restBtn.innerHTML = solo
@@ -3275,7 +3277,20 @@ function openRewardScreen(defeatedEnemy, earned, opts = {}) {
     const itemPool = shuffle((floorPool.length ? floorPool : fullPool));
     const unownedItems = itemPool.filter((it) => it && !state.items.includes(it.id));
     const choiceCount = Math.max(3, Math.round(T("item_choices") || 0));
-    const itemOptions = (unownedItems.length >= choiceCount ? unownedItems : itemPool).slice(0, choiceCount);
+    const itemOptions = atItemCap
+      ? []
+      : (unownedItems.length >= choiceCount ? unownedItems : itemPool).slice(0, choiceCount);
+    if (atItemCap) {
+      // Тег внутрь контейнера опций не добавляем: лишний «выбор» без onclick ломает и ботов, и UI-пикеры.
+      restBtn.innerHTML = solo
+        ? `<div class="item-tag">ОТДЫХ 20%</div><div><strong>Костёр</strong><div class="muted">Рюкзак полон (${runItemCap} предметов за забег) — только отдых: +${restHeal} HP.</div></div>`
+        : `
+        <img src="/game/assets/cards/card_carbonara.jpg" onerror="this.src='/game/assets/card_back.jpg'" />
+        <div>
+          <strong>Кухня с Ритой (Отдых)</strong>
+          <div class="muted">Рюкзак полон (${runItemCap} предметов за забег). Восстанавливает +${restHeal} HP перед следующим боем!</div>
+        </div>`;
+    }
     itemOptions.forEach((item) => {
       const btn = document.createElement("button");
       btn.className = "reward-choice item-choice";
@@ -3367,6 +3382,9 @@ async function submitScoreToServer(won, stageReached, battleWon = false, enemyKi
       if (data.leaderboard) LEADERBOARD = data.leaderboard;
       if (data.endless_leaderboard) ENDLESS_LEADERBOARD = data.endless_leaderboard;
       if (data.total_players) TOTAL_PLAYERS = data.total_players;
+    // Кап предметов за забег: снежный ком реликвий срезаем (баланс-патч: см. симуляции).
+    const runItemCap = 14;
+    const atItemCap = state.items.length >= runItemCap;
       if (data.player_rank) PLAYER_RANK = data.player_rank;
       if (data.meta_rewards && TOKEN && typeof fetchWithTimeout === "function") {
         try {
@@ -3593,7 +3611,7 @@ function renderBattle() {
     if (m.burn > 0) extras.push(`Ожог ${m.burn} (${burnTurnsFor(m.burn)} х.)`);
     if (m.frost > 0) extras.push(`Мороз ${m.frost} х.`);
     if (mKind === "lightning") extras.push(`Молния сквозь Щит +${Math.round(h.block || 0)}`);
-    if (mKind === "pierce" || mKind === "pierce_attack" || mKind === "buff_cheat" || (b.phase2 && b.phase2Cfg && b.phase2Cfg.pierce_all && b.weakTurns === 0) || (b.mechanic && b.mechanic.id === "pierce_30") || getBossMechVal(b, "p5_pierce_35")) {
+    if (mKind === "pierce" || mKind === "pierce_attack" || mKind === "buff_cheat" || (b.phase2 && b.phase2Cfg && b.phase2Cfg.pierce_all && b.weakTurns === 0) || (b.mechanic && b.mechanic.id === "pierce_30") || getBossMechVal(b, "p5_pierce_35") || getBossMechVal(b, "sonya_pierce_60")) {
       extras.push("пробивает Щит");
     }
     if (mKind === "attack_tax") extras.push(`налог +${m.tax || 1} ОД`);

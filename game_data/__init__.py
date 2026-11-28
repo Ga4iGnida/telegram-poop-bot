@@ -103,9 +103,9 @@ def _rebuild_card_level_texts(card_id: str, lv: dict, base_desc: str, base_short
         d, b, a = int(lv.get("dmg", 6)), int(lv.get("block", 7)), int(lv.get("atk_strip", 3))
         return f"{d} ур. · +{b} щит", f"{d} урона, +{b} Щита и снимает до {a} усиления атаки врага."
     if card_id == "fact":
-        d, e, pct = int(lv.get("dmg", 5)), int(lv.get("energy", 1)), int(round(float(lv.get("hp_pct", 0.5)) * 100))
+        d, pct = int(lv.get("dmg", 5)), int(round(float(lv.get("hp_pct", 0.5)) * 100))
         cn = int(round(float(lv.get("crit_next", 0.6)) * 100))
-        return f"{d} пробив · +{e} ОД · +{cn}% крит", f"{d} урона сквозь Щит. Если у врага <= {pct}% HP: +{e} ОД и +{cn}% к Криту на след. удар!"
+        return f"{d} пробив · +{cn}% крит", f"{d} урона сквозь Щит. Если у врага <= {pct}% HP: +{cn}% к Криту на след. удар!"
     if card_id == "tarelochnitsa":
         d, w = int(lv.get("dmg", 4)), int(lv.get("weak", 2))
         return f"{d} ур. · {w}х -35% АТК", f"{d} урона и ослабляет атаки врага на 35% на {w} хода."

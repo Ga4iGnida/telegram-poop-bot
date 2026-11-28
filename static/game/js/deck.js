@@ -339,6 +339,10 @@ function isCardOwned(cardId) {
   return !!(CONFIG.cards[cardId] && CONFIG.cards[cardId].starter);
 }
 
+// Баланс: минимальный размер колоды. Мини-колода (4-6 карт) означает «идеальную руку»
+// каждый ход и гарантированные синергии — цикл-деки ломают кард-риск (сим: 27% сюжета на 4 картах).
+const MIN_DECK_SIZE = 8;
+
 function normalizeCustomDeck(rawObj) {
   const fallback = getDefaultStarterDeckObj();
   if (!CONFIG || !CONFIG.cards || !rawObj) return fallback;
@@ -367,6 +371,7 @@ function normalizeCustomDeck(rawObj) {
   } else {
     return fallback;
   }
+  if (cards.length < MIN_DECK_SIZE) return fallback;
   return { cards, legendary: legs[0] || null, extraLegendary: legs[1] || null };
 }
 
@@ -463,7 +468,7 @@ function showDeckPresetHint(msg) {
   if (dbPresetHintTimer) clearTimeout(dbPresetHintTimer);
   dbPresetHintTimer = setTimeout(() => {
     el.classList.add("hidden");
-  }, 2600);
+  }, VIS(2600));
 }
 
 function isSameDeckObj(a, b) {

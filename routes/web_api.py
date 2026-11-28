@@ -510,6 +510,9 @@ async def game_deck_api(request):
     deck_obj = data.get("deck")
     if not isinstance(deck_obj, dict) or not isinstance(deck_obj.get("cards"), list):
         return web.json_response({"ok": False, "error": "bad_deck"}, status=400)
+    # Баланс: мини-колоды (меньше 8 карт) дают «идеальную руку» каждый ход — запрещены.
+    if len(deck_obj["cards"]) < 8:
+        return web.json_response({"ok": False, "error": "deck_too_small"}, status=400)
     raw_deck = json.dumps(deck_obj, ensure_ascii=False)
     if len(raw_deck.encode("utf-8")) > 32768:
         return web.json_response({"ok": False, "error": "deck_too_large"}, status=413)
