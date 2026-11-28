@@ -1,0 +1,15 @@
+# Netlify mirror for players whose ISP blocks onrender.com.
+# Static game is served as-is; /api/* is proxied server-side to Render (no CORS needed).
+[build]
+  publish = "static"
+
+[[redirects]]
+  from = "/api/*"
+  to = "https://botyara-lizyara.onrender.com/api/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/"
+  to = "/game/"
+  status = 302
