@@ -423,8 +423,13 @@ def init_db():
                     """)
                     cur.execute("""
                         INSERT INTO raid_events (event_id, active, title, boss_name, max_hp, current_hp)
-                        VALUES ('sonya_syphilis', 1, 'Бывшая Артёма', 'Соня Сифилисная', 600000, 600000)
+                        VALUES ('sonya_syphilis', 1, 'Бывшая Артёма', 'Соня Сифилисная', 1500000, 1500000)
                         ON CONFLICT (event_id) DO NOTHING;
+                    """)
+                    cur.execute("""
+                        UPDATE raid_events
+                        SET max_hp = 1500000, current_hp = LEAST(1500000, current_hp + 900000)
+                        WHERE event_id = 'sonya_syphilis' AND max_hp = 600000 AND current_hp > 0;
                     """)
                     cur.execute("""
                         CREATE TABLE IF NOT EXISTS raid_daily (
@@ -559,7 +564,12 @@ def init_db():
                 conn.execute("ALTER TABLE raid_events ADD COLUMN solo_config TEXT DEFAULT '{}'")
             conn.execute("""
                 INSERT OR IGNORE INTO raid_events (event_id, active, title, boss_name, max_hp, current_hp)
-                VALUES ('sonya_syphilis', 1, 'Бывшая Артёма', 'Соня Сифилисная', 600000, 600000)
+                VALUES ('sonya_syphilis', 1, 'Бывшая Артёма', 'Соня Сифилисная', 1500000, 1500000)
+            """)
+            conn.execute("""
+                UPDATE raid_events
+                SET max_hp = 1500000, current_hp = MIN(1500000, current_hp + 900000)
+                WHERE event_id = 'sonya_syphilis' AND max_hp = 600000 AND current_hp > 0
             """)
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS raid_daily (

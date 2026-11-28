@@ -107,7 +107,7 @@ def set_active_event(event_id: str) -> bool:
     boss = cfg.get("boss") or {}
     title = cfg.get("title") or event_id
     boss_name = boss.get("name") or title
-    default_hp = 600000 if event_id == "sonya_syphilis" else 500000
+    default_hp = 1500000 if event_id == "sonya_syphilis" else 500000
     _db_run(
         "UPDATE raid_events SET status = 'archived', active = 0, updated_at = CURRENT_TIMESTAMP WHERE event_id != %s;",
         "UPDATE raid_events SET status = 'archived', active = 0, updated_at = CURRENT_TIMESTAMP WHERE event_id != ?;",

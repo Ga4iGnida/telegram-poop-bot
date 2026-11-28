@@ -86,7 +86,7 @@ def test_archive_migration_freezes_top3(isolated_db):
 
     sonya = database.get_raid_event("sonya_syphilis")
     assert sonya["status"] == "active"
-    assert sonya["max_hp"] == 600000 and sonya["current_hp"] == 600000
+    assert sonya["max_hp"] == 1500000 and sonya["current_hp"] == 1500000
 
     vlad = database.get_raid_event("vlad_husband")
     assert vlad["status"] == "archived" and vlad["active"] is False
