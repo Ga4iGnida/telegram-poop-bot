@@ -95,14 +95,14 @@ CARDS = {
         "type": "toxic",
         "art": "/game/assets/cards/card_balms.jpg",
         "short_desc": "5 стаков Яда",
-        "desc": "Вешает 5 стаков Яда (враг теряет HP каждый ход).",
+        "desc": "Вешает 5 стаков Яда (урон каждый ход сквозь щит; стаки тают вдвое).",
         "flavor": "«Забыла у бывшего со словами: жопу будешь мазать...»",
         "starter": True,
         "copies": 1,
         "levels": [
-            {"poison": 5, "short_desc": "5 стаков Яда", "desc": "Вешает 5 стаков Яда (враг теряет HP каждый ход)."},
-            {"poison": 6, "short_desc": "6 стаков Яда", "desc": "Вешает 6 стаков Яда (враг теряет HP каждый ход)."},
-            {"poison": 8, "short_desc": "8 стаков Яда", "desc": "Вешает 8 стаков Яда (мощнейшее отравление!)."}
+            {"poison": 5, "short_desc": "5 стаков Яда", "desc": "Вешает 5 стаков Яда (урон каждый ход сквозь щит; стаки тают вдвое)."},
+            {"poison": 6, "short_desc": "6 стаков Яда", "desc": "Вешает 6 стаков Яда (урон каждый ход сквозь щит; стаки тают вдвое)."},
+            {"poison": 8, "short_desc": "8 стаков Яда", "desc": "Вешает 8 стаков Яда (мощнейшее отравление, сквозь щит)."}
         ]
     },
     "true_crime": {
@@ -581,8 +581,8 @@ _NEW_CARDS = {
         "type": "toxic",
         "rarity": "common",
         "art": "/game/assets/cards/card_tyson_bez_skidki.png",
-        "short_desc": "4 урона · +4 ожога",
-        "desc": "4 урона и +4 Ожога. В комбо с Ядом взрывает щит.",
+        "short_desc": "4 урона · Ожог 4",
+        "desc": "4 урона и Ожог 4: 4 ур./ход 2 хода, сначала выжигает Щит врага.",
         "starter": False,
         "copies": 1,
         "levels": [{"dmg": 4, "burn": 4}],
@@ -676,8 +676,8 @@ _NEW_CARDS = {
         "rarity": "rare",
         "cooldown": 2,
         "art": "/game/assets/cards/card_kasik_ok_opta.png",
-        "short_desc": "+5 яда · +3 ожога",
-        "desc": "Вешает 5 Яда и 3 Ожога; если цель уже в Яде — +1 карта.",
+        "short_desc": "+5 яда · Ожог 3",
+        "desc": "Вешает 5 Яда и Ожог 3 (3 ур./ход 2 х., выжигает Щит); если цель уже в Яде — +1 карта.",
         "starter": False,
         "copies": 1,
         "levels": [{"poison": 5, "burn": 3, "draw_if_poisoned": 1}],
@@ -789,7 +789,7 @@ _NEW_CARDS = {
         "cooldown": 3,
         "art": "/game/assets/cards/card_krivaya_reviziya.png",
         "short_desc": "Ожог x2",
-        "desc": "Удваивает стаки Ожога или перекидывает 50% Ожога в Яд.",
+        "desc": "Удваивает урон Ожога (и обновляет длительность) или перекидывает 50% Ожога в Яд.",
         "starter": False,
         "copies": 1,
         "levels": [{"burn_double": True}],
@@ -956,8 +956,8 @@ _NEW_CARDS = {
         "rarity": "legendary",
         "cooldown": 5,
         "art": "/game/assets/cards/card_leg_chumnoy_prigovor.png",
-        "short_desc": "ЛЕГЕНДА · +12 яда · +8 ожога",
-        "desc": "+12 Яда, +8 Ожога и мгновенный двойной тик обоих дотов без потери стаков.",
+        "short_desc": "ЛЕГЕНДА · +12 яда · Ожог 8",
+        "desc": "+12 Яда, Ожог 8 (8 ур./ход, выжигает Щит) и мгновенный двойной тик обоих дотов без потери стаков.",
         "starter": False,
         "copies": 1,
         "levels": [{"poison": 12, "burn": 8, "tick_dots": 2}],
@@ -1012,7 +1012,7 @@ def _level_text(card: dict, lv: dict, num: int) -> tuple[str, str]:
     if lv.get("poison"):
         parts.append(f"+{int(lv['poison'])} яда")
     if lv.get("burn"):
-        parts.append(f"+{int(lv['burn'])} ожога")
+        parts.append(f"ожог {int(lv['burn'])}/ход")
     if lv.get("burn_double"):
         parts.append("ожог x2")
     if lv.get("tick_dots"):

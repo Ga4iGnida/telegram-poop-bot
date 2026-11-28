@@ -400,6 +400,28 @@ function renderTreeInspector(node, isUnl, isAv, spAvail) {
   }
 }
 
+function hardmodeLadderHtml(p) {
+  const hm = (CONFIG && CONFIG.hardmode) || {};
+  const st = (p && p.stats) || {};
+  const best = Number.isFinite(Number(st.hardmode_best_tier)) ? Number(st.hardmode_best_tier) : -1;
+  const ap = Math.max(0, Number(st.hardmode_ap || 0));
+  const cap = (hm.ap && hm.ap.cap) || 12;
+  const lastPaid = (hm.ap && hm.ap.last_paid_tier !== undefined) ? hm.ap.last_paid_tier : 5;
+  const tiers = hm.tiers || [];
+  const chips = tiers.map((t) => {
+    const done = t.tier <= best;
+    const next = t.tier === best + 1;
+    const color = done ? "#7ce38b" : next ? "#c49bff" : "#555";
+    return `<span class="rating-chip" style="border-color:${color};color:${color};margin:2px;" title="${t.stat_pct}% статов · очки ×${t.score_mult}">${escHtml(t.label)}${done ? " OK" : ""}</span>`;
+  }).join("");
+  return `<div class="profile-summary-box" style="margin-bottom:8px;">
+    <strong>Восхождение · AP от сюжетки: ${ap}/${cap}</strong>
+    <div class="muted" style="margin:4px 0;">+2 AP за полное прохождение сюжетки (12 этапов) на новой ступени. Платят ступени Обычный…+${lastPaid}, выше — только прогресс. Перепроход нижних ступеней AP не даёт.</div>
+    <div style="display:flex;flex-wrap:wrap;">${chips}</div>
+    <div class="muted" style="margin-top:4px;">Лучшая пройденная: ${best < 0 ? "—" : escHtml(hardmodeTierLabel(best))} · следующие ступени открываются по очереди.</div>
+  </div>`;
+}
+
 function renderProfileAscendancies(body, p, t, mc) {
   const ascs = mc.ascendancies || {};
   const roster = mc.hero_roster || [];
@@ -450,6 +472,7 @@ function renderProfileAscendancies(body, p, t, mc) {
       }).join("")}
     </div>
     <div class="asc-subtitle muted">${escHtml(curAsc.subtitle)}${lockedOther ? " · Предпросмотр (для выбора сбросьте текущее Восхождение)" : ""}</div>
+    ${hardmodeLadderHtml(p)}
     <div id="asc-tree-viewport" class="asc-tree-viewport">
       <div id="asc-tree-canvas" class="asc-tree-canvas">
         <svg id="asc-edges-svg" class="asc-edges-svg" viewBox="-210 -225 420 420"></svg>

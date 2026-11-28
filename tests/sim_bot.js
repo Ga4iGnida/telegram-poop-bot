@@ -38,6 +38,8 @@ function makeEl(id) {
     offsetWidth: 100,
     getBoundingClientRect() { return { left: 40, top: 320, width: 112, height: 146, bottom: 466, right: 152 }; },
     appendChild(c) { this.children.push(c); return c; },
+    querySelectorAll: () => [],
+    querySelector: () => null,
     remove() {},
     onclick: null
   };
@@ -63,6 +65,8 @@ const simScorePosts = [];
 const context = {
   console: quietConsole,
   setTimeout: (fn, ms) => { timers.push(ms); if (typeof fn === 'function') fn(); return 1; },
+  setInterval: () => 1,
+  clearInterval: () => {},
   clearTimeout: () => {},
   URLSearchParams: class { get() { return 'tok'; } },
   fetch: async (url, opts) => {
@@ -149,10 +153,12 @@ async function simMain() {
   }
   // Poison ticks every end of turn and decays 1/turn, so n stacks are worth the
   // triangular number of damage, capped at what the boss has left.
+  // Poison: тик сквозь щит, стаки сгорают половиной (ceil), 1 -> 0.
   function poisonWorth(n) {
-    const b = state.boss, p = b.poison || 0;
-    const tri = (x) => (x * (x + 1)) / 2;
-    return Math.min(b.hp, tri(p + n) - tri(p)) * 0.75;
+    const b = state.boss;
+    let p = (b.poison || 0) + n, worth = 0;
+    while (p > 0) { worth += p; const next = Math.ceil(p / 2); p = next > 1 ? next : 0; }
+    return Math.min(b.hp, worth) * 0.75;
   }
   function blockWorth(amount, inc) {
     if (inc.stunned) return 0;
@@ -195,7 +201,7 @@ async function simMain() {
       score += Math.min(dmg, b.hp);
     }
     if (st.poison) score += poisonWorth(st.poison);
-    if (st.burn) score += Math.min(b.hp, (st.burn * (st.burn + 1)) / 2) * 0.6;
+    if (st.burn) { const v = Math.max(b.burn || 0, st.burn); score += Math.min(b.hp, v * (2 + Math.floor(v / 5))) * 0.6; }
     if (st.block) score += blockWorth(st.block, inc);
     if (cid === 'steal_plates') score += (b.block || 0) * 1.3; // denies shield regen (Egor/Vanya)
     if (st.heal) score += Math.min(st.heal, hpDef) * (inc.net >= h.hp || lowHp ? 1.6 : 1);

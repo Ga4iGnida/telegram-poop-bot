@@ -43,6 +43,7 @@ function renderStoryChronicle() {
   if (!CONFIG || !CONFIG.story) return;
   const list = $("story-chronicle-list");
   if (!list) return;
+  renderHardmodePicker();
   document.querySelectorAll("#story-tabs .db-filter-btn").forEach((tb) => {
     tb.classList.toggle("active", tb.dataset.storyTab === storyTab);
   });
@@ -113,6 +114,65 @@ function renderStoryChronicle() {
   });
 
   addSimpleCard(story.epilogue);
+}
+
+// --- Хардмод: выбор сложности перед стартом сюжетки (волна D) ---
+let hardmodePick = null;
+
+function renderHardmodePicker() {
+  const box = $("hardmode-picker");
+  if (!box) return;
+  const hm = (CONFIG && CONFIG.hardmode) || null;
+  if (!hm || !Array.isArray(hm.tiers) || storyTab !== "main") {
+    box.classList.add("hidden");
+    return;
+  }
+  const best = hardmodeBestTier();
+  const unlocked = hardmodeUnlockedTier();
+  if (hardmodePick === null || hardmodePick > unlocked) hardmodePick = unlocked;
+  const pick = Math.max(0, Math.min(unlocked, hardmodePick));
+  const row = hardmodeTierRow(pick) || {};
+  const ap = (hm.ap || {});
+  const chip = (t) => {
+    const state = t <= best ? "ПРОЙДЕН" : t <= unlocked ? "ОТКРЫТ" : "ЗАКРЫТ";
+    const isPick = t === pick;
+    const canPick = t <= unlocked;
+    const color = isPick ? "#d8b870" : t <= best ? "#7ce38b" : canPick ? "#c49bff" : "#555";
+    return `<button id="hm-tier-${t}" class="btn-small hm-tier-chip" type="button" ${canPick ? "" : "disabled"} style="margin:2px;border:1px solid ${color};color:${color};${canPick ? "" : "opacity:.45;cursor:default;"}">
+      ${escHtml(hardmodeTierLabel(t))}<br /><span style="font-size:9px;opacity:.8;">${isPick ? "ВЫБРАНО" : state}</span>
+    </button>`;
+  };
+  const mods = (hm.modifiers || []).filter((m) => Number(m.tier) <= pick);
+  box.classList.remove("hidden");
+  box.innerHTML = `
+    <div class="story-chapter-card">
+      <div class="story-chapter-head">
+        <strong>СЛОЖНОСТЬ СЮЖЕТА</strong>
+        <span class="rating-chip">AP ${ap.cap || 12}</span>
+      </div>
+      <div class="muted" style="margin-bottom:6px;">Статы врагов: <b>${row.stat_pct || 100}%</b> от базовых · очки рейтинга: <b>×${row.score_mult || 1}</b>. Пройденные ступени открыты всегда, следующая — тоже.</div>
+      <div class="hm-tier-row" style="display:flex;flex-wrap:wrap;">${(hm.tiers || []).map((t) => chip(t.tier)).join("")}</div>
+      <div class="muted" style="margin:6px 0;">Моды ступени: ${mods.length ? escHtml(mods.map((m) => m.label).join(" · ")) : "нет (базовая сложность)"}</div>
+      <button id="btn-hardmode-start" class="btn-primary" type="button">В БОЙ · ${escHtml(hardmodeTierLabel(pick))}</button>
+    </div>
+  `;
+  (hm.tiers || []).forEach((t) => {
+    const btn = $(`hm-tier-${t.tier}`);
+    if (btn && t.tier <= unlocked) {
+      btn.onclick = () => {
+        sfx("click");
+        hardmodePick = t.tier;
+        renderHardmodePicker();
+      };
+    }
+  });
+  const startBtn = $("btn-hardmode-start");
+  if (startBtn) {
+    startBtn.onclick = () => {
+      window.GameSFX.click();
+      startStoryRunAtTier(pick);
+    };
+  }
 }
 
 function renderStoryLine() {
@@ -754,6 +814,8 @@ async function openPlayerProfileModal(uid) {
         <div class="stat-box"><span>Побед в Сюжете</span><strong>${p.wins_count}</strong></div>
         <div class="stat-box"><span>Макс. волна</span><strong>${p.endless_best_wave}</strong></div>
         <div class="stat-box"><span>Карты / Ачивки</span><strong>${p.cards_owned} / ${p.achievements_done}</strong></div>
+        <div class="stat-box"><span>Сложность сюжета</span><strong>${p.difficulty > 0 ? "+" + p.difficulty : "Обычный"}</strong></div>
+        <div class="stat-box"><span>AP от сюжетки</span><strong>${p.hardmode_ap || 0}</strong></div>
       </div>
       ${buffs ? `<div class="profile-summary-box"><strong>Бонусы дерева:</strong><div class="buff-badges-grid">${buffs}</div></div>` : ""}
     `;
@@ -880,12 +942,14 @@ function renderLeaderboard() {
     div.className = `lb-item lb-clickable ${lbTopClass(r.rank)} ${isMe ? "lb-me" : ""}`;
     const uname = r.username ? ` (@${escHtml(r.username)})` : "";
     const turns = r.best_turns ? ` · ${ico("energy", "px-ico-sm")} ${r.best_turns}х` : "";
+    const lvl = (r.difficulty_label || (r.difficulty > 0 ? `+${r.difficulty}` : "Обычный"));
+    const diffTxt = `<span class="rating-chip" title="Сложность сюжета (очки уже умножены)">${escHtml(lvl)}</span>`;
     const rankBadge = lbRankBadge(r.rank);
     const crown = r.raid_crown ? ` <img src="/game/assets/icons/icon_crown.png" class="px-ico-sm crown-ico" title="Топ-${r.raid_crown} рейда" alt="Корона" />` : "";
     div.innerHTML = `
       <div>
         <strong>${rankBadge} ${escHtml(r.display_name)}${uname}${crown}</strong>
-        <div class="muted">Макс этап: ${r.max_stage}/${(CONFIG && CONFIG.bosses) ? CONFIG.bosses.length : 12} · Побед: ${r.wins_count}${turns}</div>
+        <div class="muted">Макс этап: ${r.max_stage}/${(CONFIG && CONFIG.bosses) ? CONFIG.bosses.length : 12} · Побед: ${r.wins_count}${turns} · ${diffTxt}</div>
       </div>
       <div style="text-align:right;">
         <strong style="color:#d8b870;font-size:16px;font-family:var(--font-pixel);">${r.best_score}</strong>

@@ -48,6 +48,15 @@ from .cards import CARDS, SYNERGIES
 from .items import ITEMS
 from .story import BOSSES, STORY, TUTORIAL_STEPS, STORY_EVENTS, STORY_ELITES, ENDLESS
 from .events import RAID_EVENT, RAID_EVENTS
+from .difficulty import (
+    MAX_TIER as HARDMODE_MAX_TIER,
+    AP_CAP as HARDMODE_AP_CAP,
+    apply_tier_to_enemies,
+    apply_score_multiplier as apply_hardmode_score,
+    hardmode_ap_gain,
+    hardmode_summary,
+    score_mult as hardmode_score_mult,
+)
 from .skills_tree import (
     MAX_PROFILE_LEVEL,
     HERO_UNLOCK_COST,
@@ -520,6 +529,7 @@ def get_client_game_config(overrides: dict | None = None) -> dict:
             "score": score_mult,
         },
         "admin_settings": admin_settings,
+        "hardmode": hardmode_summary(),
         "raid_event": copy.deepcopy(RAID_EVENTS.get(_active_raid_event_id()) or RAID_EVENT),
         "raid_events": [copy.deepcopy(cfg) for cfg in RAID_EVENTS.values()],
         "meta_config": {

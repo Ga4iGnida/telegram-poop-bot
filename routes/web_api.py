@@ -17,6 +17,7 @@ from game_data import (
     get_admin_settings,
     RAID_EVENTS,
     ITEMS,
+    apply_hardmode_score,
 )
 from database import (
     is_postgres,
@@ -48,7 +49,7 @@ from database import (
 
 from routes.api_meta import build_meta_bundle, register_meta_routes
 from routes.api_shop import register_shop_routes
-from db.profiles import award_run_rewards, unlock_hero
+from db.profiles import award_run_rewards, unlock_hero, enrich_leaderboard_difficulty
 from db.allies import award_ally_xp
 
 STATIC_GAME_DIR = Path(__file__).parent.parent / "static" / "game"
@@ -276,7 +277,7 @@ async def game_config_api(request):
             "raid_leaderboard": get_raid_leaderboard(event_id, limit=50),
             "game": get_client_game_config(),
             "meta": build_meta_bundle(uid) if uid else None,
-            "leaderboard": get_game_leaderboard(limit=50),
+            "leaderboard": enrich_leaderboard_difficulty(get_game_leaderboard(limit=50)),
             "endless_leaderboard": get_endless_leaderboard(limit=50),
             "total_players": lb_meta["total_players"],
             "player_rank": lb_meta["player_rank"]
@@ -324,7 +325,7 @@ async def game_leaderboard_api(request):
         lb_meta = get_game_leaderboard_meta(None)
         return {
             "ok": True,
-            "leaderboard": get_game_leaderboard(limit=50),
+            "leaderboard": enrich_leaderboard_difficulty(get_game_leaderboard(limit=50)),
             "endless_leaderboard": get_endless_leaderboard(limit=50),
             "raid": get_raid_event(event_id),
             "raid_leaderboard": get_raid_leaderboard(event_id, limit=50),
@@ -359,7 +360,10 @@ async def game_score_api(request):
 
     mode_raw = str(body.get("mode", "story"))
     mode = mode_raw if mode_raw in ("story", "endless") else "story"
+    difficulty = _safe_int(body.get("difficulty"), 0, 10, 0)  # хардмод сюжетки
     score = _safe_int(body.get("score"), 0, 999999, 0)
+    if mode == "story" and difficulty > 0:
+        score = apply_hardmode_score(score, difficulty)  # рейтинг ×(1 + 0.3×ступень)
     stage = _safe_int(body.get("stage"), 0, 12, 0)
     won = bool(body.get("won", False))
     turns = _safe_int(body.get("turns"), 1, 9999, 1)
@@ -393,7 +397,7 @@ async def game_score_api(request):
             "frozen": True,
             "stats": get_player_game_stats(uid),
             "tg_synced": False,
-            "leaderboard": get_game_leaderboard(limit=50),
+            "leaderboard": enrich_leaderboard_difficulty(get_game_leaderboard(limit=50)),
             "endless_leaderboard": get_endless_leaderboard(limit=50),
             "total_players": lb_meta["total_players"],
             "player_rank": lb_meta["player_rank"],
@@ -466,6 +470,7 @@ async def game_score_api(request):
             fork_tug_pct=fork_tug_pct,
             run_id=run_id,
             run_total=damage,
+            difficulty=difficulty if mode == "story" else 0,
         )
     lb_meta = get_game_leaderboard_meta(uid)
     return web.json_response({
@@ -473,7 +478,7 @@ async def game_score_api(request):
         "stats": stats,
         "meta_rewards": meta_rewards,
         "tg_synced": tg_synced,
-        "leaderboard": get_game_leaderboard(limit=50),
+        "leaderboard": enrich_leaderboard_difficulty(get_game_leaderboard(limit=50)),
         "endless_leaderboard": get_endless_leaderboard(limit=50),
         "total_players": lb_meta["total_players"],
         "player_rank": lb_meta["player_rank"]
@@ -608,6 +613,8 @@ async def game_raid_sync_api(request):
         "raid": res["event"],
         "best_run_damage": res["best_run_damage"],
         "today_best_damage": res["today_best_damage"],
+        "today_damage": res["today_damage"],
+        "today_contribution": res["today_contribution"],
         "delta": res["delta"],
         "participant": res["participant"],
         "meta_rewards": meta_rewards,

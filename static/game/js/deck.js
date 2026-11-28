@@ -859,3 +859,90 @@ function renderDeckBuilder() {
   });
 }
 
+
+// --- HARDMODE (волна D): ступени сюжетки и множители статов ---
+// tier живёт в window.HARDMODE_TIER, чтобы его читал хук старта/сабмита.
+let HARDMODE_TIER = 0;
+window.HARDMODE_TIER = 0;
+
+function hardmodeCfg() {
+  return (CONFIG && CONFIG.hardmode) || null;
+}
+
+function hardmodeMaxTier() {
+  const hm = hardmodeCfg();
+  return hm ? Number(hm.max_tier) || 0 : 0;
+}
+
+// Лучшая ПОЛНОСТЬЮ пройденная ступень (из stats профиля, -1 = ещё ни одна).
+function hardmodeBestTier() {
+  const st = (META && META.profile && META.profile.stats) || {};
+  const raw = st.hardmode_best_tier;
+  return raw === undefined || raw === null || !Number.isFinite(Number(raw)) ? -1 : Number(raw);
+}
+
+// Пройденное — свободно, следующая — открыта, дальше закрыто.
+function hardmodeUnlockedTier() {
+  return Math.max(0, Math.min(hardmodeMaxTier(), hardmodeBestTier() + 1));
+}
+
+function hardmodeTierRow(tier) {
+  const hm = hardmodeCfg();
+  const tiers = (hm && hm.tiers) || [];
+  return tiers[tier] || null;
+}
+
+function hardmodeTierLabel(tier) {
+  const row = hardmodeTierRow(tier);
+  return row ? row.label : (Number(tier) > 0 ? `+${tier}` : "Обычный");
+}
+
+// Пересобирает CONFIG.bosses из чистого снимка и применяет статы ступени.
+// Вызывать ДО startNewRun: startEncounter берёт CONFIG.bosses напрямую.
+function applyHardmodeToConfig(tier) {
+  if (!CONFIG || !Array.isArray(CONFIG.bosses)) return;
+  const t = Math.max(0, Math.min(hardmodeMaxTier(), Number(tier) || 0));
+  if (!CONFIG._hmBase) CONFIG._hmBase = JSON.stringify(CONFIG.bosses);
+  CONFIG.bosses = JSON.parse(CONFIG._hmBase);
+  HARDMODE_TIER = t;
+  window.HARDMODE_TIER = t;
+  CONFIG.hardmode_tier = t;
+  if (!t) return;
+  const row = hardmodeTierRow(t) || {};
+  const hp = Number(row.hp_mult) || 1;
+  const dmg = Number(row.dmg_mult) || 1;
+  const mods = ((hardmodeCfg() || {}).modifiers || [])
+    .filter((m) => Number(m.tier) <= t)
+    .map((m) => ({ id: m.id, val: m.val, label: m.label, desc: m.desc }));
+  // Бейдж сложности в бою: battle.js рисует любые b.mechanics как чипы.
+  const tierChip = {
+    id: "hardmode_tier",
+    val: t,
+    label: `Сложность ${row.label || "+" + t} · ${row.stat_pct || 100}%`,
+    desc: `Хардмод сюжетки: статы врагов ${row.stat_pct || 100}% от базовых, очки ×${row.score_mult || 1}.`,
+  };
+  const scaleMove = (mv) => {
+    if (!mv) return;
+    // Блок не множим — как _apply_enemy_override (он масштабирует HP, урон и щит фазы 2).
+    if (mv.dmg > 0) mv.dmg = Math.max(1, Math.round(mv.dmg * dmg));
+  };
+  const scaleEnemy = (e) => {
+    if (!e) return;
+    e.max_hp = Math.max(1, Math.round((e.max_hp || 0) * hp));
+    (e.moves || []).forEach(scaleMove);
+    if (e.phase2) {
+      if (e.phase2.shield > 0) e.phase2.shield = Math.round(e.phase2.shield * hp);
+      scaleMove(e.phase2.extra_move);
+    }
+    if (mods.length) e.mechanics = (e.mechanics || []).concat([{ ...tierChip }], mods.map((m) => ({ ...m })));
+  };
+  CONFIG.bosses.forEach((b) => {
+    scaleEnemy(b);
+    (b.creeps || []).forEach(scaleEnemy);
+  });
+}
+
+function startStoryRunAtTier(tier) {
+  applyHardmodeToConfig(tier);
+  if (typeof startNewRun === "function") startNewRun(false, "story");
+}

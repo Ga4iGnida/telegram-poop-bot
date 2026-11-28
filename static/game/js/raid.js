@@ -3,6 +3,8 @@ function startNewRun(forceTut = false, mode = "story") {
   if (!CONFIG) return;
   if (CONFIG.admin_settings && CONFIG.admin_settings.maintenance && !PLAYER.is_admin && !PLAYER.is_tester) return;
   clearSavedRun();
+  // хардмод — только сюжетка: сбрасываем ступень, чтобы не текла в рейд/бесконечный
+  if (typeof applyHardmodeToConfig === "function") applyHardmodeToConfig(0);
   window.GameSFX.click();
   const heroId = typeof getActiveHeroId === "function" ? getActiveHeroId(mode) : "tanya";
   const heroObj = typeof getActiveHeroObj === "function" ? getActiveHeroObj(mode) : CONFIG.hero;
@@ -167,17 +169,52 @@ function tryStunBoss(b, label = "СТАН!") {
   return true;
 }
 
+// Зеркало серверной формулы (db/events.py: raid_pool_contribution). Меняешь тут — меняй и там.
+const RAID_DAILY_CAP = 150000;
+const RAID_BONUS_CAPS = { crit: 0.6, turn_block: 200 };
+const RAID_BONUS_INT_STATS = ["max_hp", "energy", "turn_block", "lifesteal", "on_hit_poison", "ally_cd_reduce"];
+
+function raidPoolContribution(totalDamage) {
+  const d = Math.max(0, Number(totalDamage) || 0);
+  return Math.round(Math.min(d, RAID_DAILY_CAP) + 0.05 * Math.max(0, d - RAID_DAILY_CAP));
+}
+
+function computeRaidBonuses(history) {
+  const out = {
+    max_hp: 0, dmg_pct: 0, crit: 0, energy: 0, turn_block: 0,
+    lifesteal: 0, on_hit_poison: 0, ally_cd_reduce: 0, rage_mult: 0, ult_mult: 0,
+  };
+  const defs = {};
+  ((CONFIG && CONFIG.raid_event && CONFIG.raid_event.roulette_bonuses) || []).forEach((b) => { if (b && b.id) defs[b.id] = b; });
+  const repeats = {};
+  (history || []).forEach((bid) => {
+    const def = defs[bid];
+    if (!def || !def.stat) return;
+    const n = repeats[bid] || 0;
+    repeats[bid] = n + 1;
+    out[def.stat] = (out[def.stat] || 0) + (Number(def.val) || 0) * Math.pow(0.5, n);
+  });
+  RAID_BONUS_INT_STATS.forEach((s) => { out[s] = Math.floor((out[s] || 0) + 0.5); });
+  Object.keys(RAID_BONUS_CAPS).forEach((s) => { out[s] = Math.min(out[s] || 0, RAID_BONUS_CAPS[s]); });
+  return out;
+}
+
+// Единая точка чтения рейд-бонуса: капы действуют даже на устаревший/сохранённый стейт.
+function getRaidBonus(stat) {
+  const b = (state && state.mode === "raid" && state.raid && state.raid.bonuses) ? state.raid.bonuses : null;
+  if (!b) return 0;
+  const val = Number(b[stat]) || 0;
+  const cap = RAID_BONUS_CAPS[stat];
+  return cap === undefined ? val : Math.min(val, cap);
+}
+
 function getRaidDailyHintText() {
-  const todayBest = (RAID_PARTICIPANT && RAID_PARTICIPANT.today_best_damage) || 0;
-  const runDmg = (state && state.raid && state.raid.runDamage) || 0;
-  if (todayBest <= 0) {
-    return `В пул сегодня (UTC+7): +${runDmg.toLocaleString("ru-RU")}`;
-  }
-  if (runDmg <= todayBest) {
-    const rem = (todayBest - runDmg) + 1;
-    return `Рекорд дня: ${todayBest.toLocaleString("ru-RU")} (до зачёта +${rem.toLocaleString("ru-RU")})`;
-  }
-  return `В пул сегодня: +${(runDmg - todayBest).toLocaleString("ru-RU")} (рекорд дня побит!)`;
+  const srvD = Math.max(0, (RAID_PARTICIPANT && RAID_PARTICIPANT.today_damage) || 0);
+  const pending = Math.max(0, (state && state.raid && state.raid.pendingDailyDamage) || 0);
+  const dToday = srvD + pending;
+  const contribution = raidPoolContribution(dToday);
+  const overCap = dToday > RAID_DAILY_CAP ? " · сверх капа ×0.05" : "";
+  return `В пул сегодня (UTC+7): +${contribution.toLocaleString("ru-RU")} из ${dToday.toLocaleString("ru-RU")}${overCap}`;
 }
 
 function countActiveRaidBonuses() {
@@ -393,8 +430,11 @@ function applyRaidBossDamage(actualDmg, hitOpts = {}) {
     syncBossRaidPhaseUI(state.boss);
     return;
   }
-  const cap = (RAID_PARTICIPANT && RAID_PARTICIPANT.today_best_damage) || 0;
-  const worldDmg = Math.max(0, nextRun - Math.max(prevRun, cap));
+  // Локальная модель вклада = серверная: пул теряет разницу f(D) на дневной сумме D.
+  const srvD = Math.max(0, (RAID_PARTICIPANT && RAID_PARTICIPANT.today_damage) || 0);
+  const pending = Math.max(0, state.raid.pendingDailyDamage || 0);
+  const worldDmg = Math.max(0, raidPoolContribution(srvD + pending + actualDmg) - raidPoolContribution(srvD + pending));
+  state.raid.pendingDailyDamage = pending + actualDmg;
   if (worldDmg > 0) {
     state.boss.hp = Math.max(0, state.boss.hp - worldDmg);
     RAID_STATE.current_hp = Math.max(0, (RAID_STATE.current_hp ?? state.boss.maxHp) - worldDmg);
@@ -468,6 +508,7 @@ async function _doSyncRaidToServer(runFinished = false, runWon = false, battleWo
     });
     const d = await resp.json();
     if (d && d.ok) {
+      if (state && state.raid) state.raid.pendingDailyDamage = 0;
       if (d.raid) RAID_STATE = d.raid;
       if (d.leaderboard) RAID_LEADERBOARD = d.leaderboard;
       if (d.participant) RAID_PARTICIPANT = d.participant;
@@ -562,6 +603,7 @@ async function startRaidRun() {
     enemySummons: [],
     raid: {
       runDamage: 0,
+      pendingDailyDamage: 0,
       kentsKilled: dbKents,
       kentOrder: getPlayerKentOrder(),
       turnsOnVlad: 0,
@@ -1105,15 +1147,14 @@ function openRaidRoulette({ catchupLeft = 0, catchupTotal = 0, onDone = null } =
 
   setTimeout(() => {
     sfx("win");
-    const rb = state.raid.bonuses;
     if (!Array.isArray(state.raid.rouletteHistory)) state.raid.rouletteHistory = [];
     state.raid.rouletteHistory.push(winner.id);
-    if (winner.stat === "max_hp") {
-      rb.max_hp = (rb.max_hp || 0) + winner.val;
-      state.hero.maxHp += winner.val;
-      state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + winner.val);
-    } else {
-      rb[winner.stat] = (rb[winner.stat] || 0) + winner.val;
+    const prevBonus = state.raid.bonuses || {};
+    state.raid.bonuses = computeRaidBonuses(state.raid.rouletteHistory);
+    const hpGain = (state.raid.bonuses.max_hp || 0) - (prevBonus.max_hp || 0);
+    if (hpGain > 0) {
+      state.hero.maxHp += hpGain;
+      state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + hpGain);
     }
     saveRaidRouletteSpinToServer(winner.id);
     if ($("roulette-win-name")) $("roulette-win-name").textContent = winner.name;

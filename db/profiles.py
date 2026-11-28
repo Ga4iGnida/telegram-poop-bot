@@ -10,6 +10,7 @@ from game_data.skills_tree import (
     skill_reset_cost,
 )
 from game_data.shop_cases import COSMETICS
+from game_data.difficulty import AP_CAP as HARDMODE_AP_CAP, clamp_tier as _clamp_tier, hardmode_ap_gain
 from .core import _db_run
 
 _DEFAULT_COSMETICS = {
@@ -194,7 +195,11 @@ def get_talents_state(user_id: int) -> dict:
     sp_bonus = max(0, int(prof["stats"].get("skill_points_bonus", 0)))
     sp_total = max(0, prof["level"] - 1) + sp_bonus
     sp_spent = max(0, len([n for n in unlocked if n != "origin"]))
-    ap_total = min(8, prof["ascendancy_points_bonus"] + (2 if prof["level"] >= 35 else 0))
+    # Легаси-вехи (Акт I/II, уровень 35) платят как раньше, хардмод — отдельная
+    # линейка в stats["hardmode_ap"]; суммарный потолок 12 (реш. 9). Ничьи AP не сгорают.
+    legacy_ap = min(8, prof["ascendancy_points_bonus"] + (2 if prof["level"] >= 35 else 0))
+    hardmode_ap = max(0, int(prof["stats"].get("hardmode_ap", 0)))
+    ap_total = min(HARDMODE_AP_CAP, legacy_ap + hardmode_ap)
     ap_spent = sum(_asc_entry_cost(entry) for entry in asc_map.values())
 
     return {
@@ -371,6 +376,7 @@ def award_run_rewards(
     fork_tug_pct: float = 0.0,
     run_id: str = "",
     run_total: int = 0,
+    difficulty: int = 0,
 ) -> dict:
     damage = min(max(0, int(damage)), 100000)
     uid = int(user_id)
@@ -443,10 +449,16 @@ def award_run_rewards(
         stats["act2_cleared"] = 1
         ap_bonus = min(8, ap_bonus + 2)
 
-    # Бесконечный: веха AP за волну 20, ровно один раз за профиль.
+    # Бесконечный: веха волны 20 больше НЕ платит AP (реш. 10) — AP платит только
+    # сюжетка. Флаг оставляем: у существующих игроков выданные AP не отзываем.
     if mode == "endless" and int(endless_wave or 0) >= 20 and not stats.get("endless_wave20"):
         stats["endless_wave20"] = 1
-        ap_bonus = min(8, ap_bonus + 2)
+
+    # Хардмод (реш. 9): +2 AP за первое полное прохождение ступени выше лучшей.
+    # Идемпотентно: повторный клир/перепроход нижней ступени не платит.
+    hardmode_ap_gained = 0
+    if mode == "story" and won and int(stage) >= 12:
+        hardmode_ap_gained = hardmode_ap_gain(stats, difficulty)
 
     first_clear_bonus = 0
     if act1_clear and not prof["story_cleared_tanya"]:
@@ -495,6 +507,7 @@ def award_run_rewards(
         "tugriki": new_bal,
         "ally_xp": ally_xp,
         "allies": updated_allies,
+        "hardmode_ap_gained": hardmode_ap_gained,
     }
 
 
@@ -518,7 +531,8 @@ def admin_update_meta(user_id: int, field: str, value: int) -> dict:
     elif field == "skill_points_bonus":
         stats["skill_points_bonus"] = max(0, min(999, val))
     elif field == "ascendancy_points_bonus":
-        ap_bonus = max(0, min(8, val))
+        # выше 12 — только админом (реш. 9 патча 2.1)
+        ap_bonus = max(0, min(99, val))
     elif field == "free_standard_cases":
         stats["free_standard_cases"] = max(0, min(999, val))
     else:
@@ -635,8 +649,53 @@ def get_public_player_profile(user_id: int) -> dict | None:
         "cards_owned": len(get_player_cards(uid)),
         "achievements_done": sum(1 for a in achs if a["claimed"] or a["ready"]),
         "achievements_total": len(achs),
+        "difficulty": max(0, int(prof["stats"].get("hardmode_best_tier", -1))),
+        "hardmode_ap": max(0, int(prof["stats"].get("hardmode_ap", 0))),
         "computed_stats": tl["computed_stats"],
     }
+
+
+def get_hardmode_progress(user_id: int) -> dict:
+    """Прогресс хардмода игрока (ступени + AP-линейка)."""
+    stats = get_or_create_meta_profile(user_id)["stats"]
+    best = int(stats.get("hardmode_best_tier", -1))
+    return {
+        "best_tier": best,
+        "cleared_tiers": sorted(int(x) for x in (stats.get("hardmode_cleared") or []) if str(x).lstrip("-").isdigit()),
+        "ap": max(0, int(stats.get("hardmode_ap", 0))),
+        "ap_cap": HARDMODE_AP_CAP,
+        "next_tier": _clamp_tier(best + 1),
+    }
+
+
+def enrich_leaderboard_difficulty(rows: list[dict]) -> list[dict]:
+    """Хук для рейтинга сюжета: добавляет каждому игроку его сложность.
+
+    Однострочник в routes/web_api.py:
+    `"leaderboard": enrich_leaderboard_difficulty(get_game_leaderboard(limit=50)),`
+    (и так же в ответе game_score_api).
+    """
+    rows = rows or []
+    ids = [int(r["user_id"]) for r in rows if r.get("user_id")]
+    if not ids:
+        return rows
+    placeholders = ", ".join(["%s"] * len(ids))
+    q = f"SELECT user_id, stats FROM player_meta WHERE user_id IN ({placeholders});"
+    try:
+        meta_rows = _db_run(q, q.replace("%s", "?"), tuple(ids), fetch=True) or []
+    except Exception:
+        return rows
+    info = {}
+    for uid, raw in meta_rows:
+        st = _jloads(raw, {})
+        best = int(st.get("hardmode_best_tier", -1))
+        info[int(uid)] = (max(0, best), max(0, int(st.get("hardmode_ap", 0))))
+    for row in rows:
+        best, ap = info.get(int(row.get("user_id") or 0), (0, 0))
+        row["difficulty"] = best
+        row["difficulty_label"] = f"+{best}" if best > 0 else "Обычный"
+        row["hardmode_ap"] = ap
+    return rows
 
 
 def get_meta_aggregate_stats() -> dict:

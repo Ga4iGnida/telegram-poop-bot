@@ -107,7 +107,7 @@ def set_active_event(event_id: str) -> bool:
     boss = cfg.get("boss") or {}
     title = cfg.get("title") or event_id
     boss_name = boss.get("name") or title
-    default_hp = 1500000 if event_id == "sonya_syphilis" else 500000
+    default_hp = 5000000 if event_id == "sonya_syphilis" else 500000
     _db_run(
         "UPDATE raid_events SET status = 'archived', active = 0, updated_at = CURRENT_TIMESTAMP WHERE event_id != %s;",
         "UPDATE raid_events SET status = 'archived', active = 0, updated_at = CURRENT_TIMESTAMP WHERE event_id != ?;",
@@ -239,21 +239,32 @@ _ROULETTE_BONUS_STATS = {
     "ult_boost_35": ("ult_mult", 0.35),
 }
 
+# Капы рулетки (Патч 2.1, реш. 14): античит считает бонусы только из истории, JSON игнорируется.
+_ROULETTE_INT_STATS = {"max_hp", "energy", "turn_block", "lifesteal", "on_hit_poison", "ally_cd_reduce"}
+_ROULETTE_CAPS = {"crit": 0.60, "turn_block": 200}
+
 
 def _recompute_raid_bonuses(history: list[str]) -> dict:
+    """Повтор одного бонуса даёт ×0.5 от предыдущего прироста; крит и щит сверху капятся."""
     bonuses = {
-        "max_hp": 0, "dmg_pct": 0.0, "crit": 0.0, "energy": 0, "turn_block": 0,
-        "lifesteal": 0, "on_hit_poison": 0, "ally_cd_reduce": 0, "rage_mult": 0.0, "ult_mult": 0.0,
+        "max_hp": 0.0, "dmg_pct": 0.0, "crit": 0.0, "energy": 0.0, "turn_block": 0.0,
+        "lifesteal": 0.0, "on_hit_poison": 0.0, "ally_cd_reduce": 0.0, "rage_mult": 0.0, "ult_mult": 0.0,
     }
+    repeats: dict[str, int] = {}
     for bid in history:
         spec = _ROULETTE_BONUS_STATS.get(bid)
         if not spec:
             continue
         stat, val = spec
-        if isinstance(bonuses[stat], int) and isinstance(val, int):
-            bonuses[stat] += val
-        else:
-            bonuses[stat] = round(float(bonuses[stat]) + float(val), 4)
+        n = repeats.get(bid, 0)
+        repeats[bid] = n + 1
+        bonuses[stat] = float(bonuses[stat]) + float(val) * (0.5 ** n)
+    for stat in _ROULETTE_INT_STATS:
+        bonuses[stat] = int(bonuses[stat] + 0.5)
+    for stat, cap in _ROULETTE_CAPS.items():
+        bonuses[stat] = min(bonuses[stat], cap)
+    for stat in ("dmg_pct", "crit", "rage_mult", "ult_mult"):
+        bonuses[stat] = round(float(bonuses[stat]), 4)
     return bonuses
 
 
@@ -358,6 +369,7 @@ def get_raid_participant(
         )
 
     progress = _normalize_raid_progress(r[9])
+    daily = get_raid_daily_stats(event_id, user_id)
     trimmed = 0
     if len(progress["roulette_history"]) > kents_killed:
         excess = len(progress["roulette_history"]) - kents_killed
@@ -376,7 +388,9 @@ def get_raid_participant(
         "kents_killed": kents_killed,
         "unlocked_pct": int(r[7] if r[7] is not None else 100),
         "kent_order": order,
-        "today_best_damage": get_raid_daily_best(event_id, user_id),
+        "today_best_damage": daily["best_damage"],
+        "today_damage": daily["damage_sum"],
+        "today_contribution": raid_pool_contribution(daily["damage_sum"]),
         "raid_progress": progress,
         "trimmed_roulettes": trimmed,
     }
@@ -451,18 +465,39 @@ def _raid_today_key() -> str:
     return datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
 
 
-def get_raid_daily_best(event_id: str | None = None, user_id: int = 0, day_key: str | None = None) -> int:
+# Дневной вклад в пул: min(D, 150к) + 0.05×(D−150к), D — суммарный урон за день (UTC+7).
+RAID_DAILY_CAP = 150_000
+RAID_DAILY_OVERFLOW_RATE = 0.05
+
+
+def raid_pool_contribution(total_damage: int) -> int:
+    d = max(0, int(total_damage or 0))
+    capped = min(d, RAID_DAILY_CAP) + RAID_DAILY_OVERFLOW_RATE * max(0, d - RAID_DAILY_CAP)
+    return int(capped + 0.5)
+
+
+def get_raid_daily_stats(event_id: str | None = None, user_id: int = 0, day_key: str | None = None) -> dict:
     event_id = event_id or get_active_event_id()
-    if not user_id:
-        return 0
     dk = day_key or _raid_today_key()
+    if not user_id:
+        return {"best_damage": 0, "damage_sum": 0, "last_run_damage": 0}
     rows = _db_run(
-        "SELECT best_damage FROM raid_daily WHERE event_id = %s AND user_id = %s AND day_key = %s;",
-        "SELECT best_damage FROM raid_daily WHERE event_id = ? AND user_id = ? AND day_key = ?;",
+        "SELECT best_damage, damage_sum, last_run_damage FROM raid_daily WHERE event_id = %s AND user_id = %s AND day_key = %s;",
+        "SELECT best_damage, damage_sum, last_run_damage FROM raid_daily WHERE event_id = ? AND user_id = ? AND day_key = ?;",
         (event_id, int(user_id), dk),
         fetch=True,
     )
-    return int(rows[0][0] or 0) if rows and rows[0] else 0
+    if not rows or not rows[0]:
+        return {"best_damage": 0, "damage_sum": 0, "last_run_damage": 0}
+    return {
+        "best_damage": int(rows[0][0] or 0),
+        "damage_sum": int(rows[0][1] or 0),
+        "last_run_damage": int(rows[0][2] or 0),
+    }
+
+
+def get_raid_daily_best(event_id: str | None = None, user_id: int = 0, day_key: str | None = None) -> int:
+    return get_raid_daily_stats(event_id, user_id, day_key)["best_damage"]
 
 
 def _get_raid_user_lock(user_id: int) -> threading.RLock:
@@ -534,14 +569,24 @@ def sync_raid_damage(
                 "event": ev,
                 "best_run_damage": prev["best_run_damage"] if prev else 0,
                 "today_best_damage": prev["today_best_damage"] if prev else 0,
+                "today_damage": prev["today_damage"] if prev else 0,
+                "today_contribution": prev["today_contribution"] if prev else 0,
                 "total_damage": prev["total_damage"] if prev else 0,
                 "delta": 0,
                 "kents_killed": prev["kents_killed"] if prev else 0,
                 "unlocked_pct": prev["unlocked_pct"] if prev else 100,
                 "participant": prev,
             }
-        prev_daily = get_raid_daily_best(event_id, user_id, dk)
-        delta = max(0, run_damage - prev_daily)
+        prev_daily_stats = get_raid_daily_stats(event_id, user_id, dk)
+        prev_daily = prev_daily_stats["best_damage"]
+        prev_sum = prev_daily_stats["damage_sum"]
+        prev_report = prev_daily_stats["last_run_damage"]
+        # Клиент шлёт кумулятив текущего захода: рост — продолжение захода,
+        # уменьшение — новый заход (иначе перепроходы в тот же день не давали бы вклада).
+        run_inc = run_damage - prev_report if run_damage >= prev_report else run_damage
+        run_inc = max(0, run_inc)
+        new_sum = prev_sum + run_inc
+        delta = raid_pool_contribution(new_sum) - raid_pool_contribution(prev_sum)
         new_daily = max(prev_daily, run_damage)
         prev_best = prev["best_run_damage"] if prev else 0
         new_best = max(prev_best, run_damage)
@@ -553,24 +598,27 @@ def sync_raid_damage(
         order_json = json.dumps(order_list)
         prev_prog = json.dumps((prev.get("raid_progress") if prev else _normalize_raid_progress({})), ensure_ascii=False)
 
-        if new_daily > prev_daily:
-            _db_run(
-                """
-                    INSERT INTO raid_daily (event_id, user_id, day_key, best_damage, updated_at)
-                    VALUES (%s, %s, %s, %s, CURRENT_TIMESTAMP)
-                    ON CONFLICT (event_id, user_id, day_key) DO UPDATE SET
-                        best_damage = GREATEST(raid_daily.best_damage, EXCLUDED.best_damage),
-                        updated_at = CURRENT_TIMESTAMP;
-                """,
-                """
-                    INSERT INTO raid_daily (event_id, user_id, day_key, best_damage, updated_at)
-                    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-                    ON CONFLICT (event_id, user_id, day_key) DO UPDATE SET
-                        best_damage = MAX(raid_daily.best_damage, excluded.best_damage),
-                        updated_at = CURRENT_TIMESTAMP;
-                """,
-                (event_id, int(user_id), dk, new_daily),
-            )
+        _db_run(
+            """
+                INSERT INTO raid_daily (event_id, user_id, day_key, best_damage, damage_sum, last_run_damage, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                ON CONFLICT (event_id, user_id, day_key) DO UPDATE SET
+                    best_damage = GREATEST(raid_daily.best_damage, EXCLUDED.best_damage),
+                    damage_sum = EXCLUDED.damage_sum,
+                    last_run_damage = EXCLUDED.last_run_damage,
+                    updated_at = CURRENT_TIMESTAMP;
+            """,
+            """
+                INSERT INTO raid_daily (event_id, user_id, day_key, best_damage, damage_sum, last_run_damage, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT (event_id, user_id, day_key) DO UPDATE SET
+                    best_damage = MAX(raid_daily.best_damage, excluded.best_damage),
+                    damage_sum = excluded.damage_sum,
+                    last_run_damage = excluded.last_run_damage,
+                    updated_at = CURRENT_TIMESTAMP;
+            """,
+            (event_id, int(user_id), dk, new_daily, new_sum, run_damage),
+        )
 
         _db_run(
             """
@@ -634,6 +682,8 @@ def sync_raid_damage(
             "event": ev,
             "best_run_damage": new_best,
             "today_best_damage": new_daily,
+            "today_damage": new_sum,
+            "today_contribution": raid_pool_contribution(new_sum),
             "total_damage": new_total,
             "delta": delta,
             "kents_killed": new_kents,

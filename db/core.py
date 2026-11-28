@@ -439,7 +439,7 @@ def init_db():
                     """)
                     cur.execute("""
                         INSERT INTO raid_events (event_id, active, title, boss_name, max_hp, current_hp)
-                        VALUES ('sonya_syphilis', 1, 'Бывшая Артёма', 'Соня Сифилисная', 1500000, 1500000)
+                        VALUES ('sonya_syphilis', 1, 'Бывшая Артёма', 'Соня Сифилисная', 5000000, 5000000)
                         ON CONFLICT (event_id) DO NOTHING;
                     """)
                     cur.execute("""
@@ -448,14 +448,27 @@ def init_db():
                         WHERE event_id = 'sonya_syphilis' AND max_hp = 600000 AND current_hp > 0;
                     """)
                     cur.execute("""
+                        UPDATE raid_events
+                        SET max_hp = 5000000, current_hp = LEAST(5000000, current_hp + 3500000)
+                        WHERE event_id = 'sonya_syphilis' AND max_hp = 1500000 AND current_hp > 0;
+                    """)
+                    cur.execute("""
                         CREATE TABLE IF NOT EXISTS raid_daily (
                             event_id TEXT,
                             user_id BIGINT,
                             day_key TEXT,
                             best_damage INTEGER DEFAULT 0,
+                            damage_sum INTEGER DEFAULT 0,
+                            last_run_damage INTEGER DEFAULT 0,
                             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                             PRIMARY KEY (event_id, user_id, day_key)
                         );
+                    """)
+                    cur.execute("ALTER TABLE raid_daily ADD COLUMN IF NOT EXISTS damage_sum BIGINT DEFAULT 0;")
+                    cur.execute("ALTER TABLE raid_daily ADD COLUMN IF NOT EXISTS last_run_damage BIGINT DEFAULT 0;")
+                    cur.execute("""
+                        UPDATE raid_daily SET damage_sum = best_damage, last_run_damage = best_damage
+                        WHERE damage_sum = 0 AND best_damage > 0;
                     """)
                     for ddl in _META_TABLES_DDL:
                         cur.execute(ddl)
@@ -580,7 +593,7 @@ def init_db():
                 conn.execute("ALTER TABLE raid_events ADD COLUMN solo_config TEXT DEFAULT '{}'")
             conn.execute("""
                 INSERT OR IGNORE INTO raid_events (event_id, active, title, boss_name, max_hp, current_hp)
-                VALUES ('sonya_syphilis', 1, 'Бывшая Артёма', 'Соня Сифилисная', 1500000, 1500000)
+                VALUES ('sonya_syphilis', 1, 'Бывшая Артёма', 'Соня Сифилисная', 5000000, 5000000)
             """)
             conn.execute("""
                 UPDATE raid_events
@@ -588,14 +601,30 @@ def init_db():
                 WHERE event_id = 'sonya_syphilis' AND max_hp = 600000 AND current_hp > 0
             """)
             conn.execute("""
+                UPDATE raid_events
+                SET max_hp = 5000000, current_hp = MIN(5000000, current_hp + 3500000)
+                WHERE event_id = 'sonya_syphilis' AND max_hp = 1500000 AND current_hp > 0
+            """)
+            conn.execute("""
                 CREATE TABLE IF NOT EXISTS raid_daily (
                     event_id TEXT,
                     user_id INTEGER,
                     day_key TEXT,
                     best_damage INTEGER DEFAULT 0,
+                    damage_sum INTEGER DEFAULT 0,
+                    last_run_damage INTEGER DEFAULT 0,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     PRIMARY KEY (event_id, user_id, day_key)
                 )
+            """)
+            rd_cols = {r[1] for r in conn.execute("PRAGMA table_info(raid_daily)").fetchall()}
+            if "damage_sum" not in rd_cols:
+                conn.execute("ALTER TABLE raid_daily ADD COLUMN damage_sum INTEGER DEFAULT 0")
+            if "last_run_damage" not in rd_cols:
+                conn.execute("ALTER TABLE raid_daily ADD COLUMN last_run_damage INTEGER DEFAULT 0")
+            conn.execute("""
+                UPDATE raid_daily SET damage_sum = best_damage, last_run_damage = best_damage
+                WHERE damage_sum = 0 AND best_damage > 0
             """)
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS chat_members (

@@ -164,6 +164,8 @@ function makeEl(id) {
     getBoundingClientRect(){ return { left: 40, top: 320, width: 112, height: 146, bottom: 466, right: 152 }; },
     appendChild(c){ this.children.push(c); return c; },
     remove(){},
+    querySelector: () => null,
+    querySelectorAll: () => [],
     onclick: null
   };
 }
@@ -173,6 +175,7 @@ const timers = [];
 const cfgJson = JSON.parse(fs.readFileSync(process.argv[2] || process.argv[1], 'utf8'));
 const context = {
   console, setTimeout: (fn, ms) => { timers.push(ms); if (typeof fn === 'function') fn(); return 1; }, clearTimeout: () => {},
+  setInterval: () => 1, clearInterval: () => {},
   URLSearchParams: class { get(){ return 'tok'; } },
   fetch: async (url) => {
     if (url.includes('/api/game/config')) return { json: async () => ({ ok: true, player: { user_id: 1, username: 'u', display_name: 'Руся', stats: null }, game: cfgJson, leaderboard: [] }) };
@@ -880,6 +883,8 @@ function makeEl(id) {
     getBoundingClientRect(){ return { left: 40, top: 320, width: 112, height: 146, bottom: 466, right: 152 }; },
     appendChild(c){ this.children.push(c); return c; },
     remove(){},
+    querySelector: () => null,
+    querySelectorAll: () => [],
     onclick: null
   };
 }
@@ -895,6 +900,7 @@ let serverLb = [
 ];
 const context = {
   console, setTimeout: (fn) => { if (typeof fn === 'function') fn(); return 1; }, clearTimeout: () => {},
+  setInterval: () => 1, clearInterval: () => {},
   URLSearchParams: class { get(){ return 'tok'; } },
   _hitCalls: 0,
   _rouletteCalls: 0,
@@ -1239,6 +1245,7 @@ const hubPayload = {
 };
 const context = {
   console, setTimeout: (fn) => { if (typeof fn === 'function') fn(); return 1; }, clearTimeout: () => {},
+  setInterval: () => 1, clearInterval: () => {},
   URLSearchParams: class { get(){ return 'tok'; } },
   localStorage: { _s: {}, getItem(k){ return Object.prototype.hasOwnProperty.call(this._s,k)?this._s[k]:null; }, setItem(k,v){ this._s[k]=String(v); }, removeItem(k){ delete this._s[k]; } },
   fetch: async (url, opts) => {

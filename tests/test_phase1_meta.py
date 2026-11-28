@@ -177,11 +177,11 @@ def test_endless_boss_chest_and_wave20_milestone(isolated_db):
                                battle_won=True, enemy_kind="boss", endless_wave=20)
     prof = database.get_or_create_meta_profile(uid)
     assert prof["stats"]["endless_wave20"] == 1
-    assert prof["ascendancy_points_bonus"] == 2, "Wave 20 must grant +2 AP"
+    assert prof["ascendancy_points_bonus"] == 0, "Wave 20 не платит AP (реш. 10, патч 2.1)"
 
     database.award_run_rewards(uid, damage=400, mode="endless", won=False, stage=1,
                                battle_won=True, enemy_kind="boss", endless_wave=25)
-    assert database.get_or_create_meta_profile(uid)["ascendancy_points_bonus"] == 2, "Wave-20 AP milestone must be idempotent"
+    assert database.get_or_create_meta_profile(uid)["ascendancy_points_bonus"] == 0, "Wave-20 AP больше не платится"
 
 
 def test_achievements_claim(isolated_db):

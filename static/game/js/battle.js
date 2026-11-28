@@ -12,6 +12,23 @@ function debuffDur(n) {
   return n > 0 ? n + Math.round(T("debuff_duration")) : n;
 }
 
+// --- ДоТы (патч 2.1): Яд / Ожог / Мороз / Молния ---
+const DOT_FROST_HEAL_MULT = 0.5; // мороз: лечение цели -50%
+const DOT_FROST_WEAK = 0.25;     // мороз: Слабость, цель наносит -25% урона
+
+// Ожог не стакается: держим большее значение, длительность — от него.
+function burnTurnsFor(val) { return 2 + Math.floor(Math.max(0, Number(val) || 0) / 5); }
+function applyBurn(target, val) {
+  if (!target || !(Number(val) > 0)) return;
+  const best = Math.max(target.burn || 0, Math.round(Number(val)));
+  target.burn = best;
+  target.burnTurns = burnTurnsFor(best);
+}
+function applyFrost(target, turns) {
+  if (!target || !(Number(turns) > 0)) return;
+  target.frostTurns = Math.max(target.frostTurns || 0, Math.round(Number(turns)));
+}
+
 function cardStunChance(base) {
   return Math.min(0.95, (Number(base) || 0) + T("stun_bonus"));
 }
@@ -81,13 +98,15 @@ function getHeroCritChance(extraCrit = 0, isPreview = false) {
   const p3Anti = getBossMechVal(b, "p3_anti_crit");
   if (p3Anti) chance -= Number(p3Anti);
   if (state && state.mode === "raid" && state.raid && state.raid.bonuses && state.raid.bonuses.crit) {
-    chance += state.raid.bonuses.crit;
+    chance += getRaidBonus("crit");
   }
   chance += getItemEffect("crit_bonus");
   chance += T("crit");
   if (state && (state.heroId || "tanya") === "jenya") chance += 0.15;
   chance += extraCrit;
-  return Math.max(0.02, Math.min(1.0, chance));
+  // Мировой рейд: кап 60% (кап рулетки A2), соло-архив не ограничиваем.
+  const critCap = (state && state.mode === "raid" && state.raid && !state.raid.isSolo) ? 0.60 : 1.0;
+  return Math.max(0.02, Math.min(critCap, chance));
 }
 
 function getHeroDmgMultiplier(isPreview = true) {
@@ -303,7 +322,7 @@ function attackWithSummons(immediate = false) {  if (!state || !state.boss) retu
     const poison = summonTagAmount(s, "poison") + (Number(T("summon_poison")) || 0);
     if (poison) applyBossPoison(poison);
     const burn = summonTagAmount(s, "burn");
-    if (burn) state.boss.burn = (state.boss.burn || 0) + burn;
+    if (burn) applyBurn(state.boss, burn);
     const heal = summonTagAmount(s, "heal");
     if (heal) healHero(heal);
     const blk = summonTagAmount(s, "block") || summonTagAmount(s, "heal_block");
@@ -367,7 +386,7 @@ function attackWithEnemySummons() {
     const poison = summonTagAmount(s, "poison");
     if (poison) tryArtemCounter(() => { h.poison += poison; });
     const burn = summonTagAmount(s, "burn");
-    if (burn) tryArtemCounter(() => { h.burn = Math.max(h.burn || 0, burn); });
+    if (burn) tryArtemCounter(() => applyBurn(h, burn));
     logMsg(`${s.name} бьёт по герою${dealt ? ` (-${dealt} HP)` : ""}${poison ? `, +${poison} Яд` : ""}${burn ? `, +${burn} Жар` : ""}.`);
   });
   hopSummons(true);
@@ -412,12 +431,17 @@ function applyEnemyInitialMechanics(b) {
       spawnEnemySummon({ id: "kvd_note", name: "Справка из КВД", atk: 0, hp: Number(mc.val) || 16, tags: { taunt: 1 } });
     } else if (mc.id === "summon_dmg_shield") {
       spawnEnemySummon({ id: "postavka_boxes", name: "Коробки на приёмке", atk: 0, hp: 12, tags: { taunt: 1, dmg_shield: Number(mc.val) || 0.4 } });
+    } else if (mc.id === "hm_start_shield") {
+      // хардмод: враг начинает со щитом val% от макс. HP (мод ступени 2)
+      b.block += Math.round((b.max_hp || 0) * (Number(mc.val) || 0));
     }
   });
 }
 
 function healBossHp(b, amount) {
   if (!b || !amount || amount <= 0) return;
+  if (b.frostTurns > 0) amount = Math.floor(amount * DOT_FROST_HEAL_MULT); // мороз: -50% хил
+  if (amount <= 0) return;
   b.hp = Math.min(b.max_hp, (b.hp || 0) + amount);
   if (state && state.raid && state.raid.isSolo) {
     const cap = Math.max(1, state.raid.soloCfg.hp);
@@ -497,7 +521,7 @@ function applySynergyBonus(bonus) {
   }
   if (bonus.vuln) { b.vulnTurns = Math.max(b.vulnTurns || 0, debuffDur(num(bonus.vuln) || 2)); parts.push("Уязвимость"); }
   if (bonus.poison) { applyBossPoison(num(bonus.poison)); parts.push(`+${num(bonus.poison)} Яд`); }
-  if (bonus.burn) { b.burn = (b.burn || 0) + num(bonus.burn); parts.push(`+${num(bonus.burn)} Ожог`); }
+  if (bonus.burn) { applyBurn(b, num(bonus.burn)); parts.push(`+${num(bonus.burn)} Ожог`); }
   if (bonus.energy) { h.energy += num(bonus.energy); parts.push(`+${num(bonus.energy)} ОД`); }
   if (bonus.draw) { drawCards(num(bonus.draw)); parts.push(`+${num(bonus.draw)} карт`); }
   if (bonus.cd_reduce) { reduceHandCooldowns(num(bonus.cd_reduce)); parts.push(`КД в руке -${num(bonus.cd_reduce)}`); }
@@ -540,8 +564,8 @@ function applySynergyBonus(bonus) {
   if (bonus.tick_dots) {
     const n = Math.max(1, Math.round(num(bonus.tick_dots)));
     for (let i = 0; i < n; i++) {
-      const dot = Math.round(((b.poison || 0) + (b.burn || 0)) * (1 + T("poison_pct")));
-      if (dot > 0) dealDamageToBoss(dot, { pierce: true, direct: false });
+      dotPoisonTick(b, { decay: false });
+      dotBurnTick(b, { tickDown: false });
     }
     parts.push(`тик дотов x${n}`);
   }
@@ -596,7 +620,7 @@ function grantCleanseBlock() {
 
 // Снимает ровно один дебафф ГГ: Яд → Ожог → Уязвимость → Депрессия → Лечение → Налог.
 function cleanseOneDebuff(h) {
-  const keys = ["poison", "burn", "vulnerableTurns", "depressionTurns", "healCut", "cardTax"];
+  const keys = ["poison", "burn", "frostTurns", "vulnerableTurns", "depressionTurns", "healCut", "cardTax"];
   for (const k of keys) {
     if (!h[k]) continue;
     h[k] = (k === "healCut") ? false : 0;
@@ -615,6 +639,74 @@ function applyBossPoison(stacks) {
     // direct:false — тик не должен повторно триггерить on-hit эффекты (и сам себя).
     dealDamageToBoss(Math.max(1, Math.round(b.poison * instant)), { pierce: true, direct: false, canCrit: false });
   }
+}
+
+// Тик Яда: сквозь щит/броню; стаки сгорают половиной (1 → 0).
+function dotPoisonTick(target = state.boss, { decay = true } = {}) {
+  if (!target || !(target.poison > 0)) return 0;
+  const mult = target === state.boss ? (1 + T("poison_pct")) : 1;
+  const dmg = Math.max(1, Math.round(target.poison * mult));
+  if (target === state.boss) applyBossDamageAndSync(target, dmg, { cardName: "Яд" });
+  else target.hp = Math.max(0, target.hp - dmg);
+  if (decay) {
+    const next = Math.ceil(target.poison / 2);
+    target.poison = next > 1 ? next : 0;
+  }
+  return dmg;
+}
+
+// Тик Ожога: сначала выжигает щит, остаток — в HP; длительность тикает.
+function dotBurnTick(target = state.boss, { tickDown = true } = {}) {
+  if (!target || !(target.burn > 0) || !(target.burnTurns > 0)) return 0;
+  const dmg = Math.round(target.burn);
+  const absorbed = Math.min(target.block || 0, dmg);
+  target.block = Math.max(0, (target.block || 0) - absorbed);
+  const toHp = dmg - absorbed;
+  if (toHp > 0) {
+    if (target === state.boss) applyBossDamageAndSync(target, toHp, { cardName: "Ожог" });
+    else target.hp = Math.max(0, target.hp - toHp);
+  }
+  if (tickDown && !getItemEffect("burn_persist")) target.burnTurns = Math.max(0, target.burnTurns - 1);
+  if (target.burnTurns <= 0) { target.burn = 0; target.burnTurns = 0; }
+  return dmg;
+}
+
+// Молния: мгновенный разряд по врагу и всем его суммонам; +1 урона сквозь щит
+// за каждую ед. щита врага (щит при этом не расходуется).
+function applyLightning(dmg) {
+  if (!state || !state.boss) return 0;
+  const b = state.boss;
+  const hit = Math.max(1, Math.round(dmg));
+  const bonus = Math.max(0, Math.round(b.block || 0));
+  const dealt = dealDamageToBoss(hit + bonus, { pierce: true, direct: false, canCrit: false });
+  ensureEnemySummons().slice().forEach((s) => {
+    if (s.hp <= 0) return;
+    s.hp -= hit;
+    if (s.hp <= 0) {
+      enemySummonDeath(s);
+      const i = ensureEnemySummons().indexOf(s);
+      if (i >= 0) ensureEnemySummons().splice(i, 1);
+    }
+  });
+  renderSummons();
+  window.GameStateVFX?.onDotFlash?.("lightning", dealt);
+  return dealt;
+}
+
+function applyLightningToHero(dmg) {
+  if (!state || !state.hero) return 0;
+  const h = state.hero;
+  const hit = Math.max(0, Math.round(dmg));
+  const bonus = Math.max(0, Math.round(h.block || 0));
+  const dealt = dealDamageToHero(hit + bonus, { pierce: true });
+  ensureSummons().slice().forEach((s) => {
+    if (s.hp <= 0) return;
+    s.hp -= Math.max(1, hit);
+    if (s.hp <= 0) summonDeath(s);
+  });
+  renderSummons();
+  window.GameStateVFX?.onDotFlash?.("lightning", dealt);
+  return dealt;
 }
 
 function tryArtemCounter(applyDebuffFn) {
@@ -642,7 +734,7 @@ function tryArtemCounter(applyDebuffFn) {
     addHeroBlock(6);
     dealDamageToBoss(4, { pierce: true, direct: false, applyDepression: false, canCrit: false });
     const pBurn = T("pohui_burn");
-    if (pBurn > 0) state.boss.burn = (state.boss.burn || 0) + pBurn;
+    if (pBurn > 0) applyBurn(state.boss, pBurn);
     spawnFloat("hero-float-layer", "ПОХУИЗМ: +6 БРОНИ!", "crit");
     spawnSticker("hero-float-layer", "ПОХУЙ!", "pohui");
     logMsg("Артём: «Феноменальный похуизм!» — дебафф отражён, +6 Брони и 4 урона.");
@@ -700,9 +792,10 @@ function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepressi
   if (direct && h.berserkReady) {
     dmg = Math.round(dmg * 1.30);
   }
+  if (direct && h.frostTurns > 0) dmg = Math.round(dmg * (1 - DOT_FROST_WEAK)); // мороз: Слабость ГГ
   if (applyDepression && h.depressionTurns > 0) dmg = Math.round(dmg * 0.75);
   if (b.vulnTurns > 0) dmg = Math.round(dmg * (1.35 + T("vuln_bonus_dmg")));
-  const bossDebuffed = (b.poison || 0) > 0 || (b.burn || 0) > 0 || (b.weakTurns || 0) > 0 || (b.vulnTurns || 0) > 0 || (b.depressionTurns || 0) > 0 || (b.penalty || 0) > 0;
+  const bossDebuffed = (b.poison || 0) > 0 || (b.burn || 0) > 0 || (b.frostTurns || 0) > 0 || (b.weakTurns || 0) > 0 || (b.vulnTurns || 0) > 0 || (b.depressionTurns || 0) > 0 || (b.penalty || 0) > 0;
   if (bossDebuffed && T("debuff_dmg_pct")) dmg = Math.round(dmg * (1 + T("debuff_dmg_pct")));
   if (direct && b.evadeTurns > 0) dmg = Math.round(dmg * 0.6);
 
@@ -753,11 +846,11 @@ function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepressi
   const tLifesteal = T("lifesteal");
   if (direct && actualDmg > 0 && tLifesteal > 0) healHero(tLifesteal);
   if (direct && state.mode === "raid" && state.raid && state.raid.bonuses) {
-    if (state.raid.bonuses.lifesteal > 0) {
-      h.hp = Math.min(h.maxHp, h.hp + state.raid.bonuses.lifesteal);
+    if (getRaidBonus("lifesteal") > 0) {
+      h.hp = Math.min(h.maxHp, h.hp + getRaidBonus("lifesteal"));
     }
-    if (state.raid.bonuses.on_hit_poison > 0) {
-      applyBossPoison(state.raid.bonuses.on_hit_poison);
+    if (getRaidBonus("on_hit_poison") > 0) {
+      applyBossPoison(getRaidBonus("on_hit_poison"));
     }
   }
   if (direct && hid === "rita" && (b.poison > 0 || b.burn > 0 || b.weakTurns > 0 || b.vulnTurns > 0 || b.depressionTurns > 0)) {
@@ -842,7 +935,7 @@ function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepressi
   return actualDmg;
 }
 
-function dealDamageToHero(rawDmg, { pierceHalf = false } = {}) {
+function dealDamageToHero(rawDmg, { pierceHalf = false, pierce = false } = {}) {
   const h = state.hero;
   const b = state.boss;
   const phasePierce = !!(b.phase2 && b.phase2Cfg && b.phase2Cfg.pierce_all && b.weakTurns === 0);
@@ -850,6 +943,7 @@ function dealDamageToHero(rawDmg, { pierceHalf = false } = {}) {
   let dmg = rawDmg + (b.atkBonus || 0) + (b.tempAtkBonus || 0);
   if ((b.penalty || 0) > 0) dmg = Math.round(dmg * 0.85);
   if (b.weakTurns > 0) dmg = Math.round(dmg * 0.65);
+  if (b.frostTurns > 0) dmg = Math.round(dmg * (1 - DOT_FROST_WEAK)); // мороз: Слабость врага
   if (h.vulnerableTurns > 0) dmg = Math.round(dmg * 1.25);
   dmg = Math.max(0, dmg);
 
@@ -887,6 +981,7 @@ function dealDamageToHero(rawDmg, { pierceHalf = false } = {}) {
   }
 
   let shieldKeep = (b.mechanic && b.mechanic.id === "pierce_30") ? 0.70 : (b.mechanic && b.mechanic.id === "pierce_25") ? 0.75 : 1.0;
+  if (pierce) shieldKeep = 0; // молния бьёт сквозь щит целиком
   const p5Pierce = getBossMechVal(b, "p5_pierce_35");
   if (p5Pierce) shieldKeep = Math.min(shieldKeep, 1 - Number(p5Pierce));
   const firstHitReduce = T("first_hit_reduce");
@@ -977,6 +1072,7 @@ function healHero(amount) {
   const h = state.hero;
   let actual = h.healCut ? Math.floor(amount * 0.5) : amount;
   if (h.healCutPct) actual = Math.max(1, Math.floor(actual * (1 - h.healCutPct)));
+  if (h.frostTurns > 0) actual = Math.floor(actual * DOT_FROST_HEAL_MULT); // мороз: -50% хил
   if (state.boss && state.boss.mechanic && state.boss.mechanic.id === "anti_heal") {
     actual = Math.max(1, Math.floor(actual * (1 - (state.boss.mechanic.val || 0.3))));
   }
@@ -1439,13 +1535,13 @@ function playHandCard(idx) {
       if (st.crit_turns) { applyCritBuff(h, st.crit_turns, st.crit_pct ?? 0.2); parts.push(`+Крит ${st.crit_turns} х.`); }
       if (st.guaranteed_crit) { h.critNextBonus = Math.max(h.critNextBonus || 0, 1.0); parts.push("100% КРИТ"); }
       if (st.poison) { applyBossPoison(st.poison); parts.push(`+${st.poison} Яд`); }
-      if (st.burn) { b.burn = (b.burn || 0) + st.burn; parts.push(`+${st.burn} Ожог`); }
-      if (st.burn_double) { b.burn = (b.burn || 0) * 2; parts.push("Ожог x2"); }
+      if (st.burn) { applyBurn(b, st.burn); parts.push(`+${st.burn} Ожог`); }
+      if (st.burn_double) { if (b.burn > 0) applyBurn(b, b.burn * 2); parts.push("Ожог x2"); }
       if (st.tick_dots) {
         const n = Math.max(1, Math.round(st.tick_dots));
         for (let i = 0; i < n; i++) {
-          const dot = Math.round(((b.poison || 0) + (b.burn || 0)) * (1 + T("poison_pct")));
-          if (dot > 0) dealDamageToBoss(dot, { pierce: true, direct: false });
+          dotPoisonTick(b, { decay: false });
+          dotBurnTick(b, { tickDown: false });
         }
         parts.push(`тик дотов x${n}`);
       }
@@ -1669,6 +1765,7 @@ function triggerUlt() {
   const ultMult = raidMult * (1 + (tStats.ult_mult || 0)) * (1 + T("atk_pct") + T("combo_atk_pct") * Math.max(0, (state.hero.combo || 0) - 1));
   let dealtTotal = 0;
   let extraLog = "";
+  const applied = [];
   activeAttackLabel = "УЛЬТА";
 
   if (ult.hits && ult.hits > 1) {
@@ -1676,7 +1773,6 @@ function triggerUlt() {
     const perHit = Math.max(1, Math.round(dmgBase * ultMult));
     const chance = T("ult_debuff_chance") || ult.effect_chance || 0.33;
     const fxPool = ["stun", "burn", "vuln", "shred"];
-    const applied = [];
     let ultCrit = false;
     for (let i = 0; i < ult.hits; i++) {
       dealtTotal += dealDamageToBoss(perHit, { pierce: true, direct: false, applyDepression: false });
@@ -1684,7 +1780,7 @@ function triggerUlt() {
       if (Math.random() < chance) {
         const pick = fxPool[Math.floor(Math.random() * fxPool.length)];
         if (pick === "stun" && tryStunBoss(state.boss, "СТАН!")) applied.push("Стан");
-        else if (pick === "burn") { state.boss.burn = (state.boss.burn || 0) + 4; applied.push("Ожог+4"); }
+        else if (pick === "burn") { applyBurn(state.boss, 4); applied.push("Ожог+4"); }
         else if (pick === "vuln") { state.boss.vulnTurns = Math.max(state.boss.vulnTurns || 0, debuffDur(2)); applied.push("Уязв."); }
         else { state.boss.block = Math.floor((state.boss.block || 0) * 0.5); state.boss.atkBonus = Math.max(-4, (state.boss.atkBonus || 0) - 3); applied.push("Раскол"); }
       }
@@ -1698,9 +1794,9 @@ function triggerUlt() {
     let dmg = Math.round(dmgBase * ultMult);
     if (ult.crit && ult.crit >= 1.0) dmg = Math.round(dmg * 1.75);
     dealtTotal = dmg > 0 ? dealDamageToBoss(dmg, { pierce: true, direct: false, applyDepression: false }) : 0;
-    if (ult.poison) applyBossPoison(ult.poison);
-    if (ult.weak) state.boss.weakTurns = Math.max(state.boss.weakTurns || 0, debuffDur(ult.weak));
-    if (ult.vuln) state.boss.vulnTurns = Math.max(state.boss.vulnTurns || 0, debuffDur(ult.vuln));
+    if (ult.poison) { applyBossPoison(ult.poison); applied.push(`Яд+${ult.poison}`); }
+    if (ult.weak) { state.boss.weakTurns = Math.max(state.boss.weakTurns || 0, debuffDur(ult.weak)); applied.push("Слабость"); }
+    if (ult.vuln) { state.boss.vulnTurns = Math.max(state.boss.vulnTurns || 0, debuffDur(ult.vuln)); applied.push("Уязв."); }
     if (hid === "artem") {
       state.hero.poison = 0; state.hero.burn = 0; state.hero.vulnerableTurns = 0; state.hero.depressionTurns = 0; state.hero.cardTax = 0;
     }
@@ -1726,10 +1822,12 @@ function triggerUlt() {
       if (sov) { sov.classList.remove("hidden"); setTimeout(() => sov.classList.add("hidden"), 2200); }
     }
   }
+  if (applied.length) window.GameStateVFX?.onUltApplied?.(applied);
   activeAttackLabel = "";
   if (T("cleanse_on_ult") > 0) {
     state.hero.poison = 0;
     state.hero.burn = 0;
+    state.hero.burnTurns = 0;
     state.hero.vulnerableTurns = 0;
     state.hero.depressionTurns = 0;
     state.hero.healCut = false;
@@ -2032,7 +2130,7 @@ function executeAllySkill(allyId, skillId) {
       if (obj.crit_turns) { applyCritBuff(h, obj.crit_turns, obj.crit_pct ?? 0.2); parts.push("+Крит"); }
       if (obj.reflect) { h.reflectTurns = Math.max(h.reflectTurns || 0, 1); parts.push("Отражение"); }
       if (obj.poison) { const ps = Math.round(obj.poison * scale); applyBossPoison(ps); parts.push(`+${ps} Яд`); }
-      if (obj.burn) { const br = Math.round(obj.burn * scale); b.burn = (b.burn || 0) + br; parts.push(`+${br} Ожог`); }
+      if (obj.burn) { const br = Math.round(obj.burn * scale); applyBurn(b, br); parts.push(`+${br} Ожог`); }
       if (obj.weak) { b.weakTurns = Math.max(b.weakTurns || 0, obj.weak); parts.push("Слабость"); }
       if (obj.vuln) { b.vulnTurns = Math.max(b.vulnTurns || 0, obj.vuln); parts.push("Уязвимость"); }
       if (obj.dmg) {
@@ -2084,20 +2182,27 @@ async function endTurn() {
     selectedHandIdx = null;
     previewingUlt = false;
 
-    if (h.burn > 0) {
+    // Миграция сейвов до 2.1: у старого Ожога не было длины.
+    if (h.burn > 0 && !h.burnTurns) h.burnTurns = burnTurnsFor(h.burn);
+    if (b.burn > 0 && !b.burnTurns) b.burnTurns = burnTurnsFor(b.burn);
+
+    if (h.burn > 0 && h.burnTurns > 0) {
       if (b.block <= 0 && b.id === "denis") {
         h.burn = 0;
+        h.burnTurns = 0;
         logMsg("Броня Дениса пробита — вентилятор отбит обратно!");
       } else {
-        h.hp = Math.max(0, h.hp - h.burn);
-        spawnFloat("hero-float-layer", `-${h.burn} ЖАР`, "dmg");
+        const bdmg = dotBurnTick(h);
+        spawnFloat("hero-float-layer", `-${bdmg} ОЖОГ`, "dmg");
+        window.GameStateVFX?.onDotFlash?.("burn", bdmg);
       }
     }
     if (h.poison > 0) {
-      h.hp = Math.max(0, h.hp - h.poison);
-      spawnFloat("hero-float-layer", `-${h.poison} ЯД`, "dmg");
-      h.poison = Math.max(0, h.poison - 1);
+      const pdmg = dotPoisonTick(h);
+      spawnFloat("hero-float-layer", `-${pdmg} ЯД`, "dmg");
+      window.GameStateVFX?.onDotFlash?.("poison", pdmg);
     }
+    if (h.frostTurns > 0) h.frostTurns = Math.max(0, h.frostTurns - 1);
 
     if (checkBattleOutcome()) {
       finished = true;
@@ -2105,12 +2210,11 @@ async function endTurn() {
     }
 
     if (b.poison > 0) {
-      const pdmg = Math.max(1, Math.round(b.poison * (1 + T("poison_pct"))));
-      applyBossDamageAndSync(b, pdmg, { cardName: "Яд" });
+      const pdmg = dotPoisonTick(b);
       spawnFloat("boss-float-layer", `-${pdmg} ЯД`, "dmg");
       playAnimeFX("poison", "boss-float-layer");
       sfx("poison");
-      if (!T("poison_no_decay")) b.poison = Math.max(0, b.poison - 1);
+      window.GameStateVFX?.onDotFlash?.("poison", pdmg);
       if (checkBattleOutcome()) {
         finished = true;
         return;
@@ -2119,16 +2223,18 @@ async function endTurn() {
 
     if (getBossMechVal(b, "s3_burn_cleanse") !== null && b.burn > 0) {
       b.burn = 0;
+      b.burnTurns = 0;
       spawnFloat("boss-float-layer", "ОЖОГ СНЯТ", "shield");
       logMsg(`${b.name} снимает с себя весь Ожог.`);
     }
 
     if (b.burn > 0) {
-      const bdmg = Math.max(1, Math.round(b.burn * (1 + T("poison_pct"))));
-      applyBossDamageAndSync(b, bdmg, { cardName: "Ожог" });
-      spawnFloat("boss-float-layer", `-${bdmg} ОЖОГ`, "dmg");
-      playAnimeFX("poison", "boss-float-layer", { label: "ОЖОГ!", color: "#ff7a2b" });
-      if (!getItemEffect("burn_persist")) b.burn = Math.max(0, b.burn - 1);
+      const bdmg = dotBurnTick(b);
+      if (bdmg > 0) {
+        spawnFloat("boss-float-layer", `-${bdmg} ОЖОГ`, "dmg");
+        playAnimeFX("burn", "boss-float-layer", { label: "ОЖОГ!", color: "#ff7a2b" });
+        window.GameStateVFX?.onDotFlash?.("burn", bdmg);
+      }
       if (checkBattleOutcome()) {
         finished = true;
         return;
@@ -2166,7 +2272,7 @@ async function endTurn() {
     if (getBossMechVal(b, "s4_infection") && b.hp > 0) {
       const infVal = Number(getBossMechVal(b, "s4_infection")) || 3;
       tryArtemCounter(() => { h.poison += infVal; });
-      tryArtemCounter(() => { h.burn = Math.max(h.burn || 0, infVal); });
+      tryArtemCounter(() => applyBurn(h, infVal));
       spawnFloat("hero-float-layer", `+${infVal} ЯД +${infVal} ЖАР`, "dmg");
       spawnSticker("hero-float-layer", "ИНФЕКЦИЯ!", "infection");
     }
@@ -2235,14 +2341,24 @@ async function endTurn() {
           grantBossShield(b, m.block || 0);
           playAnimeFX("boss_charge", "boss-float-layer", { label: "ЖАР!", color: "#ff7a2b" });
           dealDamageToHero(m.dmg);
-          tryArtemCounter(() => { h.burn = Math.max(h.burn, m.burn); });
+          tryArtemCounter(() => applyBurn(h, m.burn));
           break;
         case "poison_burn":
           sfx("poison");
           playAnimeFX("poison", "hero-float-layer", { label: "ЯД + ЖАР!", color: "#a4ff54" });
           dealDamageToHero(m.dmg);
           tryArtemCounter(() => { h.poison += (m.poison || 0); });
-          tryArtemCounter(() => { h.burn = Math.max(h.burn, m.burn || 0); });
+          tryArtemCounter(() => applyBurn(h, m.burn || 0));
+          break;
+        case "frost":
+          sfx("debuff");
+          playAnimeFX("frost", "hero-float-layer", { label: "МОРОЗ!", color: "#7cc9ff" });
+          dealDamageToHero(m.dmg);
+          tryArtemCounter(() => applyFrost(h, m.frost || 2));
+          break;
+        case "lightning":
+          playAnimeFX("lightning", "hero-float-layer", { label: "МОЛНИЯ!", color: "#ffe66a" });
+          applyLightningToHero(m.dmg);
           break;
         case "lock":
           sfx("debuff");
@@ -2356,7 +2472,7 @@ async function endTurn() {
           }
         }
         if (p2.passive_burn > 0 && b.block > 0) {
-          h.burn = Math.max(h.burn, p2.passive_burn);
+          applyBurn(h, p2.passive_burn);
         }
         if (p2.regen_shield > 0 && (b.id !== "egor" || b.block > 0)) {
           grantBossShield(b, p2.regen_shield);
@@ -2438,6 +2554,7 @@ async function endTurn() {
           const dr = Math.min(h.rage || 0, 6);
           h.rage = Math.max(0, (h.rage || 0) - dr);
           h.burn = (h.burn || 0) + 1;
+          h.burnTurns = Math.max(h.burnTurns || 0, burnTurnsFor(h.burn));
           if (dr > 0) spawnFloat("hero-float-layer", `-${dr}% ЯР. +ЖАР`, "dmg");
         }
         if (getBossMechVal(b, "p5_berserk_turn")) {
@@ -2445,6 +2562,8 @@ async function endTurn() {
           grantBossShield(b, 14);
           spawnFloat("boss-float-layer", "+3 АТК +14 ЩИТ!", "crit");
         }
+        const hmGrow = getBossMechVal(b, "atk_growth");
+        if (hmGrow) b.atkBonus = Math.min(10, (b.atkBonus || 0) + Number(hmGrow)); // хардмод: рост АТК (мод ступени 1)
       }
       b.tempAtkBonus = 0;
       b.poisonOnHitUsed = false;
@@ -2457,6 +2576,9 @@ async function endTurn() {
     // Призывы босса автоатакуют в конце его хода
     if (ensureEnemySummons().length) attackWithEnemySummons();
 
+    // Мороз на враге: ход его действия прошёл — длительность тикает.
+    if (b.frostTurns > 0) b.frostTurns = Math.max(0, b.frostTurns - 1);
+
     if (checkBattleOutcome()) {
       finished = true;
       return;
@@ -2468,13 +2590,13 @@ async function endTurn() {
     if (h.blockRetainNext) {
       h.blockRetainNext = 0;
     } else {
-      h.block = ((state.mode === "raid" && state.raid && state.raid.bonuses) ? (state.raid.bonuses.turn_block || 0) : 0) + getItemEffect("block_per_turn");
+      h.block = (state.mode === "raid" ? getRaidBonus("turn_block") : 0) + getItemEffect("block_per_turn");
     }
     const rageBlockPct = T("rage_to_block");
     if (rageBlockPct > 0 && h.rage > 0) h.block += Math.round(h.rage * rageBlockPct);
     h.combo = 0;
     state.lastPlayedCardId = null;
-    const bonusEnergy = (state.mode === "raid" && state.raid && state.raid.bonuses) ? (state.raid.bonuses.energy || 0) : 0;
+    const bonusEnergy = state.mode === "raid" ? getRaidBonus("energy") : 0;
     h.energy = Math.max(1, h.maxEnergy + bonusEnergy - h.energyPenaltyNext + (h.bonusEnergyNext || 0));
     h.bonusEnergyNext = 0;
     if (state.battleTurn % 3 === 0) h.energy += getItemEffect("energy_every_3") + T("every3_energy");
@@ -2871,6 +2993,7 @@ async function submitScoreToServer(won, stageReached, battleWon = false, enemyKi
         run_id: state.runId || null,
         mode: state.mode || "story",
         endless_wave: state.endlessWave || 0,
+        difficulty: (window.HARDMODE_TIER || 0),
         battle_won: battleWon,
         enemy_kind: enemyKind,
         synergies_triggered: state.synergiesTriggered || 0,
@@ -2948,7 +3071,7 @@ async function finishRun(won) {
     return;
   }
   if (state.mode === "raid") {
-    const prevTodayBest = (RAID_PARTICIPANT && RAID_PARTICIPANT.today_best_damage) || 0;
+    const prevTodayContrib = (RAID_PARTICIPANT && RAID_PARTICIPANT.today_contribution) || 0;
     const syncRes = await syncRaidToServer(true, won);
     const rw = (syncRes && syncRes.meta_rewards) || null;
     if (rw) {
@@ -2966,7 +3089,7 @@ async function finishRun(won) {
     const gainedXp = state.raid.gainedXp || 0;
     const gainedTug = state.raid.gainedTugriki || 0;
     const runDmg = state.raid.runDamage || 0;
-    const addedToday = Math.max(0, runDmg - prevTodayBest);
+    const addedToday = Math.max(0, ((syncRes && syncRes.today_contribution) || 0) - prevTodayContrib);
     const bossName = (state.boss && state.boss.name) || (CONFIG.raid_event && CONFIG.raid_event.boss && CONFIG.raid_event.boss.name) || "Босс";
     window.GameSFX[won ? "win" : "lose"]();
     state.runWon = !!won;
@@ -3082,6 +3205,8 @@ function renderBattle() {
     bSt.push(`<span class="status-chip boss-phase-chip">${ico("rage", "px-ico-sm")} ФАЗА 2: ${escHtml(b.phase2Cfg.title || "")}</span>`);
   }
   if (b.poison > 0) bSt.push(`<span class="status-chip">${ico("poison", "px-ico-sm")} Яд: ${b.poison}</span>`);
+  if (b.burn > 0) bSt.push(`<span class="status-chip">${ico("rage", "px-ico-sm")} Ожог: ${b.burn} (${b.burnTurns || 0} х.)</span>`);
+  if (b.frostTurns > 0) bSt.push(`<span class="status-chip">Мороз (${b.frostTurns} х.)</span>`);
   if (Array.isArray(b.mechanics) && b.mechanics.length) {
     b.mechanics.forEach((mc) => {
       bSt.push(`<span class="status-chip">${ico("rage", "px-ico-sm")} ${escHtml(mc.label)}</span>`);
@@ -3109,7 +3234,9 @@ function renderBattle() {
     if (m.block > 0) extras.push(`+${m.block} щита`);
     if (m.heal > 0) extras.push(`+${m.heal} HP`);
     if (m.poison > 0) extras.push(`+${m.poison} яда`);
-    if (m.burn > 0) extras.push(`жар -${m.burn}`);
+    if (m.burn > 0) extras.push(`ожог ${m.burn} (${burnTurnsFor(m.burn)} х.)`);
+    if (m.frost > 0) extras.push(`мороз ${m.frost} х.`);
+    if (mKind === "lightning") extras.push(`молния сквозь щит +${Math.round(h.block || 0)}`);
     if (mKind === "pierce" || mKind === "pierce_attack" || mKind === "buff_cheat" || (b.phase2 && b.phase2Cfg && b.phase2Cfg.pierce_all && b.weakTurns === 0) || (b.mechanic && b.mechanic.id === "pierce_30") || getBossMechVal(b, "p5_pierce_35")) {
       extras.push("пробив");
     }
@@ -3198,7 +3325,8 @@ function renderBattle() {
   if (h.berserkReady) hSt.push(`${ico("sword", "px-ico-sm")} Натиск +45%`);
   if (h.reflectTurns > 0) hSt.push(`${ico("shield", "px-ico-sm")} Отражение (${h.reflectTurns})`);
   if (h.poison > 0) hSt.push(`${ico("poison", "px-ico-sm")} Яд ${h.poison}`);
-  if (h.burn > 0) hSt.push(`${ico("rage", "px-ico-sm")} Духота -${h.burn}`);
+  if (h.burn > 0) hSt.push(`${ico("rage", "px-ico-sm")} Ожог -${h.burn} (${h.burnTurns || 0} х.)`);
+  if (h.frostTurns > 0) hSt.push(`Мороз -50% хил (${h.frostTurns} х.)`);
   if (h.depressionTurns > 0) hSt.push(`Депрессия -25% (${h.depressionTurns})`);
   if (h.vulnerableTurns > 0) hSt.push(`Слухи (${h.vulnerableTurns})`);
   if (h.healCut) hSt.push(`Чипсы (-50% хил)`);

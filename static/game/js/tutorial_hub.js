@@ -154,6 +154,28 @@ const TUT_HUB_MODULES = [
     actions: [{ label: "ОТКРЫТЬ СОБЫТИЯ", action: "events" }]
   },
   {
+    id: "ascension",
+    cat: "progress",
+    icon: "trophy",
+    tag: "AP 0–12",
+    title: "Восхождение",
+    desc: "AP за сложность сюжетки, потолок 12 и прогресс ступеней.",
+    intro: "AP (очки Восхождения) — валюта узлов Восхождения в профиле. Зарабатываются только сюжеткой.",
+    sections: [
+      { title: "Как дают AP", bullets: [
+        "Полностью пройди сюжетку (все 12 этапов) — +2 AP за ступень.",
+        "Ступень должна быть выше твоей лучшей: сначала Обычный, потом +1, +2 и так далее.",
+        "Перепроход нижних ступеней AP не даёт.",
+        "Платят ступени Обычный…+5. Ступени +6…+10 дают только прогресс и славу."
+      ] },
+      { title: "Потолок", text: "Максимум 12 AP. Больше — только прямой админ-выдачей. Бесконечный режим AP больше не платит." },
+      { title: "Ступени", text: "Каждая ступень усиливает врагов линейно: +30% статов за ступень, на +10 — 400%. Модификаторы ступеней копятся: на +3 работают моды +1, +2 и +3." }
+    ],
+    tip: "Не гонись сразу на +10: каждая новая ступень — это +2 AP, а не рекорд.",
+    custom: "ascension",
+    actions: [{ label: "ОТКРЫТЬ ПРОФИЛЬ", action: "profile" }]
+  },
+  {
     id: "shop",
     cat: "content",
     icon: "crown",
@@ -267,7 +289,10 @@ const TUT_HUB_BONUS_LABELS = {
 };
 
 const TUT_HUB_ACTIONS = {
-  training: () => { if (typeof startNewRun === "function") startNewRun(true); },
+  training: () => {
+    if (typeof applyHardmodeToConfig === "function") applyHardmodeToConfig(0);
+    if (typeof startNewRun === "function") startNewRun(true);
+  },
   deck: () => {
     const btn = $("btn-deckbuilder");
     if (btn) btn.click();
@@ -279,6 +304,8 @@ const TUT_HUB_ACTIONS = {
     else if (typeof renderStoryChronicle === "function") { renderStoryChronicle(); showScreen("story"); }
   },
   endless: () => {
+    // Бесконечность не хардмод: сбрасываем ступень, чтобы не тащить баффы сюжета.
+    if (typeof applyHardmodeToConfig === "function") applyHardmodeToConfig(0);
     const btn = $("btn-endless");
     if (btn) btn.click();
     else if (typeof startNewRun === "function") startNewRun(false, "endless");
@@ -375,6 +402,8 @@ function renderTutorialHub() {
   if (label) label.textContent = `${done} / ${total}`;
   const seenCount = $("tut-hub-seen-count");
   if (seenCount) seenCount.textContent = String(done);
+  const totalLbl = $("tut-hub-total");
+  if (totalLbl) totalLbl.textContent = String(total);
 }
 
 function tutHubBonusHtml(bonus) {
@@ -444,6 +473,20 @@ function renderTutHubSynergyList(query = "") {
   }).join("");
 }
 
+function tutHubAscensionHtml() {
+  const hm = (CONFIG && CONFIG.hardmode) || {};
+  const st = (META && META.profile && META.profile.stats) || {};
+  const best = Number.isFinite(Number(st.hardmode_best_tier)) ? Number(st.hardmode_best_tier) : -1;
+  const ap = Math.max(0, Number(st.hardmode_ap || 0));
+  const cap = (hm.ap && hm.ap.cap) || 12;
+  const tiers = (hm.tiers || []).map((t) => {
+    const done = t.tier <= best;
+    const color = done ? "#7ce38b" : t.tier === best + 1 ? "#c49bff" : "#666";
+    return `<span class="rating-chip" style="border-color:${color};color:${color};margin:2px;">${escHtml(t.label)}${done ? " OK" : ""}</span>`;
+  }).join("");
+  return `<div class="profile-summary-box"><strong>Твой прогресс: AP ${ap}/${cap} · лучшая ступень ${best < 0 ? "—" : escHtml(hardmodeTierLabel(best))}</strong><div style="display:flex;flex-wrap:wrap;margin-top:6px;">${tiers}</div></div>`;
+}
+
 function tutHubDetailHtml(mod) {
   const parts = [];
   if (mod.intro) parts.push(`<p class="tut-hub-detail-intro">${escHtml(mod.intro)}</p>`);
@@ -459,6 +502,7 @@ function tutHubDetailHtml(mod) {
     parts.push(`<div class="tut-hub-synergy-tools"><input id="tut-hub-synergy-search" class="tut-hub-search" type="text" placeholder="Поиск по карте или синергии..." maxlength="40" /></div>`);
     parts.push(`<div id="tut-hub-synergy-list" class="tut-hub-synergy-list"></div>`);
   }
+  if (mod.custom === "ascension") parts.push(tutHubAscensionHtml());
   if (mod.tip) {
     parts.push(`<div class="tut-hub-tip"><span class="tut-hub-tip-ico">${ico("bonuses", "px-ico-sm")}</span><span>${escHtml(mod.tip)}</span></div>`);
   }

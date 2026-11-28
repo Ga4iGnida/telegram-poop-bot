@@ -525,12 +525,43 @@ function playAnimeFX(kind, layerId = "boss-float-layer", opts = {}) {
       spawnParticles(layer, 12, "px-spark", { color: "#ffd24d", spread: true, dist: 50, dur: 440 });
       triggerAnim($("app"), "heavy-shake");
       break;
+    // ПАТЧ 2.1 (c-state-vfx): ДоТы Мороз/Молния в общем механизме аниме-FX.
+    // Портрет берём по слою, чтобы вражеские ДоТы на герое вспыхивали на его портрете.
+    case "frost": {
+      const pb = layerId === "hero-float-layer" ? $("hero-portrait-box") : $("boss-portrait-box");
+      triggerAnim(pb, "stvfx-frost-flash");
+      spawnShockwave(layer, "#9fd8ff");
+      spawnParticles(layer, 7, "px-spark", { color: "#9fd8ff", spread: true, dist: 36, dur: 460 });
+      spawnParticles(layer, 4, "px-ice-shard", { color: "#cfefff", rise: true, dur: 620 });
+      break;
+    }
+    case "lightning": {
+      if (layer) {
+        const bolt = document.createElement("span");
+        bolt.className = "stvfx-bolt";
+        layer.appendChild(bolt);
+        setTimeout(() => bolt.remove(), 500);
+        const wf = document.createElement("span");
+        wf.className = "stvfx-whiteflash";
+        layer.appendChild(wf);
+        setTimeout(() => wf.remove(), 240);
+      }
+      spawnParticles(layer, 6, "px-spark", { color: "#fff4cf", spread: true, dist: 34, dur: 420 });
+      break;
+    }
   }
 }
 
 function spawnFloat(layerId, text, kind = "dmg") {
   const layer = $(layerId);
   if (!layer) return;
+  // Патч 2.1 (c-state-vfx): ДоТ-цифры красятся по слову в тексте —
+  // яд зелёным, ожог оранжевым, мороз голубым (если тип не задан явно).
+  if (kind === "dmg") {
+    if (text.includes("ЯД")) kind = "poison";
+    else if (text.includes("ОЖОГ")) kind = "burn";
+    else if (text.includes("МОРОЗ")) kind = "frost";
+  }
   const span = document.createElement("span");
   span.className = `float-num float-${kind}`;
   span.textContent = text;
@@ -1066,4 +1097,554 @@ function openPatchNotesIfNew() {
   if ($("btn-patch-close")) $("btn-patch-close").onclick = closeFn;
   modal.classList.remove("hidden");
 }
+
+// ============================================================================
+// ПАТЧ 2.1 · ВИЗУАЛ СОСТОЯНИЙ (issue c-state-vfx)
+// Самодостаточный слой: поллит state.boss / state.hero (все поля опциональны),
+// рисует оверлеи/иконки на портретах и принимает guard-вызовы боевого движка
+// через window.GameStateVFX. Боевая логика не трогается вообще.
+// ============================================================================
+
+const STVFX_UNIT = 2; // экранных пикселей на «пиксель» арта
+
+// --- 8×8 пиксель-иконки состояний (box-shadow, без растровых ассетов) ---
+const STVFX_ICONS = {
+  poison: {
+    pal: { D: "#1c3a10", G: "#a4ff54", W: "#e9ffc4" },
+    rows: ["...DD...", "..DGD...", "..DGGD..", ".DGGGGD.", ".DGWGGD.", ".DGGGGD.", ".DGGGGD.", "..DDDD.."]
+  },
+  burn: {
+    pal: { R: "#b52a14", O: "#ff7a2b", Y: "#ffd24d" },
+    rows: ["....R...", "...RR...", "..ROR...", ".ROOYR..", ".ROYYR..", "ROYOYOR.", "ROYYOOR.", ".RRRRR.."]
+  },
+  frost: {
+    pal: { C: "#cfefff", B: "#7cc9ff", W: "#ffffff" },
+    rows: ["...C....", ".C.B.C..", "..BBB...", "BBCWBBB.", "..BBB...", ".C.B.C..", "...C....", "...C...."]
+  },
+  lightning: {
+    pal: { Y: "#ffd24d", W: "#fff9e0" },
+    rows: ["....YY..", "...YW...", "..YYY...", ".YYYYY..", "..YWY...", "..YY....", ".YY.....", ".Y......"]
+  },
+  stun: {
+    pal: { Y: "#ffd24d", W: "#fff4cf" },
+    rows: ["...Y....", "...Y....", ".Y.W.Y..", "..YWY...", "YYYWYYYY", "..YYY...", ".Y.Y.Y..", "...Y...."]
+  },
+  vuln: {
+    pal: { S: "#b8c4cc", R: "#ff2a6d" },
+    rows: [".SSSSSS.", "SSSRSSSS", "SSSRSSSS", ".SSRSSS.", ".SSSRSS.", ".SSSSSS.", "..SSSS..", "...SS..."]
+  },
+  crack: {
+    pal: { S: "#b8c4cc", R: "#ff4733", D: "#4a5157" },
+    rows: [".SS..SS.", "SSR..SRS", "SS...RSS", ".S....S.", ".S....S.", ".D....D.", "..DDDD..", "........"]
+  },
+  weak: {
+    pal: { W: "#cfd6dd" },
+    rows: ["...WW...", "...WW...", "...WW...", ".WWWWWW.", "..WWWW..", "...WW...", "...WW...", "........"]
+  },
+  depress: {
+    pal: { L: "#8a94a0", D: "#5b636e", B: "#7cc9ff" },
+    rows: ["..LLLL..", ".LLLLLL.", "LLLLLLLL", "LLDLLDLL", ".B..B.B.", "..B..B..", ".B..B.B.", "........"]
+  },
+  rage: {
+    pal: { R: "#ff4733", Y: "#ffd24d" },
+    rows: ["R..RR..R", ".RRRRRR.", ".RYRRYR.", ".RRRRRR.", "..RRRR..", ".R.RR.R.", "R..RR..R", "........"]
+  },
+  star: {
+    pal: { Y: "#ffd24d" },
+    rows: ["...Y....", ".Y...Y..", "..Y.Y...", "YYY.YYY.", "..Y.Y...", ".Y...Y..", "...Y....", "........"]
+  }
+};
+
+// Палитра состояний: цвет цифр/логов + иконка + русское слово.
+const STVFX_KIND = {
+  poison:    { color: "#a4ff54", ico: "poison",    word: "Яд" },
+  burn:      { color: "#ff7a2b", ico: "burn",      word: "Ожог" },
+  frost:     { color: "#9fd8ff", ico: "frost",     word: "Мороз" },
+  lightning: { color: "#fff4cf", ico: "lightning", word: "Молния" },
+  stun:      { color: "#ffd24d", ico: "stun",      word: "Стан" },
+  vuln:      { color: "#ff2a6d", ico: "vuln",      word: "Уязвимость" },
+  crack:     { color: "#c9d3da", ico: "crack",     word: "Раскол брони" },
+  weak:      { color: "#aab4be", ico: "weak",      word: "Слабость" },
+  depress:   { color: "#8fa3c8", ico: "depress",   word: "Депрессия" },
+  rage:      { color: "#ff4733", ico: "rage",      word: "Ярость" },
+  star:      { color: "#ffd24d", ico: "star",      word: "" }
+};
+
+// Читает все состояния цели (все поля опциональны — старые сейвы не ломаются).
+// Возвращает {kind: число} в порядке: ДоТы → дебаффы → бафы.
+function stvfxReadStates(t) {
+  const out = {};
+  if (!t) return out;
+  const num = (v) => Math.max(0, Number(v) || 0);
+  if (num(t.poison) > 0) out.poison = Math.round(num(t.poison));
+  const bt = t.burnTurns;
+  // shortcut: старая форма ожога (без burnTurns) считается активной, пока burn>0
+  if (num(t.burn) > 0 && (bt === undefined || bt === null || num(bt) > 0)) out.burn = Math.round(num(t.burn));
+  if (num(t.frostTurns) > 0) out.frost = Math.round(num(t.frostTurns));
+  if (t.stunned) out.stun = 0;
+  const vuln = num(t.vulnerableTurns) || num(t.vulnTurns);
+  if (vuln > 0) out.vuln = Math.round(vuln);
+  if (num(t.weakTurns) > 0) out.weak = Math.round(num(t.weakTurns));
+  if (num(t.depressionTurns) > 0) out.depress = Math.round(num(t.depressionTurns));
+  // «Раскол брони»: поле зафиксирует ДоТ-движок, ловим известных кандидатов
+  const crack = num(t.armorCrackTurns) || num(t.crackTurns) || num(t.armorBreakTurns) || num(t.sunderTurns);
+  if (crack > 0) out.crack = Math.round(crack);
+  if (num(t.atkBonus) > 0) out.rage = Math.round(num(t.atkBonus));
+  return out;
+}
+
+// --- CSS слоя: инжект <style>, чтобы не трогать index.html/style.css ---
+function stvfxIconShadow(ic) {
+  const parts = [];
+  ic.rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const c = row[x];
+      if (c === "." || !ic.pal[c]) continue;
+      parts.push(`${x * STVFX_UNIT}px ${y * STVFX_UNIT}px 0 ${ic.pal[c]}`);
+    }
+  });
+  return parts.join(", ");
+}
+
+function stvfxBuildIconCss() {
+  return Object.keys(STVFX_ICONS).map((name) => {
+    return `.stvfx-ico-${name} { box-shadow: ${stvfxIconShadow(STVFX_ICONS[name])}; }`;
+  }).join("\n");
+}
+
+const STVFX_CSS = `
+/* ===== ПАТЧ 2.1: визуал состояний (c-state-vfx) ===== */
+.stvfx-ov { position: absolute; inset: -2px; pointer-events: none; z-index: 37; }
+.stvfx-ov.stvfx-hidden { display: none; }
+.stvfx-ov.stvfx-in { animation: stvfx-in 0.34s steps(4); }
+.stvfx-ov.stvfx-out { animation: stvfx-out 0.55s steps(5) forwards; }
+
+@keyframes stvfx-in {
+  0% { opacity: 0; transform: scale(1.3); }
+  60% { opacity: 1; transform: scale(0.95); }
+  100% { transform: scale(1); }
+}
+@keyframes stvfx-out {
+  0% { opacity: 1; }
+  100% { opacity: 0; transform: scale(0.65); }
+}
+
+/* ОЖОГ: жар снизу + три ступенчатых огонька */
+.stvfx-burn-tint {
+  position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(255,122,43,0) 30%, rgba(255,90,20,0.32));
+  animation: stvfx-heat 0.9s steps(3) infinite;
+}
+@keyframes stvfx-heat { 0%, 100% { opacity: 0.8; } 50% { opacity: 1; } }
+.stvfx-flame {
+  position: absolute; bottom: 1px; width: 2px; height: 2px; background: #ff7a2b;
+  transform-origin: 50% 100%;
+  box-shadow: 2px 0 0 #ff7a2b, 0 -2px 0 #ff7a2b, 2px -2px 0 #ff7a2b, 4px -2px 0 #ff7a2b,
+    0 -4px 0 #ff7a2b, 2px -4px 0 #ffd24d, 4px -4px 0 #ff7a2b, 0 -6px 0 #ff7a2b,
+    2px -6px 0 #ffd24d, 4px -6px 0 #ff7a2b, -2px -8px 0 #ff4733, 0 -8px 0 #ff7a2b,
+    2px -8px 0 #ffd24d, 4px -8px 0 #ff7a2b, 6px -8px 0 #ff4733, -2px -10px 0 #ff4733,
+    0 -10px 0 #ff4733, 2px -10px 0 #ff7a2b, 4px -10px 0 #ff7a2b, 6px -10px 0 #ff4733;
+  animation: stvfx-flick 0.56s steps(3) infinite;
+}
+.stvfx-flame.f1 { left: 12%; }
+.stvfx-flame.f2 { left: 45%; animation-delay: 0.19s; }
+.stvfx-flame.f3 { left: 71%; animation-delay: 0.33s; }
+@keyframes stvfx-flick {
+  0% { transform: scaleY(1); }
+  50% { transform: scaleY(1.22) translateY(-1px); }
+  100% { transform: scaleY(0.86); }
+}
+
+/* ЯД: зелёный отлив + капли, стекающие по спрайту */
+.stvfx-poison-tint {
+  position: absolute; inset: 0; background: rgba(74, 226, 104, 0.12);
+  animation: stvfx-heat 1.1s steps(3) infinite;
+}
+.stvfx-drip {
+  position: absolute; top: -1px; width: 2px; height: 2px; background: #a4ff54;
+  box-shadow: 2px 0 0 #a4ff54, 0 2px 0 #a4ff54, 2px 2px 0 #e9ffc4, 4px 2px 0 #a4ff54,
+    0 4px 0 #a4ff54, 2px 4px 0 #a4ff54, 4px 4px 0 #a4ff54, 2px 6px 0 #4fae2a;
+  animation: stvfx-dripfall 1.35s steps(7) infinite;
+}
+.stvfx-drip.d1 { left: 26%; }
+.stvfx-drip.d2 { left: 60%; animation-delay: 0.7s; }
+@keyframes stvfx-dripfall {
+  0% { transform: translateY(-3px); opacity: 0; }
+  15% { opacity: 1; }
+  70% { transform: translateY(26px); opacity: 1; }
+  75%, 100% { transform: translateY(26px); opacity: 0; }
+}
+
+/* МОРОЗ: ледяной тон + кристаллы инея */
+.stvfx-frost-tint {
+  position: absolute; inset: 0; background: rgba(159, 216, 255, 0.24);
+  box-shadow: inset 0 0 0 2px rgba(207, 239, 255, 0.55);
+}
+.stvfx-ice {
+  position: absolute; width: 2px; height: 2px; background: #cfefff;
+  box-shadow: 2px 0 0 #cfefff, 0 2px 0 #7cc9ff, 2px 2px 0 #ffffff, 4px 2px 0 #7cc9ff, 2px 4px 0 #cfefff;
+  animation: stvfx-frostpulse 1.6s steps(3) infinite;
+}
+.stvfx-ice.i1 { top: 2px; left: 3px; }
+.stvfx-ice.i2 { bottom: 5px; right: 3px; animation-delay: 0.6s; }
+@keyframes stvfx-frostpulse { 0%, 100% { opacity: 0.7; } 50% { opacity: 1; } }
+
+/* МОЛНИЯ: мгновенная дуга + белая вспышка */
+.stvfx-bolt {
+  position: absolute; left: 30%; top: 4%; width: 2px; height: 2px; background: #ffd24d;
+  box-shadow: 4px 2px 0 #fff9e0, 6px 2px 0 #ffd24d, 8px 4px 0 #ffd24d, 12px 6px 0 #fff9e0,
+    14px 6px 0 #ffd24d, 16px 8px 0 #ffd24d, 20px 10px 0 #ffd24d, 18px 12px 0 #fff9e0,
+    16px 14px 0 #ffd24d, 14px 16px 0 #ffd24d, 10px 18px 0 #ffd24d, 8px 20px 0 #ffd24d,
+    6px 22px 0 #ffd24d, 4px 24px 0 #ffd24d;
+  z-index: 39;
+  animation: stvfx-boltflash 0.48s steps(3) forwards;
+}
+@keyframes stvfx-boltflash {
+  0% { opacity: 0; transform: translate(-4px, -2px); }
+  30% { opacity: 1; transform: none; }
+  60% { opacity: 0.6; }
+  100% { opacity: 0; transform: translate(2px, 2px); }
+}
+.stvfx-whiteflash {
+  position: absolute; inset: 0; background: #ffffff; opacity: 0.85;
+  z-index: 39; animation: stvfx-wf 0.22s steps(2) forwards;
+}
+@keyframes stvfx-wf { 0% { opacity: 0.85; } 100% { opacity: 0; } }
+
+/* Кольцо-вспышка ожога на портрете (для onDotFlash) */
+.stvfx-burn-flash { animation: stvfx-burnflash 0.5s steps(4); }
+@keyframes stvfx-burnflash {
+  0%, 100% { box-shadow: 3px 3px 0 #000; filter: none; }
+  40% { box-shadow: 0 0 0 4px #ff7a2b, 3px 3px 0 #000; filter: brightness(1.2) saturate(1.4); }
+}
+
+/* Кольцо-вспышка мороза на портрете (kind "frost" в playAnimeFX) */
+.stvfx-frost-flash { animation: stvfx-frostflash 0.55s steps(4); }
+@keyframes stvfx-frostflash {
+  0%, 100% { box-shadow: 3px 3px 0 #000; filter: none; }
+  45% { box-shadow: 0 0 0 4px #9fd8ff, 3px 3px 0 #000; filter: brightness(1.2) saturate(0.75); }
+}
+
+/* Пиксель-осколок льда (частицы для frost-FX) */
+.px-ice-shard {
+  position: absolute;
+  width: 5px; height: 5px;
+  background: var(--fx-col, #cfefff);
+  box-shadow: 2px -2px 0 #7cc9ff, -2px 2px 0 #7cc9ff, 2px 2px 0 #ffffff;
+  pointer-events: none; z-index: 48;
+  animation: px-rise 0.92s steps(7) forwards;
+}
+
+/* Полоска иконок состояний на портрете */
+.stvfx-strip {
+  position: absolute; left: -4px; bottom: -10px;
+  display: flex; gap: 3px; z-index: 42; pointer-events: none;
+}
+.portrait-mini .stvfx-strip { left: -3px; bottom: -8px; }
+.stvfx-badge {
+  display: flex; align-items: center; gap: 2px;
+  background: #14150f; border: 2px solid #000;
+  box-shadow: 2px 2px 0 #000, inset 0 0 0 1px #4a4d3c;
+  padding: 1px 2px;
+}
+.stvfx-cnt {
+  font-family: var(--font-pixel); font-size: calc(8px * var(--fs));
+  font-style: normal; line-height: 1; text-shadow: 1px 1px 0 #000;
+}
+.stvfx-ico-box { position: relative; width: 16px; height: 16px; display: inline-block; flex-shrink: 0; }
+.stvfx-ico { position: absolute; left: 0; top: 0; width: 2px; height: 2px; }
+
+/* Фид ульты: «что именно накрутило» */
+.stvfx-feed {
+  position: absolute; left: 50%; top: 96px; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  z-index: 55; pointer-events: none;
+}
+.stvfx-ult-item {
+  display: flex; align-items: center; gap: 6px;
+  background: #0f100c; border: 2px solid #000;
+  box-shadow: 2px 2px 0 #000, inset 0 0 0 1px #4a4d3c;
+  padding: 3px 8px; font-family: var(--font-pixel);
+  font-size: calc(9px * var(--fs)); text-shadow: 1px 1px 0 #000; white-space: nowrap;
+  animation: stvfx-feed-in 0.24s steps(3);
+}
+.stvfx-ult-item.is-summary {
+  border-color: #ffd24d;
+  box-shadow: 2px 2px 0 #000, inset 0 0 0 1px #ffd24d;
+}
+@keyframes stvfx-feed-in {
+  0% { opacity: 0; transform: translateY(-6px); }
+  100% { opacity: 1; transform: none; }
+}
+
+/* Раздельные цифры тика ДоТов (ядро spawnFloat уже есть в этом файле) */
+.float-num.float-poison { color: #a4ff54; }
+.float-num.float-burn { color: #ff7a2b; }
+.float-num.float-frost { color: #9fd8ff; }
+.float-num.float-lightning { color: #fff4cf; font-size: calc(15px * var(--fs) * var(--pixel-adjust)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .stvfx-ov, .stvfx-ov *, .stvfx-ult-item { animation: none !important; }
+}
+`;
+
+function stvfxInjectCss() {
+  if ($("stvfx-css") || !document.head) return;
+  const style = document.createElement("style");
+  style.id = "stvfx-css";
+  style.textContent = STVFX_CSS + "\n" + stvfxBuildIconCss();
+  document.head.appendChild(style);
+}
+
+// HTML иконки состояния (16×16, чистый CSS-пиксель-арт) — можно юзать и из других слоёв.
+function stvfxIcoHtml(name) {
+  const kd = STVFX_KIND[name];
+  if (!kd) return "";
+  return `<i class="stvfx-ico-box"><i class="stvfx-ico stvfx-ico-${kd.ico}"></i></i>`;
+}
+
+// --- Оверлеи на спрайте: ДоТы, лимит 3 одновременно, приоритет свежих ---
+const STVFX_OVERLAY_KINDS = ["burn", "poison", "frost"];
+const STVFX_MAX_OVERLAYS = 3;
+
+const stvfxTracked = {
+  boss: { portraitId: "boss-portrait-box", layerId: "boss-float-layer", kinds: {}, stripKey: null, stripCap: 6 },
+  hero: { portraitId: "hero-portrait-box", layerId: "hero-float-layer", kinds: {}, stripKey: null, stripCap: 4 }
+};
+let stvfxBossRef = null;
+
+function stvfxOverlayMarkup(kind) {
+  if (kind === "burn") return `<span class="stvfx-burn-tint"></span><span class="stvfx-flame f1"></span><span class="stvfx-flame f2"></span><span class="stvfx-flame f3"></span>`;
+  if (kind === "poison") return `<span class="stvfx-poison-tint"></span><span class="stvfx-drip d1"></span><span class="stvfx-drip d2"></span>`;
+  if (kind === "frost") return `<span class="stvfx-frost-tint"></span><span class="stvfx-ice i1"></span><span class="stvfx-ice i2"></span>`;
+  return "";
+}
+
+function stvfxMountOverlay(portrait, kind) {
+  const el = document.createElement("div");
+  el.className = `stvfx-ov stvfx-in stvfx-ov-${kind}`;
+  el.dataset.stvfxKind = kind;
+  el.innerHTML = stvfxOverlayMarkup(kind);
+  portrait.appendChild(el);
+  return el;
+}
+
+// Снятие состояния: анимация угасания + пиксельный «хвост» (дым/пузыри/осколки)
+function stvfxUnmountOverlay(cfg, kind) {
+  const rec = cfg.kinds[kind];
+  if (!rec) return;
+  delete cfg.kinds[kind];
+  const el = rec.el;
+  if (!el || !el.parentNode) return;
+  el.classList.remove("stvfx-in", "stvfx-hidden");
+  el.classList.add("stvfx-out");
+  setTimeout(() => el.remove(), 580);
+  const layer = $(cfg.layerId);
+  if (kind === "burn") spawnParticles(layer, 4, "px-spark", { color: "#8a8a8a", rise: true, dur: 520 });
+  if (kind === "poison") spawnParticles(layer, 4, "px-bubble", { rise: true, dur: 520 });
+  if (kind === "frost") spawnParticles(layer, 5, "px-spark", { color: "#9fd8ff", spread: true, dist: 26, dur: 460 });
+}
+
+function stvfxClearTarget(cfg, animated) {
+  Object.keys(cfg.kinds).forEach((kind) => {
+    if (animated) stvfxUnmountOverlay(cfg, kind);
+    else {
+      const el = cfg.kinds[kind] && cfg.kinds[kind].el;
+      if (el) el.remove();
+      delete cfg.kinds[kind];
+    }
+  });
+  const portrait = $(cfg.portraitId);
+  if (portrait) {
+    const strip = portrait.querySelector(":scope > .stvfx-strip");
+    if (strip) strip.remove();
+  }
+  cfg.stripKey = null;
+}
+
+function stvfxSyncOverlays(which, t, reset) {
+  const cfg = stvfxTracked[which];
+  const portrait = $(cfg.portraitId);
+  if (!portrait) return;
+  if (reset) stvfxClearTarget(cfg, false);
+  const active = stvfxReadStates(t);
+  const now = performance.now();
+
+  for (const kind of STVFX_OVERLAY_KINDS) {
+    const is = kind in active;
+    const was = !!cfg.kinds[kind];
+    if (is && !was) cfg.kinds[kind] = { el: stvfxMountOverlay(portrait, kind), since: now };
+    else if (!is && was) stvfxUnmountOverlay(cfg, kind);
+  }
+  // Лимит 2–3 оверлея: видим только самые свежие, старшие тихо ждут
+  const visible = Object.keys(cfg.kinds)
+    .sort((a, b) => cfg.kinds[b].since - cfg.kinds[a].since)
+    .slice(0, STVFX_MAX_OVERLAYS);
+  Object.keys(cfg.kinds).forEach((k) => {
+    const el = cfg.kinds[k] && cfg.kinds[k].el;
+    if (el) el.classList.toggle("stvfx-hidden", visible.indexOf(k) === -1);
+  });
+}
+
+function stvfxSyncStrip(which, t) {
+  const cfg = stvfxTracked[which];
+  const portrait = $(cfg.portraitId);
+  if (!portrait) return;
+  const entries = Object.entries(stvfxReadStates(t)).slice(0, cfg.stripCap);
+  const key = entries.map(([k, v]) => `${k}:${v}`).join("|");
+  if (key === cfg.stripKey) return;
+  cfg.stripKey = key;
+  let strip = portrait.querySelector(":scope > .stvfx-strip");
+  if (!key) { if (strip) strip.remove(); return; }
+  if (!strip) {
+    strip = document.createElement("div");
+    strip.className = "stvfx-strip";
+    portrait.appendChild(strip);
+  }
+  strip.innerHTML = entries.map(([k, v]) => {
+    const kd = STVFX_KIND[k] || STVFX_KIND.star;
+    return `<span class="stvfx-badge" title="${escHtml(kd.word)}">${stvfxIcoHtml(k)}${v ? `<em class="stvfx-cnt" style="color:${kd.color}">${v}</em>` : ""}</span>`;
+  }).join("");
+}
+
+function stvfxTeardownAll() {
+  stvfxClearTarget(stvfxTracked.boss, false);
+  stvfxClearTarget(stvfxTracked.hero, false);
+  stvfxBossRef = null;
+}
+
+function stvfxTick() {
+  try {
+    const battleActive = screens.battle && screens.battle.classList.contains("active");
+    if (!battleActive || !state || !state.boss) {
+      if (stvfxBossRef !== null || stvfxTracked.boss.stripKey) stvfxTeardownAll();
+      return;
+    }
+    const bossChanged = state.boss !== stvfxBossRef;
+    if (bossChanged) stvfxBossRef = state.boss;
+    stvfxSyncOverlays("boss", state.boss, bossChanged);
+    stvfxSyncStrip("boss", state.boss);
+    stvfxSyncOverlays("hero", state.hero, false);
+    stvfxSyncStrip("hero", state.hero);
+  } catch (_) { /* визуальный слой не имеет права ломать бой */ }
+}
+
+// --- API для боевого слоя (battle.js зовёт через window.GameStateVFX?....) ---
+
+// Мгновенная вспышка ДоТа. kind: "lightning"|"poison"|"burn"|"frost";
+// n — урон тика (тогда всплывает раздельная цветная цифра);
+// target: "boss" (по умолчанию) | "hero" — враги тоже вешают ДоТы.
+function stvfxDotFlash(kind, n, target) {
+  try {
+    const which = target === "hero" ? "hero" : "boss";
+    const cfg = stvfxTracked[which];
+    const portrait = $(cfg.portraitId);
+    const layer = $(cfg.layerId);
+    if (!portrait || !layer) return;
+    if (kind === "lightning") {
+      const bolt = document.createElement("span");
+      bolt.className = "stvfx-bolt";
+      layer.appendChild(bolt);
+      setTimeout(() => bolt.remove(), 500);
+      const wf = document.createElement("span");
+      wf.className = "stvfx-whiteflash";
+      layer.appendChild(wf);
+      setTimeout(() => wf.remove(), 240);
+      spawnParticles(layer, 6, "px-spark", { color: "#fff4cf", spread: true, dist: 34, dur: 420 });
+      triggerAnim(portrait, "stvfx-burn-flash");
+      spawnFloat(cfg.layerId, n ? `-${n}` : "МОЛНИЯ!", "lightning");
+      return;
+    }
+    if (kind === "burn") {
+      triggerAnim(portrait, "stvfx-burn-flash");
+      spawnParticles(layer, 5, "px-spark", { color: "#ff7a2b", rise: true, dur: 480 });
+    } else if (kind === "poison") {
+      triggerAnim(portrait, "anime-poison-hit");
+      spawnParticles(layer, 5, "px-bubble", { rise: true, dur: 520 });
+    } else if (kind === "frost") {
+      spawnParticles(layer, 5, "px-spark", { color: "#9fd8ff", spread: true, dist: 28, dur: 440 });
+    }
+    spawnFloat(cfg.layerId, n ? `-${n}` : `${STVFX_KIND[kind] ? STVFX_KIND[kind].word : ""}!`, kind || "dmg");
+  } catch (_) {}
+}
+
+// Ключевые слова меток ульты → иконка/цвет (Стан!, Ожог+4, Уязв., Раскол и т.п.)
+function stvfxGuessKind(txt) {
+  const s = String(txt || "").toLowerCase();
+  if (s.includes("стан")) return "stun";
+  if (s.includes("ожог") || s.includes("жар")) return "burn";
+  if (s.includes("яд")) return "poison";
+  if (s.includes("молни") || s.includes("разряд") || s.includes("шок") || s.includes("гром")) return "lightning";
+  if (s.includes("мороз") || s.includes("лёд") || s.includes("лед")) return "frost";
+  if (s.includes("уязв")) return "vuln";
+  if (s.includes("раскол")) return "crack";
+  if (s.includes("слаб")) return "weak";
+  if (s.includes("депресс")) return "depress";
+  if (s.includes("ярость")) return "rage";
+  return "star";
+}
+
+function stvfxEnsureFeed() {
+  const zone = $("boss-zone");
+  if (!zone) return null;
+  let feed = zone.querySelector(":scope > .stvfx-feed");
+  if (!feed) {
+    feed = document.createElement("div");
+    feed.className = "stvfx-feed";
+    zone.appendChild(feed);
+  }
+  return feed;
+}
+
+function stvfxFeedItem(feed, text, isSummary) {
+  if (!feed) return;
+  const kd = STVFX_KIND[stvfxGuessKind(text)] || STVFX_KIND.star;
+  const el = document.createElement("div");
+  el.className = `stvfx-ult-item${isSummary ? " is-summary" : ""}`;
+  el.innerHTML = `${stvfxIcoHtml(stvfxGuessKind(text))}<span style="color:${isSummary ? "#ffd24d" : kd.color}">${escHtml(text)}</span>`;
+  feed.appendChild(el);
+  while (feed.children.length > 5) feed.firstElementChild.remove();
+  setTimeout(() => el.remove(), 1700);
+}
+
+function stvfxPlural(n) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return "эффект";
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "эффекта";
+  return "эффектов";
+}
+
+// Ульта: applied — список строковых меток, что именно накинуло
+// («Стан!», «Ожог+4», «Уязв.», «Раскол»...). Всплывают по очереди, в конце сводка.
+function stvfxUltApplied(applied) {
+  try {
+    const list = (Array.isArray(applied) ? applied : [applied]).filter(Boolean).map(String);
+    if (!list.length) return;
+    const feed = stvfxEnsureFeed();
+    list.slice(0, 6).forEach((raw, i) => {
+      setTimeout(() => stvfxFeedItem(feed, raw, false), i * 240);
+    });
+    if (list.length >= 2) {
+      setTimeout(() => stvfxFeedItem(feed, `ИТОГ УЛЬТЫ: ${list.length} ${stvfxPlural(list.length)}`, true), list.length * 240 + 120);
+    }
+  } catch (_) {}
+}
+
+window.GameStateVFX = {
+  onUltApplied: stvfxUltApplied,
+  onDotFlash: stvfxDotFlash,
+  icon: stvfxIcoHtml
+};
+
+// Мини-самопроверка арта: каждая иконка обязана быть сеткой 8×8 с известными цветами.
+(function stvfxSelfCheck() {
+  Object.keys(STVFX_ICONS).forEach((name) => {
+    const ic = STVFX_ICONS[name];
+    if (ic.rows.length !== 8 || ic.rows.some((r) => r.length !== 8)) console.warn("[state_vfx] иконка не 8×8:", name);
+    ic.rows.forEach((r) => { for (const ch of r) if (ch !== "." && !ic.pal[ch]) console.warn("[state_vfx] неизвестный цвет:", name, ch); });
+  });
+})();
+
+stvfxInjectCss();
+setInterval(stvfxTick, 320);
 
