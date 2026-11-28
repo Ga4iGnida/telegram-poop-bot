@@ -1,4 +1,4 @@
-import asyncio
+﻿import asyncio
 import json
 import os
 import py_compile
@@ -81,7 +81,7 @@ for fpath in list((BOT_DIR / "game_data").glob("*.py")) + list((BOT_DIR / "stati
     for banned in ("беко", "beko", "конференц"):
         assert banned not in low, f"Leftover banned word '{banned}' found in {fpath}"
 assert len(cfg["bosses"]) == 12
-assert len(cfg["cards"]) == 60, f"Expected 60 cards, got {len(cfg['cards'])}"
+assert len(cfg["cards"]) == 68, f"Expected 68 cards, got {len(cfg['cards'])}"
 leg_cards = [c for c in cfg["cards"].values() if c.get("rarity") == "legendary"]
 assert len(leg_cards) == 10 and all(c.get("cooldown") == 5 for c in leg_cards), "Expected 10 legendary cards with 5-turn CD"
 assert all(len(c["levels"]) == 10 for c in cfg["cards"].values()), "Every card must have 10 levels"
@@ -242,11 +242,11 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   elements['btn-home'].onclick();
   assert.ok(elements['screen-menu'].classList.contains('active'));
 
-  // Check Deck Builder button opens screen-deckbuilder with all 60 cards
+  // Check Deck Builder button opens screen-deckbuilder with all 68 cards
   vm.runInNewContext(`META.cards = Object.fromEntries(Object.keys(CONFIG.cards).map((id) => [id, 1]));`, context);
   elements['btn-deckbuilder'].onclick();
   assert.ok(elements['screen-deckbuilder'].classList.contains('active'));
-  assert.strictEqual(elements['deckbuilder-list'].children.length, 60);
+  assert.strictEqual(elements['deckbuilder-list'].children.length, 68);
   elements['btn-home'].onclick();
   assert.ok(elements['screen-menu'].classList.contains('active'));
 
@@ -1464,10 +1464,14 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 kb = bot_main.build_game_reply_markup()
-assert len(kb.inline_keyboard) == 3
+_mirror = bot_main.get_mirror_url()
+_have_mirror = bool(_mirror) and _mirror != bot_main.get_public_url().rstrip("/")
+assert len(kb.inline_keyboard) == (4 if _have_mirror else 3)
 assert kb.inline_keyboard[0][0].callback_game is not None, "Row 0 col 0 must be callback_game per Telegram spec"
 assert kb.inline_keyboard[1][0].url is not None
-assert kb.inline_keyboard[2][0].callback_data == "game_leaderboard"
+if _have_mirror:
+    assert kb.inline_keyboard[2][0].url is not None and "зеркало" in kb.inline_keyboard[2][0].text.lower()
+assert kb.inline_keyboard[-1][0].callback_data == "game_leaderboard"
 
 sample_rows = [
     {"rank": 1, "user_id": 10, "display_name": "ОченьДлинноеИмя<script>", "username": "long_user&x", "best_score": 19999, "max_stage": 8, "wins_count": 3, "best_turns": 22},
@@ -1485,14 +1489,16 @@ assert "&lt;script&gt;" in full_txt and "&amp;x" in full_txt and "#19" in full_t
 async def run_inline_and_callback_tests():
     # Inline query default order: Game (with 2 buttons) + Leaderboard article
     ans_default = AsyncMock()
-    iq_default = SimpleNamespace(from_user=SimpleNamespace(id=999000222), query="", answer=ans_default)
+    iq_default = SimpleNamespace(from_user=SimpleNamespace(id=999000222, username="inline_u", first_name="Инлайн", full_name="Инлайн Тест"), query="", answer=ans_default)
     await bot_main.inline_game_query(iq_default)
     ans_default.assert_awaited_once()
     kw = ans_default.await_args.kwargs
     assert kw["results"][0].type == "game"
-    assert len(kw["results"][0].reply_markup.inline_keyboard) == 3
+    assert len(kw["results"][0].reply_markup.inline_keyboard) == (4 if _have_mirror else 3)
     assert kw["results"][0].reply_markup.inline_keyboard[1][0].url is not None
-    assert kw["results"][0].reply_markup.inline_keyboard[2][0].callback_data == "game_leaderboard"
+    if _have_mirror:
+        assert kw["results"][0].reply_markup.inline_keyboard[2][0].url is not None
+    assert kw["results"][0].reply_markup.inline_keyboard[-1][0].callback_data == "game_leaderboard"
     assert kw["results"][1].type == "article"
     assert kw["results"][1].reply_markup.inline_keyboard[0][0].callback_data == "game_leaderboard_tab:global"
     assert kw["results"][1].reply_markup.inline_keyboard[0][1].callback_data == "game_leaderboard_tab:endless"
@@ -1502,14 +1508,14 @@ async def run_inline_and_callback_tests():
 
     # Inline query "топ" order: Leaderboard article first
     ans_top = AsyncMock()
-    iq_top = SimpleNamespace(from_user=SimpleNamespace(id=999000222), query="топ", answer=ans_top)
+    iq_top = SimpleNamespace(from_user=SimpleNamespace(id=999000222, username="inline_u", first_name="Инлайн", full_name="Инлайн Тест"), query="топ", answer=ans_top)
     await bot_main.inline_game_query(iq_top)
     assert ans_top.await_args.kwargs["results"][0].type == "article"
 
     # Inline card callback (callback.message is None) -> show_alert=True, no crash!
     cb_ans_inline = AsyncMock()
     cb_inline = SimpleNamespace(
-        from_user=SimpleNamespace(id=999000222),
+        from_user=SimpleNamespace(id=999000222, username="inline_u", first_name="Инлайн", full_name="Инлайн Тест"),
         message=None,
         inline_message_id="INLINE123",
         answer=cb_ans_inline,
@@ -1523,7 +1529,7 @@ async def run_inline_and_callback_tests():
     msg_answer = AsyncMock()
     cb_ans_msg = AsyncMock()
     cb_msg = SimpleNamespace(
-        from_user=SimpleNamespace(id=999000222),
+        from_user=SimpleNamespace(id=999000222, username="inline_u", first_name="Инлайн", full_name="Инлайн Тест"),
         message=SimpleNamespace(answer=msg_answer),
         inline_message_id=None,
         answer=cb_ans_msg,
@@ -1537,7 +1543,7 @@ async def run_inline_and_callback_tests():
     msg_edit = AsyncMock()
     cb_ans_tab = AsyncMock()
     cb_tab = SimpleNamespace(
-        from_user=SimpleNamespace(id=999000222),
+        from_user=SimpleNamespace(id=999000222, username="inline_u", first_name="Инлайн", full_name="Инлайн Тест"),
         data="game_leaderboard_tab:raid",
         message=SimpleNamespace(edit_text=msg_edit),
         inline_message_id=None,
@@ -1554,7 +1560,7 @@ async def run_inline_and_callback_tests():
     try:
         cb_ans_ref = AsyncMock()
         cb_ref = SimpleNamespace(
-            from_user=SimpleNamespace(id=999000222),
+            from_user=SimpleNamespace(id=999000222, username="inline_u", first_name="Инлайн", full_name="Инлайн Тест"),
             message=None,
             inline_message_id="INLINE123",
             answer=cb_ans_ref,
@@ -1986,7 +1992,7 @@ def test_raid_admin_damage_and_inactive_sync():
 
 def test_all_cards_rebuild_texts_and_crit_turns():
     cfg_scaled = game_data.get_client_game_config({"multipliers": {"player_dmg": 1.5}})
-    assert len(cfg_scaled["cards"]) == 60
+    assert len(cfg_scaled["cards"]) == 68
     assert "crit_turns" in cfg_scaled["cards"]["true_crime"]["levels"][0]
     assert "crit_buff" not in cfg_scaled["cards"]["true_crime"]["levels"][0]
     assert "1/бой" in cfg_scaled["cards"]["biysk_bar"]["short_desc"]
