@@ -104,14 +104,14 @@ def test_daily_shop_and_genshin_pity_and_max_card_refund(isolated_db):
     rr = database.reroll_daily_shop(uid)
     assert rr["ok"] and rr["shop"]["reroll_count"] == 1
 
-    # Elite banner hard pity: 10 rolls MUST yield at least 1 Legendary
+    # Elite banner hard pity: 10 opened cases MUST yield at least 1 Legendary
     seen_leg = False
-    for _ in range(4):  # 4 cases * 3 cards = 12 pulls >= 10
+    for _ in range(10):  # 10 opened cases == leg_hard_pity (10)
         res = database.open_case_banner(uid, "elite")
         assert res["ok"] and len(res["rewards"]) == 3
         if any(r["rarity"] == "legendary" for r in res["rewards"]):
             seen_leg = True
-    assert seen_leg, "Elite banner failed 10-pull legendary hard pity"
+    assert seen_leg, "Elite banner failed 10-case legendary hard pity"
 
     # Max out a card to Lv 10 and verify duplicate converts to Tugriki
     database._db_run(

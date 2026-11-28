@@ -821,6 +821,20 @@ async def game_raid_solo_finish_api(request):
     return web.json_response({"ok": True, "rewards": rewards, "completions_count": res["completions_count"]})
 
 
+async def game_public_profile_api(request):
+    token = request.query.get("token", "")
+    if not verify_game_token(token):
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=403)
+    raw_uid = request.match_info.get("uid", "")
+    if not raw_uid.isdigit():
+        return web.json_response({"ok": False, "error": "not_found"}, status=404)
+    from db.profiles import get_public_player_profile
+    prof = await asyncio.to_thread(get_public_player_profile, int(raw_uid))
+    if not prof:
+        return web.json_response({"ok": False, "error": "not_found"}, status=404)
+    return web.json_response({"ok": True, "profile": prof})
+
+
 async def game_avatar_api(request):
     token = request.query.get("token", "")
     caller_payload = verify_game_token(token)
@@ -893,6 +907,7 @@ def register_web_routes(app: web.Application):
     app.router.add_post("/api/game/raid/solo/progress", game_raid_solo_progress_api)
     app.router.add_post("/api/game/raid/solo/finish", game_raid_solo_finish_api)
     app.router.add_get("/api/game/avatar/{uid}", game_avatar_api)
+    app.router.add_get("/api/game/profile/{uid}", game_public_profile_api)
     register_meta_routes(app)
     register_shop_routes(app)
     app.router.add_static("/game/", path=str(STATIC_GAME_DIR), show_index=False)

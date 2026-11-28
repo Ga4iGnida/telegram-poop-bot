@@ -89,11 +89,15 @@ function renderCasesTab(body, mc) {
     const p = pity[b.id] || { pulls_since_leg: 0, leg_hard_pity: b.leg_hard_pity };
     const pct = Math.min(100, Math.round((p.pulls_since_leg / p.leg_hard_pity) * 100));
     const useFree = b.id === "standard" && freeStd > 0;
+    const caseIco = b.icon || `/game/assets/cases/case_${b.id}.png`;
     html += `<div class="case-banner-card" style="border-color:${b.accent}">
       <div class="case-head">
-        <div>
-          <strong>${escHtml(b.name)}</strong>
-          <div class="muted">${escHtml(b.subtitle)}</div>
+        <div class="case-head-left">
+          <img class="case-banner-ico" src="${escHtml(caseIco)}" alt="" />
+          <div>
+            <strong>${escHtml(b.name)}</strong>
+            <div class="muted">${escHtml(b.subtitle)}</div>
+          </div>
         </div>
         <button class="btn-primary btn-open-case" data-bid="${b.id}">
           ${useFree ? `БЕСПЛАТНО (${freeStd})` : `ОТКРЫТЬ · ${b.price} ТУГР.`}
@@ -102,7 +106,7 @@ function renderCasesTab(body, mc) {
       <p class="muted">${escHtml(b.desc)}</p>
       <div class="pity-bar-wrap">
         <div class="pity-bar-fill" style="width:${pct}%;background:${b.accent}"></div>
-        <span>Гарант Леги: ${p.pulls_since_leg} / ${p.leg_hard_pity}</span>
+        <span>Гарант Леги: ${p.pulls_since_leg} / ${p.leg_hard_pity} кейсов</span>
       </div>
     </div>`;
   });
@@ -129,39 +133,67 @@ function renderCasesTab(body, mc) {
 function playGenshinCaseAnimation(res) {
   const modal = $("case-open-modal");
   const cometStage = $("case-comet-stage");
+  const rouletteStage = $("case-roulette-stage");
+  const rouletteTrack = $("case-roulette-track");
   const cardsStage = $("case-cards-stage");
-  const beam = $("case-comet-beam");
-  const star = $("case-comet-star");
   const revAllBtn = $("btn-case-reveal-all");
   const closeBtn = $("btn-case-close");
   if (!modal) return;
 
   const high = res.highest_rarity || "common";
+  const rewards = res.rewards || [];
+  const rankOrd = { common: 0, rare: 1, epic: 2, legendary: 3 };
+  const topRw = rewards.slice().sort((a, b) => (rankOrd[b.rarity] || 0) - (rankOrd[a.rarity] || 0))[0] || rewards[0];
   modal.className = `modal rarity-glow-${high}`;
-  cometStage.classList.remove("hidden");
-  cometStage.classList.toggle("case-legendary", high === "legendary");
-  cometStage.classList.toggle("case-epic", high === "epic");
+  if (cometStage) cometStage.classList.add("hidden");
   cardsStage.classList.add("hidden");
   cardsStage.innerHTML = "";
   revAllBtn.classList.add("hidden");
   closeBtn.classList.add("hidden");
-  beam.className = `case-comet-beam beam-${high}`;
-  star.className = `case-comet-star star-${high}`;
+
+  // TastyDrop-style spinning roulette tape
+  const pool = Object.values((CONFIG && CONFIG.cards) || {});
+  const WIN_IDX = 22;
+  const TOTAL_SLOTS = 28;
+  if (rouletteStage && rouletteTrack && topRw && pool.length) {
+    rouletteStage.classList.remove("hidden");
+    rouletteTrack.style.transition = "none";
+    rouletteTrack.style.transform = "translateX(0px)";
+    let trackHtml = "";
+    for (let i = 0; i < TOTAL_SLOTS; i++) {
+      const isWin = i === WIN_IDX;
+      const c = isWin ? ((CONFIG.cards && CONFIG.cards[topRw.card_id]) || { name: topRw.name, rarity: topRw.rarity }) : pool[Math.floor(Math.random() * pool.length)];
+      const rar = isWin ? topRw.rarity : (c.rarity || "common");
+      trackHtml += `<div class="case-roulette-item rarity-${rar} ${isWin ? "is-winner" : ""}">
+        <img src="${escHtml(c.art || "/game/assets/card_back.jpg")}" alt="" />
+        <span>${escHtml(c.name || "")}</span>
+      </div>`;
+    }
+    rouletteTrack.innerHTML = trackHtml;
+    sfx("deal");
+    setTimeout(() => {
+      const itemW = 86;
+      const stageW = rouletteStage.clientWidth || 300;
+      const offset = WIN_IDX * itemW - stageW / 2 + itemW / 2 + Math.round((Math.random() - 0.5) * 20);
+      rouletteTrack.style.transition = "transform 1.85s cubic-bezier(0.08, 0.88, 0.18, 1)";
+      rouletteTrack.style.transform = `translateX(-${Math.max(0, offset)}px)`;
+    }, 30);
+  }
+
   sfx(high === "legendary" ? "ult" : high === "epic" ? "allyUlt" : "deal");
   if (high === "legendary") {
     shakeApp();
     haptic("heavy");
-    spawnParticles(cometStage, 12, "px-spark", { color: "#ffd24d", spread: true, dist: 70, dur: 900 });
   } else if (high === "epic") {
     haptic("light");
   }
 
   setTimeout(() => {
-    cometStage.classList.add("hidden");
+    if (rouletteStage) rouletteStage.classList.add("hidden");
     cardsStage.classList.remove("hidden");
     revAllBtn.classList.remove("hidden");
 
-    (res.rewards || []).forEach((rw, idx) => {
+    rewards.forEach((rw, idx) => {
       const card = (CONFIG && CONFIG.cards && CONFIG.cards[rw.card_id]) || {};
       const slot = document.createElement("div");
       slot.className = `case-flip-card rarity-${rw.rarity}`;
@@ -189,7 +221,7 @@ function playGenshinCaseAnimation(res) {
         } else {
           sfx("cardSelect");
         }
-        if (cardsStage.querySelectorAll(".is-revealed").length === (res.rewards || []).length) {
+        if (cardsStage.querySelectorAll(".is-revealed").length === rewards.length) {
           revAllBtn.classList.add("hidden");
           closeBtn.classList.remove("hidden");
         }
@@ -202,7 +234,7 @@ function playGenshinCaseAnimation(res) {
       sfx("revealAll");
       cardsStage.querySelectorAll(".case-flip-card").forEach((c) => c.click());
     };
-  }, 900);
+  }, 1950);
 
   closeBtn.onclick = () => {
     modal.classList.add("hidden");
@@ -213,17 +245,27 @@ function playGenshinCaseAnimation(res) {
 function renderHeroesShopTab(body, mc) {
   const roster = mc.hero_roster || [];
   const unlocked = new Set(META.profile.unlocked_heroes || ["tanya"]);
+  const activeHero = META.profile.active_hero || "tanya";
   let html = `<div class="heroes-shop-grid">`;
   roster.forEach((h) => {
     const isUnl = unlocked.has(h.id);
-    html += `<div class="hero-shop-card ${isUnl ? "is-unlocked" : ""}">
-      <img src="${escHtml(h.avatar)}" alt="" />
-      <div>
-        <strong>${escHtml(h.name)}</strong>
-        <div class="muted">${escHtml(h.role)}</div>
+    const isAct = h.id === activeHero;
+    const hDef = (CONFIG && CONFIG.heroes && CONFIG.heroes[h.id]) || {};
+    const passiveDesc = (hDef.passive && hDef.passive.desc) || "";
+    const ultName = (hDef.ult && hDef.ult.name) || "";
+    const uNames = (hDef.unique_cards || []).map((c) => c.name).join(", ");
+    html += `<div class="hero-shop-card ${isUnl ? "is-unlocked" : ""} ${isAct ? "is-active-hero" : ""}">
+      <img class="hero-shop-ava" src="${escHtml(h.avatar)}" alt="" />
+      <div class="hero-shop-info">
+        <div class="hero-shop-top">
+          <strong>${escHtml(h.name)}</strong>
+          ${isAct ? `<span class="meta-chip meta-chip-lv">АКТИВЕН</span>` : isUnl ? `<span class="meta-chip">ОТКРЫТ</span>` : `<span class="meta-chip meta-chip-tug">${h.price} Т.</span>`}
+        </div>
+        <div class="hero-shop-role">${escHtml(h.role)}</div>
+        ${passiveDesc ? `<div class="muted hero-shop-desc"><b>Пассивка:</b> ${escHtml(passiveDesc)}</div>` : ""}
+        ${ultName ? `<div class="muted hero-shop-desc"><b>Ульта:</b> ${escHtml(ultName)} · <b>Карты:</b> ${escHtml(uNames)}</div>` : ""}
+        ${!isUnl ? `<button class="btn-play btn-buy-hero" data-hid="${h.id}">ОТКРЫТЬ ГЕРОЯ · ${h.price} ТУГР.</button>` : ""}
       </div>
-      ${isUnl ? `<span class="meta-chip meta-chip-lv">ОТКРЫТ</span>`
-        : `<button class="btn-play btn-buy-hero" data-hid="${h.id}">ОТКРЫТЬ · ${h.price} ТУГР.</button>`}
     </div>`;
   });
   html += `</div>`;

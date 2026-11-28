@@ -49,29 +49,55 @@ def skill_reset_cost(reset_count: int) -> int:
 def _node_icon(branch: str, tier: str, stats: dict) -> str:
     if tier == "origin":
         return "/game/assets/tree/t_home.png"
-    if "crit" in stats or "crit_dmg" in stats or "combo_atk_pct" in stats:
+    if "lifesteal" in stats or "crit_heal" in stats:
+        return "/game/assets/tree/t_lifesteal.png"
+    if "overheal_to_block" in stats or "cleanse_on_ult" in stats:
+        return "/game/assets/tree/t_chalice.png"
+    if "armor_pen" in stats or "strip_bonus_dmg" in stats:
+        return "/game/assets/tree/t_pen.png"
+    if "stun_bonus" in stats or "stunned_bonus_dmg" in stats:
+        return "/game/assets/tree/t_stun.png"
+    if "ult_bonus_hit_on_crit" in stats or "ult_pierce_all" in stats:
+        return "/game/assets/tree/t_chair.png"
+    if "ult_mult" in stats:
+        return "/game/assets/tree/t_crown.png"
+    if "rage_mult" in stats or "rage_to_block" in stats:
+        return "/game/assets/tree/t_fist.png"
+    if "crit" in stats and "crit_dmg" not in stats:
+        return "/game/assets/tree/t_target.png"
+    if "crit_dmg" in stats or "combo_atk_pct" in stats:
         return "/game/assets/tree/t_crit.png"
-    if "ult_mult" in stats or "rage_mult" in stats or "ult_refund_energy" in stats or "ult_bonus_hit_on_crit" in stats:
-        return "/game/assets/tree/t_rage.png"
-    if "atk_pct" in stats or "armor_pen" in stats or "lifesteal" in stats or "strip_bonus_dmg" in stats:
+    if "atk_pct" in stats or "low_hp_atk_pct" in stats or "shield_bash_pct" in stats:
         return "/game/assets/tree/t_sword.png"
     if "thorns" in stats:
         return "/game/assets/tree/t_thorns.png"
-    if "turn_block" in stats or "block_pct" in stats or "first_hit_reduce" in stats or "cleanse_block" in stats or "debuff_resist" in stats:
+    if "first_hit_reduce" in stats or "max_debuff_turns" in stats or "pohui_guarantee" in stats:
+        return "/game/assets/tree/t_blanket.png"
+    if "turn_block" in stats or "block_pct" in stats or "cleanse_block" in stats or "debuff_resist" in stats:
         return "/game/assets/tree/t_shield.png"
-    if "max_hp" in stats or "max_hp_pct" in stats or "heal_pct" in stats or "crit_heal" in stats:
+    if "max_hp" in stats or "max_hp_pct" in stats or "heal_pct" in stats:
         return "/game/assets/tree/t_hp.png"
-    if "poison_pct" in stats or "bonus_poison" in stats or "poison_start_tick" in stats or "poison_instant_tick" in stats or "poison_no_decay" in stats or "debuff_duration" in stats or "pohui_burn" in stats:
+    if "poison_instant_tick" in stats or "poison_no_decay" in stats or "poison_start_tick" in stats:
+        return "/game/assets/tree/t_vial.png"
+    if "poison_pct" in stats or "bonus_poison" in stats or "debuff_duration" in stats or "pohui_burn" in stats or "debuff_dmg_pct" in stats or "vuln_bonus_dmg" in stats:
         return "/game/assets/tree/t_poison.png"
     if "summon_atk_pct" in stats or "summon_hp_pct" in stats or "summon_armor" in stats or "summon_poison" in stats or "summon_double_first" in stats:
         return "/game/assets/tree/t_summon.png"
+    if "synergy_dmg_pct" in stats or "synergy_refund_energy" in stats:
+        return "/game/assets/tree/t_synergy.png"
+    if "evade_chance" in stats:
+        return "/game/assets/tree/t_evade.png"
     if "start_cd_reduce" in stats or "ally_cd_reduce" in stats or "card_max_cd_reduce" in stats or "leg_cd_reduce" in stats:
         return "/game/assets/tree/t_cd.png"
-    if "tugriki_pct" in stats or "xp_pct" in stats or "item_power_pct" in stats or "item_choices" in stats or any(k.startswith("item_weight") for k in stats):
+    if "bonus_fine" in stats or "fine_atk_reduce" in stats or "cost2_discount" in stats:
+        return "/game/assets/tree/t_receipt.png"
+    if "tugriki_pct" in stats or "xp_pct" in stats or "item_power_pct" in stats or "item_choices" in stats or "item_reroll" in stats or any(k.startswith("item_weight") for k in stats):
         return "/game/assets/tree/t_tugriki.png"
-    if "turn1_energy" in stats or "turn1_energy_chance" in stats or "turn1_draw" in stats or "synergy_dmg_pct" in stats or "every3_energy" in stats or "cost2_discount" in stats:
+    if "turn1_energy" in stats or "every3_energy" in stats or "strip_energy" in stats or "ult_refund_energy" in stats:
+        return "/game/assets/tree/t_mana.png"
+    if "turn1_energy_chance" in stats or "turn1_draw" in stats:
         return "/game/assets/tree/t_energy.png"
-    return {"crimson": "/game/assets/tree/t_sword.png", "gold": "/game/assets/tree/t_shield.png", "emerald": "/game/assets/tree/t_poison.png", "violet": "/game/assets/tree/t_energy.png"}.get(branch, "/game/assets/tree/t_energy.png")
+    return {"crimson": "/game/assets/tree/t_sword.png", "gold": "/game/assets/tree/t_shield.png", "emerald": "/game/assets/tree/t_poison.png", "violet": "/game/assets/tree/t_star.png"}.get(branch, "/game/assets/tree/t_star.png")
 
 
 def _build_skill_tree() -> dict[str, dict]:

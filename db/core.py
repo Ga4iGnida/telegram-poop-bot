@@ -298,6 +298,22 @@ def _migrate_raid_archive():
         """,
         (frozen, "vlad_husband"),
     )
+    try:
+        rows = _db_run(
+            "SELECT hall_of_fame FROM raid_events WHERE event_id = %s;",
+            "SELECT hall_of_fame FROM raid_events WHERE event_id = ?;",
+            ("vlad_husband",),
+            fetch=True,
+        ) or []
+        hof_raw = rows[0][0] if rows and rows[0] else "[]"
+        hof = json.loads(hof_raw) if isinstance(hof_raw, str) and hof_raw.strip() else []
+        if hof:
+            from .profiles import grant_event_rewards
+            for idx, ent in enumerate(hof[:3], 1):
+                if ent and ent.get("user_id"):
+                    grant_event_rewards(int(ent["user_id"]), "vlad_husband", idx)
+    except Exception:
+        pass
 
 
 def init_db():

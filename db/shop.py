@@ -242,6 +242,17 @@ def _roll_rarity_with_pity(pity: dict, banner: dict) -> str:
     return rarity
 
 
+def _roll_rarity_no_pity(banner: dict, leg_prob: float) -> str:
+    roll = random.random()
+    if roll < leg_prob:
+        return "legendary"
+    if roll < leg_prob + float(banner["odds"]["epic"]):
+        return "epic"
+    if roll < leg_prob + float(banner["odds"]["epic"]) + float(banner["odds"]["rare"]):
+        return "rare"
+    return "common"
+
+
 def open_case_banner(user_id: int, banner_id: str) -> dict:
     uid = int(user_id)
     banner = CASE_BANNERS.get(banner_id)
@@ -261,13 +272,42 @@ def open_case_banner(user_id: int, banner_id: str) -> dict:
         add_tugriki(uid, -price)
 
     pity = get_pity_states(uid)[banner_id]
+    # Гарант считается по количеству открытых кейсов, а не по количеству карт.
+    pity["pulls_since_rare"] += 1
+    pity["pulls_since_epic"] += 1
+    pity["pulls_since_leg"] += 1
+
+    leg_prob = float(banner["odds"]["legendary"])
+    if pity["pulls_since_leg"] >= banner["leg_soft_pity"]:
+        span = max(1, banner["leg_hard_pity"] - banner["leg_soft_pity"])
+        step = pity["pulls_since_leg"] - banner["leg_soft_pity"] + 1
+        leg_prob = min(0.85, leg_prob + (0.65 * step / span))
+
+    count = int(banner["cards_count"])
+    rolled_rarities = [_roll_rarity_no_pity(banner, leg_prob) for _ in range(count)]
+    if pity["pulls_since_leg"] >= banner["leg_hard_pity"] and "legendary" not in rolled_rarities:
+        rolled_rarities[0] = "legendary"
+    elif pity["pulls_since_epic"] >= banner["epic_pity"] and not any(r in ("epic", "legendary") for r in rolled_rarities):
+        rolled_rarities[0] = "epic"
+    elif pity["pulls_since_rare"] >= banner["rare_pity"] and not any(r in ("rare", "epic", "legendary") for r in rolled_rarities):
+        rolled_rarities[0] = "rare"
+
+    if "legendary" in rolled_rarities:
+        pity["pulls_since_leg"] = 0
+        pity["pulls_since_epic"] = 0
+        pity["pulls_since_rare"] = 0
+    elif "epic" in rolled_rarities:
+        pity["pulls_since_epic"] = 0
+        pity["pulls_since_rare"] = 0
+    elif "rare" in rolled_rarities:
+        pity["pulls_since_rare"] = 0
+
     rate_up = set(banner.get("rate_up_cards") or [])
     rewards = []
     highest_rarity = "common"
     rank_order = {"common": 0, "rare": 1, "epic": 2, "legendary": 3}
 
-    for _ in range(int(banner["cards_count"])):
-        rarity = _roll_rarity_with_pity(pity, banner)
+    for rarity in rolled_rarities:
         if rank_order[rarity] > rank_order[highest_rarity]:
             highest_rarity = rarity
         pool = [c["id"] for c in CARDS.values() if c.get("rarity", "common") == rarity]

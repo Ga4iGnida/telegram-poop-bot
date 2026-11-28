@@ -4030,7 +4030,43 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 .steam-ach-toast { display:flex; align-items:center; gap:8px; padding:8px 12px; background:#141b17; border:2px solid #ffd24d; box-shadow:4px 4px 0 #000; color:#f4f0e6; pointer-events:none; animation:toast-pop 0.25s steps(4); }
 .steam-ach-ico { font-size:20px; line-height:1; }
 .steam-ach-kicker { font-size:9px; color:#ffd24d; letter-spacing:0.6px; }
-.ach-icon { font-size:15px; margin-right:3px; }
+.ach-icon { width:34px!important; height:34px!important; image-rendering:pixelated; object-fit:contain; border:1px solid #49574e; background:#0f1412; padding:2px; vertical-align:middle; margin-right:6px; flex-shrink:0; }
+
+.case-head-left { display:flex; align-items:center; gap:10px; }
+.case-banner-ico { width:54px; height:54px; image-rendering:pixelated; object-fit:contain; border:2px solid #4a574f; background:#0d1210; flex-shrink:0; }
+.case-roulette-wrap { position:relative; width:100%; height:118px; overflow:hidden; border:2px solid #ffd24d; background:#0b0f0d; margin:10px 0; }
+.case-roulette-pointer { position:absolute; top:0; bottom:0; left:50%; width:3px; background:#ff4733; transform:translateX(-50%); z-index:4; box-shadow:0 0 8px #ff4733; }
+.case-roulette-track { display:flex; align-items:center; height:100%; will-change:transform; }
+.case-roulette-item { width:80px; height:96px; margin:0 3px; flex-shrink:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:4px; background:#151c19; border:2px solid #3f4a43; text-align:center; }
+.case-roulette-item img { width:52px; height:52px; object-fit:cover; image-rendering:pixelated; border:1px solid #222; }
+.case-roulette-item span { font-size:9px; line-height:1.1; margin-top:4px; max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.case-roulette-item.rarity-rare { border-color:#5aa9ff; }
+.case-roulette-item.rarity-epic { border-color:#b967ff; }
+.case-roulette-item.rarity-legendary { border-color:#ffd24d; box-shadow:0 0 10px rgba(255,210,77,0.5); }
+
+.daily-slot-card { display:flex; flex-direction:column; align-items:center; gap:5px; padding:8px; background:#151b18; border:2px solid #3c4740; position:relative; text-align:center; }
+.daily-slot-card img { width:68px; height:68px; object-fit:cover; image-rendering:pixelated; border:1px solid #2b332e; }
+.heroes-shop-grid { display:flex; flex-direction:column; gap:8px; }
+.hero-shop-card { display:flex; align-items:flex-start; gap:10px; padding:10px; background:#151b18; border:2px solid #3c4740; }
+.hero-shop-card.is-active-hero { border-color:#ffd24d; background:#1e241c; }
+.hero-shop-ava { width:58px; height:58px; object-fit:cover; image-rendering:pixelated; border:2px solid #6b7466; flex-shrink:0; }
+.hero-shop-info { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
+.hero-shop-top { display:flex; justify-content:space-between; align-items:center; gap:6px; }
+.hero-shop-role { font-size:11px; color:#d8b870; }
+.hero-shop-desc { font-size:11px; line-height:1.25; }
+
+.lb-clickable { cursor:pointer; transition:transform 0.1s steps(2); }
+.lb-clickable:hover { transform:translateX(2px); }
+.lb-rank-pill { display:inline-block; padding:1px 6px; font-size:10px; font-family:var(--font-pixel); margin-right:4px; border:1px solid #555; background:#1b221e; }
+.lb-rank-pill.top1 { background:#3a2b09; border-color:#ffd24d; color:#ffd24d; animation:title-shimmer 1.4s steps(3) infinite; }
+.lb-rank-pill.top2 { background:#232c36; border-color:#b8d4ff; color:#d9e8ff; }
+.lb-rank-pill.top3 { background:#2f1d14; border-color:#e08e52; color:#ffb780; }
+.lb-rank-pill.top45 { background:#1d2621; border-color:#7ae582; color:#9af5a0; }
+.lb-item.lb-top-1 { border-color:#ffd24d; background:linear-gradient(90deg, rgba(255,210,77,0.16), rgba(20,26,23,0.95)); animation:frame-pulse 2.2s steps(4) infinite; }
+.lb-item.lb-top-2 { border-color:#9bc4ff; background:linear-gradient(90deg, rgba(155,196,255,0.12), rgba(20,26,23,0.95)); }
+.lb-item.lb-top-3 { border-color:#e08e52; background:linear-gradient(90deg, rgba(224,142,82,0.12), rgba(20,26,23,0.95)); }
+.lb-item.lb-top-4, .lb-item.lb-top-5 { border-color:#5bb872; background:linear-gradient(90deg, rgba(91,184,114,0.08), rgba(20,26,23,0.95)); }
+.modal-head-row { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
 .summon-portrait-img { width:26px; height:26px; image-rendering:pixelated; object-fit:cover; border:1px solid #d4b97c; flex-shrink:0; background:#0d1210; }
 .item-reward-ico { width:38px; height:38px; image-rendering:pixelated; object-fit:contain; border:1px solid #59635c; background:#121714; padding:2px; flex-shrink:0; }
 

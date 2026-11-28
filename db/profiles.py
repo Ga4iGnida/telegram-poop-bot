@@ -569,7 +569,70 @@ def admin_meta_action(user_id: int, action: str) -> str:
             prof["selected_cosmetics"], owned, prof["stats"], prof["ascendancy_points_bonus"],
         )
         return f"Выдана вся косметика ({len(owned)} шт.)"
+    if action in ("ev_vlad_top3", "ev_vlad_top1", "ev_sonya_top3", "ev_sonya_top1"):
+        ev_id = "vlad_husband" if "vlad" in action else "sonya_syphilis"
+        rank = 1 if action.endswith("top1") else 3
+        added = grant_event_rewards(uid, ev_id, rank)
+        return f"Выданы награды {ev_id} (Топ-{rank}): +{len(added)} предметов"
     return "Неизвестное действие"
+
+
+def grant_event_rewards(user_id: int, event_id: str, rank: int = 3) -> list[str]:
+    """Идемпотентно выдаёт косметику за призовые места ивента (Топ-3 / Топ-1)."""
+    uid = int(user_id)
+    prof = get_or_create_meta_profile(uid)
+    owned = list(prof["owned_cosmetics"])
+    if event_id == "vlad_husband":
+        pool = ["title_vlad_top3", "frame_top3_vhs", "back_top_gold"]
+        if rank == 1:
+            pool += ["frame_vlad_top1", "title_vlad_top1"]
+    else:
+        pool = ["frame_top3_vhs", "title_top3_raid", "back_top_gold"]
+        if rank == 1:
+            pool += ["frame_top1_crown", "title_top1_raid", "vfx_top_prism"]
+    added = [cid for cid in pool if cid not in owned]
+    if added:
+        owned.extend(added)
+        _save_meta_fields(
+            uid, prof["xp"], prof["level"], prof["tugriki"], prof["unlocked_heroes"], prof["story_cleared_tanya"],
+            prof["selected_cosmetics"], owned, prof["stats"], prof["ascendancy_points_bonus"],
+        )
+    return added
+
+
+def get_public_player_profile(user_id: int) -> dict | None:
+    """Публичный профиль игрока для просмотра из таблицы рейтинга."""
+    uid = int(user_id)
+    from .core import _db_run
+    rows = _db_run(
+        "SELECT display_name, username, best_score, wins_count, endless_best_wave, endless_best_score FROM game_scores WHERE user_id=%s;",
+        "SELECT display_name, username, best_score, wins_count, endless_best_wave, endless_best_score FROM game_scores WHERE user_id=?;",
+        (uid,),
+        fetch=True,
+    ) or []
+    prof = get_or_create_meta_profile(uid)
+    tl = get_talents_state(uid)
+    from .shop import get_player_cards
+    from .achievements import get_player_achievements
+    achs = get_player_achievements(uid)
+    r = rows[0] if rows else None
+    return {
+        "user_id": uid,
+        "display_name": str(r[0] or f"Игрок #{uid}") if r else f"Игрок #{uid}",
+        "username": str(r[1] or "") if r else "",
+        "best_score": int(r[2] or 0) if r else 0,
+        "wins_count": int(r[3] or 0) if r else 0,
+        "endless_best_wave": int(r[4] or 0) if r else 0,
+        "endless_best_score": int(r[5] or 0) if r else 0,
+        "level": prof["level"],
+        "active_hero": prof["active_hero"],
+        "selected_cosmetics": prof["selected_cosmetics"],
+        "unlocked_heroes_count": len(prof["unlocked_heroes"]),
+        "cards_owned": len(get_player_cards(uid)),
+        "achievements_done": sum(1 for a in achs if a["claimed"] or a["ready"]),
+        "achievements_total": len(achs),
+        "computed_stats": tl["computed_stats"],
+    }
 
 
 def get_meta_aggregate_stats() -> dict:

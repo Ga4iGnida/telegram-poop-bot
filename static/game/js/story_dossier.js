@@ -712,6 +712,68 @@ function showRaidVictoryWithEpilogue() {
   openRaidVictoryModal();
 }
 
+async function openPlayerProfileModal(uid) {
+  const modal = $("modal-player-profile");
+  const body = $("player-prof-modal-body");
+  if (!modal || !body || !uid) return;
+  body.innerHTML = `<div class="muted">Загрузка профиля...</div>`;
+  modal.classList.remove("hidden");
+  const closeBtn = $("btn-close-player-prof");
+  if (closeBtn) closeBtn.onclick = () => { sfx("click"); modal.classList.add("hidden"); };
+  try {
+    const resp = await fetchWithTimeout(`/api/game/profile/${uid}?token=${encodeURIComponent(TOKEN || "")}`, {}, 6000);
+    const data = await resp.json();
+    if (!data || !data.ok || !data.profile) {
+      body.innerHTML = `<div class="muted">Не удалось загрузить профиль игрока.</div>`;
+      return;
+    }
+    const p = data.profile;
+    const mc = (CONFIG && CONFIG.meta_config) || {};
+    const cos = mc.cosmetics || {};
+    const selFrame = (cos.frames || []).find((f) => f.id === (p.selected_cosmetics && p.selected_cosmetics.frames)) || { css_class: "frame-default" };
+    const selTitle = (cos.titles || []).find((x) => x.id === (p.selected_cosmetics && p.selected_cosmetics.titles)) || { name: "Новичок Дым'Ок" };
+    const heroCfg = (mc.hero_roster || []).find((h) => h.id === p.active_hero) || { name: "Таня", avatar: "/game/assets/chars/tanya.jpg" };
+    const avaUrl = TOKEN ? `/api/game/avatar/${p.user_id}?token=${encodeURIComponent(TOKEN)}` : heroCfg.avatar;
+    const buffs = Object.entries(p.computed_stats || {}).map(([k, v]) => typeof formatStatBadge === "function" ? formatStatBadge(k, v) : `${k}: ${v}`).join("");
+    body.innerHTML = `
+      <div class="profile-hero-header" style="margin-bottom:10px;">
+        <div class="profile-avatar-frame ${escHtml(selFrame.css_class || "frame-default")}">
+          <img src="${escHtml(avaUrl)}" onerror="this.src='${escHtml(heroCfg.avatar)}'" alt="" />
+        </div>
+        <div class="profile-head-meta">
+          <div class="profile-name-row">
+            <strong>${escHtml(p.display_name || "Игрок")}</strong>
+            <span class="meta-chip meta-chip-lv">Ур. ${p.level}</span>
+          </div>
+          <div class="profile-title-txt"><span class="profile-title-badge ${escHtml(selTitle.css_class || "")}">${escHtml(selTitle.name)}</span></div>
+          <div class="muted">Герой: ${escHtml(heroCfg.name)} · Открыто ГГ: ${p.unlocked_heroes_count}/6</div>
+        </div>
+      </div>
+      <div class="stats-grid" style="margin-bottom:8px;">
+        <div class="stat-box"><span>Лучший счёт</span><strong>${p.best_score}</strong></div>
+        <div class="stat-box"><span>Побед в Сюжете</span><strong>${p.wins_count}</strong></div>
+        <div class="stat-box"><span>Макс. волна</span><strong>${p.endless_best_wave}</strong></div>
+        <div class="stat-box"><span>Карты / Ачивки</span><strong>${p.cards_owned} / ${p.achievements_done}</strong></div>
+      </div>
+      ${buffs ? `<div class="profile-summary-box"><strong>Бонусы дерева:</strong><div class="buff-badges-grid">${buffs}</div></div>` : ""}
+    `;
+  } catch (_) {
+    body.innerHTML = `<div class="muted">Ошибка загрузки профиля.</div>`;
+  }
+}
+
+function lbTopClass(rank) {
+  return rank >= 1 && rank <= 5 ? `lb-top-${rank}` : "";
+}
+
+function lbRankBadge(rank) {
+  if (rank === 1) return `<span class="lb-rank-pill top1">TOP 1</span>`;
+  if (rank === 2) return `<span class="lb-rank-pill top2">TOP 2</span>`;
+  if (rank === 3) return `<span class="lb-rank-pill top3">TOP 3</span>`;
+  if (rank <= 5) return `<span class="lb-rank-pill top45">#${rank}</span>`;
+  return `#${rank}`;
+}
+
 function renderLeaderboard() {
   const list = $("leaderboard-list");
   list.innerHTML = "";
@@ -743,12 +805,12 @@ function renderLeaderboard() {
     rows.forEach((r) => {
       const isMe = PLAYER.user_id && r.user_id === PLAYER.user_id;
       const div = document.createElement("div");
-      div.className = `lb-item ${isMe ? "lb-me" : ""}`;
+      div.className = `lb-item lb-clickable ${lbTopClass(r.rank)} ${isMe ? "lb-me" : ""}`;
       const uname = r.username ? ` (@${escHtml(r.username)})` : "";
       const crown = r.raid_crown ? ` <img src="/game/assets/icons/icon_crown.png" class="px-ico-sm crown-ico" title="Топ-${r.raid_crown} рейда" alt="Корона" />` : "";
       div.innerHTML = `
         <div>
-          <strong>#${r.rank} ${escHtml(r.display_name)}${uname}${crown}</strong>
+          <strong>${lbRankBadge(r.rank)} ${escHtml(r.display_name)}${uname}${crown}</strong>
           <div class="muted">Макс волна: ${r.endless_best_wave || 0}</div>
         </div>
         <div style="text-align:right;">
@@ -756,6 +818,7 @@ function renderLeaderboard() {
           <div class="muted">очков</div>
         </div>
       `;
+      if (r.user_id) div.onclick = () => { sfx("click"); openPlayerProfileModal(r.user_id); };
       list.appendChild(div);
     });
     return;
@@ -778,12 +841,12 @@ function renderLeaderboard() {
     RAID_LEADERBOARD.forEach((r) => {
       const isMe = PLAYER.user_id && r.user_id === PLAYER.user_id;
       const div = document.createElement("div");
-      div.className = `lb-item ${isMe ? "lb-me" : ""}`;
+      div.className = `lb-item lb-clickable ${lbTopClass(r.rank)} ${isMe ? "lb-me" : ""}`;
       const uname = r.username ? ` (@${escHtml(r.username)})` : "";
       const crown = r.rank <= 3 ? ` <img src="/game/assets/icons/icon_crown.png" class="px-ico-sm crown-ico" alt="Корона" />` : "";
       div.innerHTML = `
         <div>
-          <strong>#${r.rank} ${escHtml(r.display_name)}${uname}${crown}</strong>
+          <strong>${lbRankBadge(r.rank)} ${escHtml(r.display_name)}${uname}${crown}</strong>
           <div class="muted">Макс заход: ${r.best_run_damage.toLocaleString("ru-RU")} · Кентов: ${r.kents_killed}</div>
         </div>
         <div style="text-align:right;">
@@ -791,6 +854,7 @@ function renderLeaderboard() {
           <div class="muted">урон за рейд</div>
         </div>
       `;
+      if (r.user_id) div.onclick = () => { sfx("click"); openPlayerProfileModal(r.user_id); };
       list.appendChild(div);
     });
     return;
@@ -813,10 +877,10 @@ function renderLeaderboard() {
   LEADERBOARD.forEach((r) => {
     const isMe = PLAYER.user_id && r.user_id === PLAYER.user_id;
     const div = document.createElement("div");
-    div.className = `lb-item ${isMe ? "lb-me" : ""}`;
+    div.className = `lb-item lb-clickable ${lbTopClass(r.rank)} ${isMe ? "lb-me" : ""}`;
     const uname = r.username ? ` (@${escHtml(r.username)})` : "";
     const turns = r.best_turns ? ` · ${ico("energy", "px-ico-sm")} ${r.best_turns}х` : "";
-    const rankBadge = r.rank === 1 ? `${ico("trophy", "px-ico-sm")} #1` : `#${r.rank}`;
+    const rankBadge = lbRankBadge(r.rank);
     const crown = r.raid_crown ? ` <img src="/game/assets/icons/icon_crown.png" class="px-ico-sm crown-ico" title="Топ-${r.raid_crown} рейда" alt="Корона" />` : "";
     div.innerHTML = `
       <div>
@@ -828,6 +892,7 @@ function renderLeaderboard() {
         <div class="muted">очков</div>
       </div>
     `;
+    if (r.user_id) div.onclick = () => { sfx("click"); openPlayerProfileModal(r.user_id); };
     list.appendChild(div);
   });
 }

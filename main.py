@@ -3109,6 +3109,14 @@ def _render_gadmin_player_meta(uid: int) -> tuple[str, InlineKeyboardMarkup]:
             InlineKeyboardButton(text="🃏 Все карты Ур.1", callback_data=f"gadmin:mact:{uid}:cards_1"),
             InlineKeyboardButton(text="👑 Все карты Ур.10", callback_data=f"gadmin:mact:{uid}:cards_10"),
         ],
+        [
+            InlineKeyboardButton(text="🏆 Владосос Топ-3", callback_data=f"gadmin:mact:{uid}:ev_vlad_top3"),
+            InlineKeyboardButton(text="👑 Владосос Топ-1", callback_data=f"gadmin:mact:{uid}:ev_vlad_top1"),
+        ],
+        [
+            InlineKeyboardButton(text="🏆 Соня Топ-3", callback_data=f"gadmin:mact:{uid}:ev_sonya_top3"),
+            InlineKeyboardButton(text="👑 Соня Топ-1", callback_data=f"gadmin:mact:{uid}:ev_sonya_top1"),
+        ],
         [InlineKeyboardButton(text="⬅️ К игроку", callback_data=f"gadmin:pl:{uid}")],
     ])
     return text, kb

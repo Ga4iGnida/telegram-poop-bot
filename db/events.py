@@ -500,6 +500,13 @@ def _freeze_hall_of_fame(event_id: str):
         """,
         (frozen, event_id),
     )
+    try:
+        from .profiles import grant_event_rewards
+        for idx, ent in enumerate(json.loads(frozen or "[]")[:3], 1):
+            if ent and ent.get("user_id"):
+                grant_event_rewards(int(ent["user_id"]), event_id, idx)
+    except Exception:
+        pass
 
 
 def sync_raid_damage(
