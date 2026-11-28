@@ -4,6 +4,7 @@
 Данные героев и напарников подставляются из game_data/heroes.py (единый источник).
 """
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -38,6 +39,15 @@ const ctx = {
         s.__slotDone = () => { opts && opts.onDone && opts.onDone(); };
         s.__slotCancel = () => { opts && opts.onCancel && opts.onCancel(); };
         return { cancel() { s.__slotCancel(); } };
+      },
+      playUltScene(data, opts) {
+        const s = ctx.state;
+        s.__ultCall = { kind: data && data.kind, busy: !!s.busy, data: JSON.parse(JSON.stringify(data)) };
+        s.__ultDone = () => { opts && opts.onDone && opts.onDone(); };
+        s.__ultCancel = () => { opts && opts.onCancel && opts.onCancel(); };
+        // Гоняем сцену как мгновенную: механика и busy уже выставлены до вызова.
+        if (opts && opts.onDone) opts.onDone();
+        return { cancel() { s.__ultCancel(); } };
       }
     }
   }
@@ -45,7 +55,8 @@ const ctx = {
 const el = () => ({
   classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
   style: {}, dataset: {}, children: [], innerHTML: '', textContent: '',
-  addEventListener() {}, appendChild() {}, remove() {}, onclick: null, disabled: false, src: ''
+  addEventListener() {}, appendChild() {}, remove() {}, onclick: null, disabled: false, src: '',
+  querySelector() { return el(); }
 });
 ctx.document = {
   getElementById: () => el(), createElement: () => el(), querySelectorAll: () => [],
@@ -99,7 +110,8 @@ function reset(over) {
   const base = {
     mode: 'story', heroId: 'tanya', totalDamage: 0, battleTurn: 1, busy: false,
     boss, hero, allies, activeAllies: Object.keys(allies),
-    hand: [], drawPile: [], discardPile: [], summons: [], enemySummons: []
+    hand: [], drawPile: [], discardPile: [], summons: [], enemySummons: [],
+    __ultCall: null, __slotCall: null
   };
   if (over) {
     Object.keys(over).forEach((k) => {
@@ -224,8 +236,33 @@ const endTurn = () => vm.runInNewContext('endTurn()', ctx);
   cast('jenya');
   out.jenyaAntistun = { dmg: run('state.totalDamage'), stunned: run('state.boss.stunned') };
 
+  // 5k. Повтор стана по уже оглушённому: 1 стан = 6 чистого (Рита, без своего урона).
+  reset({ boss: { stunned: true } });
+  setRand([0.9]);
+  cast('rita');
+  out.stunRepeatOne = { dmg: run('state.totalDamage'), stunned: run('state.boss.stunned') };
+
+  // 5l. Три стана по уже оглушённому (Женя): 3 × 6 = 18 чистого.
+  reset({ boss: { stunned: true } });
+  setRand([0.99, 0.99, 0.99]);
+  cast('jenya');
+  out.stunRepeatThree = { dmg: run('state.totalDamage'), stunned: run('state.boss.stunned') };
+
+  // 5m. Первый стан наложился в этой же ульте, два следующих = 6 + 6.
+  reset();
+  setRand([0.99, 0.99, 0.99]);
+  cast('jenya');
+  out.stunFirstThenTwo = { dmg: run('state.totalDamage'), stunned: run('state.boss.stunned') };
+
+  // 5n. Стан по НЕ оглушённому — как раньше: накладывается, урона нет.
+  reset();
+  setRand([0.9]);
+  cast('rita');
+  out.stunFresh = { dmg: run('state.totalDamage'), stunned: run('state.boss.stunned') };
+
   // 5e. Женя: домен ролла — всегда один из 6 исходов (999 вызовов).
   clearRand();
+  run("state.heroId = 'jenya';");
   const jenyaDomain = new Set();
   for (let i = 0; i < 999; i++) {
     const p = run('jenyaRollDrum(getUltInfo())');
@@ -312,18 +349,26 @@ const endTurn = () => vm.runInNewContext('endTurn()', ctx);
   reset();
   castAlly('liza', 'liza_ult');
   const armed = run('state.hero.reviveCharge');
+  out.lizaScene = {
+    phase: run('state.__ultCall && state.__ultCall.data.phase'),
+    usedAfterCast: run('state.hero.reviveUsed'),
+    armed
+  };
+  run('state.__reviveCalls = 0; playReviveReaction = function(){ state.__reviveCalls = (state.__reviveCalls || 0) + 1; };');
   run('state.hero.hp = 0');
   const firstDeath = run('checkBattleOutcome()');
   out.lizaRevive = {
     armed,
     firstDeath,
     hp: run('state.hero.hp'),
-    used: run('state.hero.reviveUsed')
+    used: run('state.hero.reviveUsed'),
+    reactions: run('state.__reviveCalls || 0')
   };
   castAlly('liza', 'liza_ult');
   out.lizaRevive.secondCharge = run('state.hero.reviveCharge');
   run('state.hero.hp = 0');
   out.lizaRevive.secondDeath = run('checkBattleOutcome()');
+  out.lizaRevive.reactionsAfterSecond = run('state.__reviveCalls || 0');
 
   // 7b. Новый бой: заряд и флаг «уже воскрешал» сбрасываются.
   run('state.hero.reviveCharge = 1; state.hero.reviveUsed = true; resetHeroReviveForNewBattle();');
@@ -356,10 +401,11 @@ const endTurn = () => vm.runInNewContext('endTurn()', ctx);
   reset({ boss: { nextMove: { type: 'attack', dmg: 20 } }, hero: { hp: 100 } });
   run("state.enemySummons = [{ id: 's1', name: 'S1', atk: 10, hp: 30, max_hp: 30 }]");
   castAlly('artem', 'artem_ally_ult');
-  out.artemAlly = { reduction: run('state.teamDamageReductionNext') };
+  out.artemAlly = { reduction: run('state.teamDamageReductionNext'), shown: run('syncTeamGuardIndicator()') };
   await endTurn();
   out.artemAlly.hp = run('state.hero.hp');
   out.artemAlly.cleared = run('state.teamDamageReductionNext') || 0;
+  out.artemAlly.hiddenAfter = run('syncTeamGuardIndicator()');
 
   // 11. Женя-напарник: 5 командных баффов, по одному на ролл.
   const jenyaAlly = {};
@@ -409,6 +455,41 @@ const endTurn = () => vm.runInNewContext('endTurn()', ctx);
   run('state.boss.buffBanTurns = 0');
   run('applyHardmodeEnemyTurnEnd(state.boss)');
   out.ruslanAlly.regenAfterBan = run('state.boss.block');
+
+  // 13. Этап C: 11 постановочных сцен — busy-гейт, один каст = одно применение.
+  const snap = () => run(`JSON.stringify({
+    dmg: state.totalDamage || 0, bhp: state.boss.hp, bblock: state.boss.block,
+    stunned: !!state.boss.stunned, fine: state.boss.fineTurns || 0,
+    hblock: state.hero.block || 0, hhp: state.hero.hp,
+    skip: state.hero.skipEnemyTurn || 0, rev: state.hero.reviveCharge || 0,
+    dr: state.teamDamageReductionNext || 0, ban: state.boss.buffBanTurns || 0
+  })`);
+  const scenes = [];
+  const probe = (name, setup, act) => {
+    reset();
+    setup();
+    act();
+    const call = run('state.__ultCall');
+    const before = snap();
+    run('state.__ultDone()');
+    const busyAfter = run('state.busy');
+    run('state.__ultDone()');
+    run('renderBattle(); renderBattle();');
+    scenes.push({ name, kind: call && call.kind, busyAt: call && call.busy, busyAfter, same: snap() === before });
+  };
+  probe('tanya', () => setRand(Array(40).fill(0.9)), () => cast('tanya'));
+  probe('rita', () => setRand([0.9]), () => cast('rita'));
+  probe('liza', () => run('state.boss.block = 40;'), () => cast('liza'));
+  probe('artem', () => {}, () => cast('artem'));
+  probe('ruslan', () => {}, () => cast('ruslan'));
+  probe('liza_ally', () => {}, () => castAlly('liza', 'liza_ult'));
+  probe('rita_ally', () => { setRand([0.9]); run("state.enemySummons = [{ id: 's1', name: 'S1', atk: 5, hp: 30, max_hp: 30 }]"); }, () => castAlly('rita', 'rita_ult'));
+  probe('tanya_ally', () => { run('state.boss.block = 30;'); }, () => castAlly('tanya', 'tanya_ally_ult'));
+  probe('artem_ally', () => {}, () => castAlly('artem', 'artem_ally_ult'));
+  probe('jenya_ally', () => setRand([0.0]), () => castAlly('jenya', 'jenya_ally_ult'));
+  probe('ruslan_ally', () => { run('state.boss.block = 30; state.boss.atkBonus = 4;'); }, () => castAlly('ruslan', 'ruslan_ally_ult'));
+  clearRand();
+  out.ultScenes = scenes;
 
   process.stdout.write('ULT_RESULT:' + JSON.stringify(out) + '\n');
 })().catch((e) => { console.error(e && e.stack || e); process.exitCode = 1; });
@@ -524,6 +605,22 @@ def test_jenya_antistun_replaces_stun_with_damage(ults):
     assert r["dmg"] == 18          # 3 x Урон 6
 
 
+def test_stun_on_stunned_enemy_deals_pure_6(ults):
+    assert ults["stunRepeatOne"] == {"dmg": 6, "stunned": True}
+
+
+def test_three_stuns_on_stunned_enemy_deal_18(ults):
+    assert ults["stunRepeatThree"] == {"dmg": 18, "stunned": True}
+
+
+def test_first_stun_applies_then_two_repeats_deal_12(ults):
+    assert ults["stunFirstThenTwo"] == {"dmg": 12, "stunned": True}
+
+
+def test_stun_on_fresh_enemy_still_applies_without_damage(ults):
+    assert ults["stunFresh"] == {"dmg": 0, "stunned": True}
+
+
 def test_jenya_roll_domain_is_six_outcomes(ults):
     # 999 роллов — только известные 6 исходов из heroes.py.
     assert ults["jenyaDomain"] == ["burn", "dmg", "frost", "poison", "shield", "stun"]
@@ -621,6 +718,34 @@ def test_artem_ally_halves_team_damage(ults):
     assert r["cleared"] == 0       # одноразово
 
 
+def test_artem_ally_indicator_follows_effect_state(ults):
+    r = ults["artemAlly"]
+    assert r["shown"] is True       # аура активна сразу после ульты
+    assert r["hiddenAfter"] is False  # снята вместе с teamDamageReductionNext
+
+
+def test_liza_ally_scene_is_preparation_not_revive(ults):
+    r = ults["lizaScene"]
+    assert r["phase"] == "prepare"
+    assert r["usedAfterCast"] is False
+    assert r["armed"] == 1
+
+
+def test_liza_ally_scene_has_no_revive_ring_markup():
+    src = (BOT_DIR / "static/game/js/state_vfx.js").read_text(encoding="utf-8")
+    block = re.search(r'case "liza_ally": \{(.*?)\n    \}', src, re.S)
+    assert block, "liza_ally scene block not found"
+    assert "ultc-ring" not in block.group(1)
+    assert "ultc-body" not in block.group(1)
+    assert "ultc-prep" in block.group(1)
+
+
+def test_liza_revive_reaction_fires_only_on_actual_revive(ults):
+    r = ults["lizaRevive"]
+    assert r["reactions"] == 1
+    assert r["reactionsAfterSecond"] == 1   # второй смерти нет — реакции нет
+
+
 def test_jenya_ally_five_team_buffs(ults):
     r = ults["jenyaAlly"]
     assert r["crit"] == [pytest.approx(0.25), 2]
@@ -638,3 +763,15 @@ def test_ruslan_ally_purges_and_freezes_buffs(ults):
     assert r["poison"] == 4 and r["burn"] == 4    # ДоТы — не баффы
     assert r["regenBlock"] == 0                    # hm_regen заблокирован
     assert r["regenAfterBan"] == 5                 # после заморозки снова растёт
+
+
+def test_stage_c_scenes_gate_busy_and_apply_once(ults):
+    scenes = ults["ultScenes"]
+    assert [s["kind"] for s in scenes] == [
+        "tanya", "rita", "liza", "artem", "ruslan",
+        "liza_ally", "rita_ally", "tanya_ally", "artem_ally", "jenya_ally", "ruslan_ally",
+    ]
+    for s in scenes:
+        assert s["busyAt"] is True, s["name"]
+        assert s["busyAfter"] is False, s["name"]
+        assert s["same"] is True, s["name"]     # повторное завершение сцены/рендер не переприменяет механику

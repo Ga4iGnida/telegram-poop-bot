@@ -279,7 +279,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   elements['btn-play-selected'].onclick();
   assert.ok(elements['tut-title'].textContent.includes('НАМЕРЕНИЕ'));
   assert.ok(!elements['btn-tut-next'].classList.contains('hidden'));
-  assert.ok(elements['hero-portrait-box'].classList.contains('anime-hero-dash') || timers.includes(380) || timers.includes(460) || timers.includes(580) || timers.includes(600), 'Expected anime pixel combat VFX');
+  assert.ok(elements['hero-portrait-box'].classList.contains('anime-hero-dash') || timers.includes(760) || timers.includes(920) || timers.includes(1160) || timers.includes(1200), 'Expected anime pixel combat VFX');
 
   // Step 3 -> click Next -> Step 4 ("end_turn")
   elements['btn-tut-next'].onclick();
@@ -293,7 +293,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   elements['btn-ally-liza'].onclick();
   assert.ok(!elements['modal-ally'].classList.contains('hidden'));
   elements['modal-ally-skills'].children[0].onclick();
-  assert.ok(timers.includes(1900), 'Expected 1900ms ally cut-in timer');
+  assert.ok(timers.includes(3800), 'Expected 3800ms ally cut-in timer');
   assert.ok(elements['tut-title'].textContent.includes('УЛЬТА И ПРОКАЧКА'));
 
   // Step 6 -> Finish tutorial
@@ -690,7 +690,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
     if (elements['btn-ult'].classList.contains('ult-ready')) {
       elements['btn-ult'].onclick();
       assert.ok(elements['ult-fx-desc'].textContent.includes('сквозь броню'));
-      assert.ok(timers.includes(1150), 'Expected 1150ms Ult FX timer');
+      assert.ok(timers.includes(2300), 'Expected 2300ms Ult FX timer');
     }
     for (let t = 0; t < 15 && !elements['screen-reward'].classList.contains('active'); t++) {
       for (let i = 0; i < elements['hand-cards'].children.length; i++) {

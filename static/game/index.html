@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
@@ -8,7 +8,7 @@
   <script src="https://telegram.org/js/games.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261128_13" />
-  <link rel="stylesheet" href="/game/style.css?v=20261128_25" />
+  <link rel="stylesheet" href="/game/style.css?v=20261129_32" />
 </head>
 <body>
   <div id="crt-overlay" aria-hidden="true"></div>
@@ -56,7 +56,7 @@
           <div class="poster-tag">VHS·94 · ПРЕДЫСТОРИЯ</div>
           <h3>КАССЕТА ГОТОВА</h3>
           <p class="muted">Узнай, как все 8 бывших собрались у Немировича 147.</p>
-          <button id="btn-intro-play-tap" class="btn-primary">▶ ВСТАВИТЬ КАССЕТУ</button>
+          <button id="btn-intro-play-tap" class="btn-primary">? ВСТАВИТЬ КАССЕТУ</button>
           <button id="btn-intro-gate-skip" class="btn-secondary menu-wide-btn">ПРОПУСТИТЬ В МЕНЮ &gt;&gt;</button>
         </div>
       </div>
@@ -98,7 +98,7 @@
     <div class="secret-slash"></div>
     <div class="secret-ring"></div>
     <div class="secret-ult-card">
-      <div class="poster-tag">СЕКРЕТНЫЙ ПРИЁМ · РИТА ×5 + УЛЬТА</div>
+      <div class="poster-tag">СЕКРЕТНЫЙ ПРИЁМ · РИТА ?5 + УЛЬТА</div>
       <div class="secret-img-wrap">
         <img id="secret-ult-img" src="/game/assets/chars/rita_straponessa.jpg?v=5" alt="Рита-страпоннеса" />
         <div class="secret-impact-stamp">ОТСТРАПОНИЛА!</div>
@@ -202,7 +202,7 @@
     <section id="screen-tutorial-hub" class="screen">
       <div class="panel-header">
         <h2><img src="/game/assets/icons/icon_bonuses.png" class="px-ico-lg" alt="" /> БАЗА ЗНАНИЙ</h2>
-        <button class="btn-small" data-goto="menu">← В МЕНЮ</button>
+        <button class="btn-small" data-goto="menu">< В МЕНЮ</button>
       </div>
 
       <div class="tut-hub-hero">
@@ -238,7 +238,7 @@
     <section id="screen-deckbuilder" class="screen">
       <div class="panel-header">
         <h2><img src="/game/assets/icons/icon_shield.png" class="px-ico-lg" alt="" /> СБОР КОЛОДЫ</h2>
-        <button class="btn-small" data-goto="menu">← Назад</button>
+        <button class="btn-small" data-goto="menu">< Назад</button>
       </div>
       <div class="db-summary-bar">
         <span id="db-count-badge">Обычные: 10 / 10</span>
@@ -249,7 +249,7 @@
       <div class="db-presets-box">
         <div class="loadout-collapse-bar">
           <span class="loadout-summary-txt">Пресеты колод (до 5)</span>
-          <button id="btn-toggle-presets" class="btn-small" type="button">Пресеты ▼</button>
+          <button id="btn-toggle-presets" class="btn-small" type="button">Пресеты Ў</button>
         </div>
         <div id="db-presets-body" class="hidden">
           <div class="db-preset-save-row">
@@ -278,7 +278,7 @@
     <section id="screen-story" class="screen">
       <div class="panel-header">
         <h2><img src="/game/assets/icons/icon_home.png" class="px-ico-lg" alt="" /> ХРОНИКА БЫВШИХ</h2>
-        <button class="btn-small" data-goto="menu">← Назад</button>
+        <button class="btn-small" data-goto="menu">< Назад</button>
       </div>
       <div id="story-tabs" class="db-tabs">
         <button class="db-filter-btn active" data-story-tab="main">ОСНОВНОЙ СЮЖЕТ</button>
@@ -294,7 +294,7 @@
     <section id="screen-dossier" class="screen">
       <div class="panel-header">
         <h2><img src="/game/assets/icons/icon_poop.png" class="px-ico-lg" alt="" /> ШКАЛА УЁБИЩНОСТИ</h2>
-        <button class="btn-small" data-goto="menu">← Назад</button>
+        <button class="btn-small" data-goto="menu">< Назад</button>
       </div>
       <div id="dossier-tabs" class="db-tabs">
         <button class="db-filter-btn active" data-dossier-tab="main">ОСНОВНОЕ ДОСЬЕ</button>
@@ -308,7 +308,7 @@
     <section id="screen-leaderboard" class="screen">
       <div class="panel-header">
         <h2><img src="/game/assets/icons/icon_trophy.png" class="px-ico-lg" alt="" /> ГЛОБАЛЬНЫЙ РЕЙТИНГ</h2>
-        <button class="btn-small" data-goto="menu">← Назад</button>
+        <button class="btn-small" data-goto="menu">< Назад</button>
       </div>
       <div id="lb-tabs" class="lb-tabs">
         <button class="db-filter-btn active" data-lbtab="global">Сюжет</button>
@@ -322,7 +322,7 @@
     <section id="screen-events" class="screen">
       <div class="panel-header">
         <h2><img src="/game/assets/icons/icon_crown.png" class="px-ico-lg" alt="" /> ИВЕНТЫ</h2>
-        <button class="btn-small" data-goto="menu">← Назад</button>
+        <button class="btn-small" data-goto="menu">< Назад</button>
       </div>
       <div id="events-tabs" class="lb-tabs">
         <button class="db-filter-btn active" data-events-tab="active">Активный ивент</button>
@@ -410,6 +410,11 @@
             </div>
           </div>
           <div id="hero-statuses" class="status-row"></div>
+          <div id="team-guard-badge" class="team-guard-badge hidden" aria-live="polite">
+            <img src="/game/assets/skills/artem_ally_ult.jpg" alt="" />
+            <span class="team-guard-txt">АРТЁМ ?50%</span>
+            <i class="team-guard-dot" title="1 ход врага"></i>
+          </div>
         </div>
 
         <div id="allies-col" class="allies-col">
@@ -651,7 +656,7 @@
         </div>
         <div class="story-controls">
           <button id="btn-story-skip" class="btn-small">Пропустить</button>
-          <button id="btn-story-next" class="btn-play story-next-btn">ДАЛЬШЕ →</button>
+          <button id="btn-story-next" class="btn-play story-next-btn">ДАЛЬШЕ ></button>
         </div>
       </div>
     </div>
@@ -670,7 +675,7 @@
 
     <!-- INTERACTIVE NON-BLOCKING COACH MARKS (TUTORIAL) -->
     <div id="tut-pointer" class="tut-pointer hidden" aria-hidden="true">
-      <span id="tut-pointer-arrow" class="tut-ptr-arrow">▼</span>
+      <span id="tut-pointer-arrow" class="tut-ptr-arrow">Ў</span>
       <span id="tut-pointer-label">ЖМИ СЮДА</span>
     </div>
 
@@ -684,7 +689,7 @@
       <p id="tut-body" class="tut-body"></p>
       <div class="tut-coach-foot">
         <span id="tut-tip" class="tut-tip-inline"></span>
-        <button id="btn-tut-next" class="btn-play tut-next-btn hidden">ДАЛЬШЕ →</button>
+        <button id="btn-tut-next" class="btn-play tut-next-btn hidden">ДАЛЬШЕ ></button>
       </div>
     </div>
 
@@ -716,7 +721,7 @@
     <!-- SCREEN 7: PROFILE & POE SKILL TREE -->
     <section id="screen-profile" class="screen">
       <div class="screen-header">
-        <button class="btn-small" data-goto="menu">← Назад</button>
+        <button class="btn-small" data-goto="menu">< Назад</button>
         <h2>Профиль и дерево</h2>
       </div>
       <div id="profile-hero-header" class="profile-hero-header"></div>
@@ -732,7 +737,7 @@
     <!-- SCREEN 8: SHOP, DAILY SHOWCASE & GENSHIN CASES -->
     <section id="screen-shop" class="screen">
       <div class="screen-header">
-        <button class="btn-small" data-goto="menu">← Назад</button>
+        <button class="btn-small" data-goto="menu">< Назад</button>
         <h2>Магазин и кейсы</h2>
         <span id="shop-tugriki-pill" class="meta-chip meta-chip-tug">0 Тугр.</span>
       </div>
@@ -747,7 +752,7 @@
     <!-- SCREEN 9: ACHIEVEMENTS -->
     <section id="screen-achievements" class="screen">
       <div class="screen-header">
-        <button class="btn-small" data-goto="menu">← Назад</button>
+        <button class="btn-small" data-goto="menu">< Назад</button>
         <h2>Достижения</h2>
       </div>
       <div id="ach-tabs" class="db-filters">
@@ -844,15 +849,15 @@
   </div>
 
   <script src="/game/sfx.js?v=20261128_18"></script>
-  <script src="/game/js/state_vfx.js?v=20261128_25"></script>
+  <script src="/game/js/state_vfx.js?v=20261129_32"></script>
   <script src="/game/js/story_dossier.js?v=20261129_34"></script>
   <script src="/game/js/deck.js?v=20261129_34"></script>
-  <script src="/game/js/raid.js?v=20261128_24"></script>
+  <script src="/game/js/raid.js?v=20261129_32"></script>
   <script src="/game/js/battle.js?v=20261129_34"></script>
   <script src="/game/js/live_update.js?v=20261128_32"></script>
   <script src="/game/js/events_hub.js?v=20261128_24"></script>
   <script src="/game/js/profile_tree.js?v=20261128_21"></script>
-  <script src="/game/js/shop_cases.js?v=20261128_21"></script>
+  <script src="/game/js/shop_cases.js?v=20261129_32"></script>
   <script src="/game/js/tutorial_hub.js?v=20261128_21"></script>
   <script src="/game/js/boot.js?v=20261128_21"></script>
 </body>

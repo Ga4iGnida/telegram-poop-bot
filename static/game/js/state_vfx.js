@@ -311,6 +311,7 @@ function syncMusicMood(screenName = null) {
 function showScreen(name) {
   sfx("screenTransition");
   cancelJenyaSlot();
+  cancelUltScene();
   closeTutorial(false);
   closeStoryModal(false);
   if (name !== "battle" && $("modal-fork")) $("modal-fork").classList.add("hidden");
@@ -334,6 +335,10 @@ function shuffle(arr) {
   return a;
 }
 
+// Этап «FINAL VISUAL POLISH» Фаза 2: единый множитель видимых таймингов (все анимации ×2).
+// Базой считается число на месте вызова — VIS() применяется ровно один раз, не оборачивай повторно.
+function VIS(ms) { return Math.round(ms * 2); }
+
 function triggerAnim(el, cls) {
   if (!el) return;
   el.classList.remove(cls);
@@ -353,17 +358,40 @@ function flashScreenOverlay(id, ms = 360) {
   el.classList.remove("hidden");
   triggerAnim(el, id);
   clearTimeout(el._hideTimer);
-  el._hideTimer = setTimeout(() => el.classList.add("hidden"), ms);
+  el._hideTimer = setTimeout(() => el.classList.add("hidden"), VIS(ms));
+}
+
+const PX_POOL_LIMIT = 24;
+const pxPool = new Map();
+function pxTake(clsName) {
+  const pool = pxPool.get(clsName);
+  const node = pool && pool.pop();
+  if (node) {
+    node.style.cssText = "";
+    return node;
+  }
+  const fresh = document.createElement("span");
+  fresh.className = clsName;
+  return fresh;
+}
+function pxRelease(node) {
+  node.remove();
+  const clsName = String(node.className || "").split(" ")[0];
+  if (!clsName) return;
+  let pool = pxPool.get(clsName);
+  if (!pool) pxPool.set(clsName, pool = []);
+  if (pool.length < PX_POOL_LIMIT) pool.push(node);
 }
 
 function spawnParticles(layer, count, clsName, opts = {}) {
   if (!layer) return;
-  for (let i = 0; i < count; i++) {
-    const node = document.createElement("span");
+  const total = Math.min(PX_POOL_LIMIT, count);
+  for (let i = 0; i < total; i++) {
+    const node = pxTake(clsName);
     node.className = clsName;
     if (opts.color) setCssVar(node, "--fx-col", opts.color);
     if (opts.spread) {
-      const ang = (Math.PI * 2 * i) / count + (Math.random() * 0.45 - 0.22);
+      const ang = (Math.PI * 2 * i) / total + (Math.random() * 0.45 - 0.22);
       const dist = (opts.dist || 36) + Math.round(Math.random() * 18);
       setCssVar(node, "--dx", `${Math.round(Math.cos(ang) * dist)}px`);
       setCssVar(node, "--dy", `${Math.round(Math.sin(ang) * dist)}px`);
@@ -372,8 +400,15 @@ function spawnParticles(layer, count, clsName, opts = {}) {
       node.style.top = `${35 + Math.round(Math.random() * 45)}%`;
       setCssVar(node, "--dx", `${Math.round(Math.random() * 18 - 9)}px`);
     }
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      pxRelease(node);
+    };
+    node.addEventListener?.("animationend", release, { once: true });
     layer.appendChild(node);
-    setTimeout(() => node.remove(), opts.dur || 420);
+    setTimeout(release, VIS((opts.dur || 420) + 120));
   }
 }
 
@@ -383,7 +418,8 @@ function spawnSlash(layer, angleDeg, isEnemy = false) {
   slash.className = isEnemy ? "px-slash is-enemy" : "px-slash";
   setCssVar(slash, "--ang", `${angleDeg}deg`);
   layer.appendChild(slash);
-  setTimeout(() => slash.remove(), 290);
+  slash.addEventListener?.("animationend", () => slash.remove(), { once: true });
+  setTimeout(() => slash.remove(), VIS(560));
 }
 
 function spawnShockwave(layer, color = "#ffd24d") {
@@ -392,7 +428,8 @@ function spawnShockwave(layer, color = "#ffd24d") {
   wave.className = "px-shockwave";
   setCssVar(wave, "--fx-col", color);
   layer.appendChild(wave);
-  setTimeout(() => wave.remove(), 360);
+  wave.addEventListener?.("animationend", () => wave.remove(), { once: true });
+  setTimeout(() => wave.remove(), VIS(660));
 }
 
 function spawnCallout(layer, label, color = "#ffd24d") {
@@ -401,12 +438,17 @@ function spawnCallout(layer, label, color = "#ffd24d") {
   tag.className = "px-callout";
   tag.textContent = label;
   setCssVar(tag, "--fx-col", color);
+  // Читаемость: 1900 мс на 8 знаков, +90 мс за каждый следующий (до 2800 мс).
+  const life = Math.min(VIS(1400), VIS(950) + Math.max(0, label.length - 8) * VIS(45));
+  tag.style.animationDuration = `${life}ms`;
   layer.appendChild(tag);
-  setTimeout(() => tag.remove(), 580);
+  tag.addEventListener?.("animationend", () => tag.remove(), { once: true });
+  setTimeout(() => tag.remove(), life + 120);
 }
 
 function playAnimeFX(kind, layerId = "boss-float-layer", opts = {}) {
   const layer = $(layerId);
+  const fxPortrait = layerId && layerId.indexOf("hero") === 0 ? $("hero-portrait-box") : $("boss-portrait-box");
   if (opts.label) spawnCallout(layer, opts.label, opts.color || "#ffd24d");
 
   switch (kind) {
@@ -416,7 +458,7 @@ function playAnimeFX(kind, layerId = "boss-float-layer", opts = {}) {
       break;
     case "heavy":
       spawnSlash(layer, -32, false);
-      setTimeout(() => spawnSlash(layer, 28, false), 55);
+      setTimeout(() => spawnSlash(layer, 28, false), VIS(55));
       spawnShockwave(layer, opts.color || "#ffd24d");
       spawnParticles(layer, 10, "px-spark", { color: opts.color || "#ffcf5c", spread: true, dist: 46, dur: 420 });
       flashScreenOverlay("anime-speedlines", 360);
@@ -449,7 +491,7 @@ function playAnimeFX(kind, layerId = "boss-float-layer", opts = {}) {
         triggerAnim($("app"), "anime-vhs-glitch");
       }
       spawnSlash(layer, -34, false);
-      setTimeout(() => spawnSlash(layer, 32, false), 45);
+      setTimeout(() => spawnSlash(layer, 32, false), VIS(45));
       spawnShockwave(layer, critColor);
       spawnParticles(layer, 10, "px-spark", { color: critColor, spread: true, dist: 46, dur: 420 });
       flashScreenOverlay("anime-impact-flash", 140);
@@ -459,7 +501,7 @@ function playAnimeFX(kind, layerId = "boss-float-layer", opts = {}) {
           frame.className = `crit-frame crit-${selVfx}`;
           frame.style.borderColor = critColor;
           document.body.appendChild(frame);
-          setTimeout(() => frame.remove(), 260);
+          setTimeout(() => frame.remove(), VIS(260));
         }
         triggerAnim($("app"), "crit-shake");
       }
@@ -479,7 +521,7 @@ function playAnimeFX(kind, layerId = "boss-float-layer", opts = {}) {
         const br = document.createElement("span");
         br.className = "px-barrier";
         layer.appendChild(br);
-        setTimeout(() => br.remove(), 440);
+        setTimeout(() => br.remove(), VIS(440));
       }
       spawnShockwave(layer, "#7cc9ff");
       spawnParticles(layer, 6, "px-spark", { color: "#7cc9ff", spread: true, dist: 32, dur: 380 });
@@ -489,7 +531,7 @@ function playAnimeFX(kind, layerId = "boss-float-layer", opts = {}) {
         const br = document.createElement("span");
         br.className = "px-barrier";
         layer.appendChild(br);
-        setTimeout(() => br.remove(), 440);
+        setTimeout(() => br.remove(), VIS(440));
       }
       spawnParticles(layer, 5, "px-spark", { color: "#7cc9ff", rise: true, dur: 460 });
       break;
@@ -498,16 +540,16 @@ function playAnimeFX(kind, layerId = "boss-float-layer", opts = {}) {
       spawnParticles(layer, 6, "px-plus", { rise: true, dur: 580 });
       break;
     case "poison":
-      triggerAnim($("boss-portrait-box"), "anime-poison-hit");
+      triggerAnim(fxPortrait, "anime-poison-hit");
       spawnParticles(layer, 7, "px-bubble", { rise: true, dur: 600 });
       break;
     case "debuff":
-      triggerAnim($("boss-portrait-box"), "anime-vhs-glitch");
+      triggerAnim(fxPortrait, "anime-vhs-glitch");
       spawnShockwave(layer, "#ff2a6d");
       spawnParticles(layer, 6, "px-spark", { color: "#c96eff", spread: true, dist: 32, dur: 380 });
       break;
     case "stun":
-      triggerAnim($("boss-portrait-box"), "anime-stun-wobble");
+      triggerAnim(fxPortrait, "anime-stun-wobble");
       spawnParticles(layer, 3, "px-star", { rise: true, dur: 640 });
       break;
     case "energy":
@@ -541,11 +583,11 @@ function playAnimeFX(kind, layerId = "boss-float-layer", opts = {}) {
         const bolt = document.createElement("span");
         bolt.className = "stvfx-bolt";
         layer.appendChild(bolt);
-        setTimeout(() => bolt.remove(), 500);
+        setTimeout(() => bolt.remove(), VIS(500));
         const wf = document.createElement("span");
         wf.className = "stvfx-whiteflash";
         layer.appendChild(wf);
-        setTimeout(() => wf.remove(), 240);
+        setTimeout(() => wf.remove(), VIS(240));
       }
       spawnParticles(layer, 6, "px-spark", { color: "#fff4cf", spread: true, dist: 34, dur: 420 });
       break;
@@ -553,6 +595,7 @@ function playAnimeFX(kind, layerId = "boss-float-layer", opts = {}) {
   }
 }
 
+let floatSlot = 0;
 function spawnFloat(layerId, text, kind = "dmg") {
   const layer = $(layerId);
   if (!layer) return;
@@ -567,8 +610,12 @@ function spawnFloat(layerId, text, kind = "dmg") {
   span.className = `float-num float-${kind}`;
   span.textContent = text;
   span.style.left = `${40 + Math.round(Math.random() * 20)}%`;
+  // Разводим одновременные цифры по вертикали, чтобы мультихит не складывался в стопку.
+  span.style.top = `${14 + (floatSlot++ % 6) * 7}%`;
   layer.appendChild(span);
-  setTimeout(() => span.remove(), 900);
+  const done = () => span.remove();
+  span.addEventListener?.("animationend", done, { once: true });
+  setTimeout(done, VIS(1320));
 }
 
 function showAllyCutin(allyId, skillName = "", effectTxt = "") {
@@ -583,7 +630,7 @@ function showAllyCutin(allyId, skillName = "", effectTxt = "") {
   el.classList.remove("hidden");
   triggerAnim(el, "ally-cutin");
   clearTimeout(el._hideTimer);
-  el._hideTimer = setTimeout(() => el.classList.add("hidden"), 1900);
+  el._hideTimer = setTimeout(() => el.classList.add("hidden"), VIS(1900));
 }
 
 function shakeBoss() {
@@ -621,7 +668,7 @@ function prefersReducedMotion() {
   }
 }
 
-// Пиксельная мем-плашка на поле боя (ПОХУЙ!/ШТРАФ!/КРИТ! и т.п.). Живёт 900 мс, не блокирует ход.
+// Пиксельная мем-плашка на поле боя (ПОХУЙ!/ШТРАФ!/КРИТ! и т.п.). Живёт 1800 мс, не блокирует ход.
 function spawnSticker(layerId, text, variant = "default") {
   const layer = $(layerId);
   if (!layer || prefersReducedMotion()) return;
@@ -632,10 +679,10 @@ function spawnSticker(layerId, text, variant = "default") {
   el.style.top = `${18 + Math.round(Math.random() * 26)}%`;
   setCssVar(el, "--meme-tilt", `${Math.round(Math.random() * 8 - 4)}deg`);
   layer.appendChild(el);
-  setTimeout(() => el.remove(), 900);
+  setTimeout(() => el.remove(), VIS(900));
 }
 
-// «Покадровый» влёт стула: 4 удара по 150 мс, только визуал — урон уже посчитан.
+// «Покадровый» влёт стула: 4 удара по 300 мс, только визуал — урон уже посчитан.
 function playChairFlurry(hits = 4) {
   if (prefersReducedMotion()) return;
   const fxIcons = ["sword", "poison", "hp", "shield"];
@@ -646,12 +693,12 @@ function playChairFlurry(hits = 4) {
     setTimeout(() => {
       const el = document.createElement("span");
       el.className = "chair-flurry";
-      el.innerHTML = `<img src="/game/assets/cards/card_chair.jpg" alt="" />${ico(fxIcons[(i + Math.floor(Math.random() * fxIcons.length)) % fxIcons.length], "px-ico-sm")}`;
+      el.innerHTML = `<img src="/game/assets/skills/tanya_chair_fly.png" alt="" />${ico(fxIcons[(i + Math.floor(Math.random() * fxIcons.length)) % fxIcons.length], "px-ico-sm")}`;
       el.style.left = `${18 + Math.round(Math.random() * 60)}%`;
       el.style.top = `${22 + Math.round(Math.random() * 44)}%`;
       layer.appendChild(el);
-      setTimeout(() => el.remove(), 420);
-    }, i * 150);
+      setTimeout(() => el.remove(), VIS(420));
+    }, i * VIS(150));
   }
 }
 
@@ -671,9 +718,9 @@ function playHandDiscard() {
     ghost.style.top = `${r.top}px`;
     ghost.style.width = `${r.width}px`;
     ghost.style.height = `${r.height}px`;
-    ghost.style.animationDelay = `${i * 30}ms`;
+    ghost.style.animationDelay = `${VIS(i * 30)}ms`;
     document.body.appendChild(ghost);
-    setTimeout(() => ghost.remove(), 420);
+    setTimeout(() => ghost.remove(), VIS(420));
   });
 }
 
@@ -687,7 +734,7 @@ function showToast(text, variant = "") {
   plate.textContent = text;
   layer.appendChild(plate);
   sfx("toast");
-  setTimeout(() => plate.remove(), 900);
+  setTimeout(() => plate.remove(), VIS(900));
 }
 
 // Win/lose styling for the end screen (stamp slam vs desaturated fade).
@@ -739,7 +786,10 @@ function playUltStyle(hid) {
 // Механика уже применена в battle.js: сцена показывает ФАКТИЧЕСКИ выпавшие барабаны.
 const SLOT_JENYA_ART = "/game/assets/cards/ult_jenya_slot_machine.png";
 const SLOT_JENYA_SYMBOLS = ["damage", "shield", "poison", "burn", "frost", "stun"];
-const SLOT_JENYA_CELLS = 14;
+// Лента длиннее экрана: 20 ячеек по 1/3 высоты окна, символов на экране — 3.
+const SLOT_JENYA_CELLS = 20;
+const SLOT_JENYA_FINAL = 17;      // индекс символа-результата в ленте
+const SLOT_JENYA_SPIN = [VIS(950), VIS(1300), VIS(1650)];
 let slotJenyaEls = null;
 let slotJenyaRun = null;
 
@@ -747,7 +797,13 @@ function slotJenyaSymSrc(id) {
   return `/game/assets/skills/slot_sym_${id}.png`;
 }
 
-// Один раз собираем сцену; корпус — арт, барабаны/лампы/кат-ин — DOM поверх тёмной зоны.
+// Смещение ленты в % её высоты: ячейка k встаёт ровно в центральную линию окна.
+function slotJenyaOffset(k) {
+  return `translateY(${(-(k - 1) * 100 / SLOT_JENYA_CELLS).toFixed(3)}%)`;
+}
+
+// Один раз собираем сцену. Окно барабанов привязано к тёмному экрану арта
+// (замер по 1024²: x 250..660, y 150..500) — проценты от квадрата корпуса.
 function slotJenyaBuild() {
   if (slotJenyaEls) return slotJenyaEls;
   if (!document.body) return null;
@@ -764,7 +820,10 @@ function slotJenyaBuild() {
       <div class="slot-machine">
         <img class="slot-body" src="${SLOT_JENYA_ART}" alt="" />
         <div class="slot-lamps">${lamps}</div>
-        <div class="slot-reels">${reels}</div>
+        <div class="slot-screen">
+          <div class="slot-reels">${reels}</div>
+          <div class="slot-result-line"></div>
+        </div>
         <div class="slot-floats"></div>
         <div class="slot-cutin">
           <img src="${avatar}" alt="Женя" />
@@ -775,6 +834,7 @@ function slotJenyaBuild() {
         </div>
       </div>
       <div class="slot-plates">${plates}</div>
+      <div class="slot-reaction">ЖЕНЯ: «Я ЖЕ ГОВОРИЛ!»</div>
       <div class="slot-jackpot hidden">ДЖЕКПОТ!</div>
     </div>`;
   document.body.appendChild(root);
@@ -786,19 +846,39 @@ function slotJenyaBuild() {
     plates: Array.from(root.querySelectorAll(".slot-plate")),
     floats: root.querySelector(".slot-floats"),
     cutin: root.querySelector(".slot-cutin"),
+    reaction: root.querySelector(".slot-reaction"),
     jackpot: root.querySelector(".slot-jackpot")
   };
   return slotJenyaEls;
+}
+
+// Лента: 20 символов, финальный — фактический исход из механики (без рандома в анимации).
+function slotJenyaFillReel(reel, i, finalSym) {
+  const strip = reel.querySelector(".slot-strip");
+  reel.style.setProperty("--n", String(SLOT_JENYA_CELLS));
+  let html = "";
+  for (let c = 0; c < SLOT_JENYA_CELLS; c++) {
+    const ci = (i * 2 + c * 5) % 6;
+    // Соседи по ленте не должны случайно совпасть с результатом (ложное «три в ряд»).
+    const sym = c === SLOT_JENYA_FINAL
+      ? finalSym
+      : (SLOT_JENYA_SYMBOLS[ci] === finalSym ? SLOT_JENYA_SYMBOLS[(ci + 1) % 6] : SLOT_JENYA_SYMBOLS[ci]);
+    html += `<div class="slot-cell"><img src="${slotJenyaSymSrc(sym)}" alt="" /></div>`;
+  }
+  strip.innerHTML = html;
+  strip.style.transition = "none";
+  strip.style.transform = slotJenyaOffset(SLOT_JENYA_FINAL - 9 - i);
+  return strip;
 }
 
 function slotJenyaFloat(els, col, text, kind) {
   const span = document.createElement("span");
   span.className = `float-num float-${kind} slot-float`;
   span.textContent = text;
-  span.style.left = `${17 + col * 33}%`;
-  span.style.top = `${42 + (col === 1 ? 0 : 5)}%`;
+  span.style.left = `${16.7 + col * 33.3}%`;
+  span.style.top = `34%`;
   els.floats.appendChild(span);
-  setTimeout(() => span.remove(), 1250);
+  setTimeout(() => span.remove(), VIS(1250));
 }
 
 function slotJenyaStop(els, i, outcome) {
@@ -816,26 +896,16 @@ function slotJenyaStop(els, i, outcome) {
 }
 
 function slotJenyaGoldRain(els) {
+  const fall = Math.max(140, Math.round(els.stage.getBoundingClientRect().height));
+  // ≤24 живых золотых частиц: 16 капель + 8 искр ниже по коду
   for (let i = 0; i < 16; i++) {
     const coin = document.createElement("span");
     coin.className = "px-spark slot-rain";
-    coin.style.left = `${8 + Math.random() * 84}%`;
-    coin.style.animationDelay = `${Math.round(Math.random() * 500)}ms`;
+    coin.style.left = `${6 + Math.random() * 88}%`;
+    coin.style.setProperty("--fall", `${fall}px`);
+    coin.style.animationDelay = `${VIS(Math.round(Math.random() * 420))}ms`;
     els.stage.appendChild(coin);
-    setTimeout(() => coin.remove(), 1700);
-  }
-}
-
-// «Дым из вентиля»: автомат дал слабину.
-function slotJenyaSmoke(els) {
-  for (let i = 0; i < 4; i++) {
-    const puff = document.createElement("span");
-    puff.className = "px-bubble slot-smoke";
-    puff.style.left = `${44 + Math.round(Math.random() * 14)}%`;
-    puff.style.top = `${80 + Math.round(Math.random() * 5)}%`;
-    puff.style.animationDelay = `${i * 130}ms`;
-    els.machine.appendChild(puff);
-    setTimeout(() => puff.remove(), 1500);
+    setTimeout(() => coin.remove(), VIS(1700));
   }
 }
 
@@ -847,7 +917,7 @@ function slotJenyaClose(els, run) {
     els.root.classList.remove("is-closing");
     slotJenyaRun = null;
     if (run.onDone) run.onDone();
-  }, 300);
+  }, VIS(300));
 }
 
 // Прерывание (конец боя/смена экрана): гасим визуал и busy, механика не переприменяется.
@@ -862,8 +932,9 @@ function cancelJenyaSlot() {
     slotJenyaEls.root.classList.add("hidden");
     slotJenyaEls.root.classList.remove("is-closing");
     slotJenyaEls.machine.classList.remove("is-lamps", "is-lever", "is-jackpot", "is-shake", "slot-drop");
-    slotJenyaEls.reels.forEach((r) => r.classList.remove("is-spinning"));
+    slotJenyaEls.reels.forEach((r) => r.classList.remove("is-spinning", "is-stopped"));
     slotJenyaEls.jackpot.classList.add("hidden");
+    slotJenyaEls.reaction.classList.remove("is-on");
     slotJenyaEls.floats.innerHTML = "";
   }
   if (run.onCancel) run.onCancel();
@@ -887,6 +958,7 @@ function playJenyaSlot(data, cb = {}) {
 
   els.root.classList.remove("hidden", "is-closing");
   els.jackpot.classList.add("hidden");
+  els.reaction.classList.remove("is-on");
   els.machine.classList.remove("is-lamps", "is-lever", "is-jackpot", "is-shake", "slot-drop");
   els.plates.forEach((p) => { p.className = "slot-plate"; p.textContent = ""; });
   els.floats.innerHTML = "";
@@ -904,66 +976,376 @@ function playJenyaSlot(data, cb = {}) {
   } catch (_) {}
   els.stage.style.top = `${Math.round(top)}px`;
 
-  // Полоса барабана: 13 «пролётных» символов + фактический исход последним.
+  // Ленты: стартовая позиция сверху ленты, финальный символ — фактический исход.
   els.reels.forEach((reel, i) => {
-    const strip = reel.querySelector(".slot-strip");
     const finalSym = (outcomes[i] && outcomes[i].sym) || SLOT_JENYA_SYMBOLS[i];
-    reel.style.setProperty("--cells", String(SLOT_JENYA_CELLS));
     reel.classList.remove("is-spinning", "is-stopped", "slot-reel-hit");
-    let html = "";
-    for (let c = 0; c < SLOT_JENYA_CELLS - 1; c++) {
-      html += `<div class="slot-cell"><img src="${slotJenyaSymSrc(SLOT_JENYA_SYMBOLS[(i * 2 + c * 5) % 6])}" alt="" /></div>`;
-    }
-    html += `<div class="slot-cell"><img src="${slotJenyaSymSrc(finalSym)}" alt="" /></div>`;
-    strip.innerHTML = html;
+    slotJenyaFillReel(reel, i, finalSym);
   });
 
   sfx("ult");
   triggerAnim(els.machine, "slot-drop");
-  at(340, () => els.cutin.classList.add("is-on"));
-  at(1400, () => {
+  at(VIS(340), () => els.cutin.classList.add("is-on"));
+  at(VIS(900), () => {
     els.machine.classList.remove("is-lever");
     els.machine.classList.add("is-lever", "is-lamps");
     spawnParticles(els.stage, 6, "px-spark", { color: "#ffd24d", spread: true, dist: 26, dur: 360 });
     sfx("click");
   });
 
-  const SPIN_START = 1450;
-  const SPIN_MS = [1200, 1600, 2000]; // остановки 1 → пауза → 2 → пауза → 3
+  const SPIN_START = VIS(1000);
+  // Остановки: 3900 / 4600 / 5300 мс. Каждая лента проезжает 9–11 символов
+  // и тормозит cubic-bezier с сильным ease-out — итог ровно на линии результата.
   els.reels.forEach((reel, i) => {
     at(SPIN_START, () => {
-      reel.style.setProperty("--spin", `${SPIN_MS[i]}ms`);
+      const strip = reel.querySelector(".slot-strip");
+      strip.style.transition = `transform ${SLOT_JENYA_SPIN[i]}ms cubic-bezier(.12, .7, .06, 1)`;
+      strip.style.transform = slotJenyaOffset(SLOT_JENYA_FINAL);
       reel.classList.add("is-spinning");
     });
-    at(SPIN_START + SPIN_MS[i], () => slotJenyaStop(els, i, outcomes[i]));
+    at(SPIN_START + SLOT_JENYA_SPIN[i], () => slotJenyaStop(els, i, outcomes[i]));
   });
 
-  const resultAt = SPIN_START + SPIN_MS[SPIN_MS.length - 1] + 400; // пауза напряжения
+  const resultAt = SPIN_START + SLOT_JENYA_SPIN[SLOT_JENYA_SPIN.length - 1] + VIS(380); // пауза напряжения
   at(resultAt, () => {
     els.machine.classList.remove("is-lamps");
     els.machine.classList.remove("is-lever");
     if (jackpot) {
       els.jackpot.classList.remove("hidden");
+      els.reaction.classList.add("is-on");
       els.machine.classList.add("is-jackpot", "is-shake");
       slotJenyaGoldRain(els);
-      slotJenyaSmoke(els);
-      spawnParticles(els.stage, 14, "px-spark", { color: "#ffd24d", spread: true, dist: 90, dur: 800 });
+      spawnParticles(els.stage, 8, "px-spark", { color: "#ffd24d", spread: true, dist: 90, dur: 800 });
       sfx("allyUlt");
       haptic("success");
-      at(1500, () => slotJenyaClose(els, run));
+      at(VIS(1500), () => slotJenyaClose(els, run));
     } else {
       const accent = document.createElement("span");
       accent.className = "slot-accent";
       els.machine.appendChild(accent);
-      setTimeout(() => accent.remove(), 520);
+      setTimeout(() => accent.remove(), VIS(520));
       spawnParticles(els.stage, 8, "px-spark", { color: "#ffd24d", spread: true, dist: 54, dur: 520 });
       sfx("energy");
-      at(420, () => slotJenyaClose(els, run));
+      at(VIS(420), () => slotJenyaClose(els, run));
     }
   });
 
   return { cancel: cancelJenyaSlot };
 }
+
+// --- Этап C: постановочные сцены остальных 11 ульт ---
+// Механика уже применена в battle.js; сцена показывает ФАКТ и держит busy.
+// Пиксель-канон: только существующие арты, солидные заливки, steps()-анимации.
+const ULT_SCENE_MS = {
+  tanya: VIS(3400), rita: VIS(2700), liza: VIS(2700), artem: VIS(2400), ruslan: VIS(2600),
+  liza_ally: VIS(2100), rita_ally: VIS(2100), tanya_ally: VIS(1900),
+  artem_ally: VIS(2000), jenya_ally: VIS(2200), ruslan_ally: VIS(2200)
+};
+const ULT_ART = {
+  tanyaChairFly: "/game/assets/skills/tanya_chair_fly.png",
+  ritaBat: "/game/assets/skills/rita_bat.jpg",
+  lizaTable: "/game/assets/skills/liza_table.jpg",
+  lizaShield: "/game/assets/skills/liza_shield.jpg",
+  lizaCandle: "/game/assets/skills/liza_candle.jpg",
+  artemZero: "/game/assets/skills/artem_zero.jpg",
+  artemUlt: "/game/assets/skills/artem_ally_ult.jpg",
+  ruslanAudit: "/game/assets/skills/ruslan_audit.jpg",
+  ruslanFine: "/game/assets/skills/ruslan_fine.jpg",
+  tanyaUlt: "/game/assets/skills/tanya_ally_ult.jpg",
+  jenyaUlt: "/game/assets/skills/jenya_ally_ult.jpg",
+  ruslanUlt: "/game/assets/skills/ruslan_ally_ult.jpg"
+};
+let ultSceneEls = null;
+let ultSceneRun = null;
+
+function ultcHeroArt(hid) {
+  return (CONFIG && CONFIG.heroes && CONFIG.heroes[hid] && CONFIG.heroes[hid].avatar) || "/game/assets/chars/tanya.jpg";
+}
+
+function ultcImg(src, cls, d) {
+  return `<img class="${cls}" src="${escHtml(src)}" alt="" style="--d:${Number(d) || 0}ms" />`;
+}
+
+function ultcPlate(text, cls, d) {
+  return `<div class="ultc-plate ${cls || ""}" style="--d:${Number(d) || 0}ms">${escHtml(text)}</div>`;
+}
+
+function ultSceneBuild() {
+  if (ultSceneEls) return ultSceneEls;
+  if (!document.body || typeof document.body.appendChild !== "function") return null;
+  const root = document.createElement("div");
+  root.id = "ult-scene";
+  root.className = "ult-scene hidden";
+  root.innerHTML = `
+    <div class="ultc-dim"></div>
+    <div class="ultc-stage">
+      <div class="ultc-cutin"><span class="ultc-tag"></span><strong></strong></div>
+      <div class="ultc-set"></div>
+    </div>
+    <div class="ultc-fly"></div>`;
+  document.body.appendChild(root);
+  ultSceneEls = {
+    root,
+    stage: root.querySelector(".ultc-stage"),
+    tag: root.querySelector(".ultc-tag"),
+    title: root.querySelector(".ultc-cutin strong"),
+    set: root.querySelector(".ultc-set"),
+    fly: root.querySelector(".ultc-fly")
+  };
+  return ultSceneEls;
+}
+
+// Разметка сцены: --d = задержка фазы, --i = индекс для веера/волны.
+function ultSceneBody(stage) {
+  const d = stage || {};
+  switch (d.kind) {
+    case "tanya": {
+      return `<div class="ultc-tanya">
+        ${ultcImg(ultcHeroArt("tanya"), "ultc-hero-art", 0)}
+        ${ultcPlate(`-${Number(d.total) || 0} УРОНА`, "ultc-total", 2680)}
+      </div>`;
+    }
+    case "rita": {
+      const loot = [];
+      if (Number(d.shield) > 0) loot.push(`<div class="ultc-ribbon r-white" style="--d:1150ms">ЩИТ +${Number(d.shield)}</div>`);
+      if (Number(d.atk) > 0) loot.push(`<div class="ultc-ribbon r-red" style="--d:1400ms">АТК +${Number(d.atk)}</div>`);
+      const comp = Number(d.comp) > 0 ? `
+        ${ultcPlate(`+${Number(d.comp)}% УРОНА · ${Number(d.compTurns) || 2} Х.`, "ultc-comp", 1500)}
+        <div class="ultc-shrug" style="--d:1300ms">¯\\_(ツ)_/¯</div>` : "";
+      const stunMark = d.stun
+        ? `<div class="ultc-star" style="--d:820ms"><img src="/game/assets/skills/slot_sym_stun.png" alt="СТАН" /></div>`
+        : (Number(d.pure) > 0 ? ultcPlate(`ПОВТОР СТАНА → +${Number(d.pure)}`, "ultc-comp", 800) : "");
+      const resultTxt = Number(d.pure) > 0 ? `+${Number(d.pure)} ЧИСТОГО (ПОВТОР)` : (Number(d.shield) || Number(d.atk) ? "ЛЕНТЫ НАМОТАНЫ" : "ПУСТОЙ КАСТ");
+      return `<div class="ultc-rita">
+        ${ultcImg(ultcHeroArt("rita"), "ultc-hero-art", 0)}
+        <div class="ultc-leash" style="--d:520ms"></div>
+        ${stunMark}
+        ${loot.join("")}${comp}
+        ${ultcPlate(resultTxt, "ultc-total", 2100)}
+      </div>`;
+    }
+    case "liza": {
+      const noShield = !!d.noShield;
+      return `<div class="ultc-liza ${noShield ? "is-noshield" : ""}">
+        ${ultcImg(ultcHeroArt("liza"), "ultc-hero-art", 0)}
+        ${ultcImg(ULT_ART.lizaTable, "ultc-folder", 150)}
+        ${ultcImg(ULT_ART.lizaShield, "ultc-film", 700)}
+        <div class="ultc-coins">${[0, 1, 2, 3, 4].map((i) => `<span style="--d:${800 + i * 70}ms;--i:${i}"></span>`).join("")}</div>
+        <div class="ultc-beam" style="--d:650ms"></div>
+        <div class="ultc-ring" style="--d:1600ms"></div>
+        ${ultcPlate(`СЧЁТ: -${Number(d.dealt) || 0} · +${Number(d.healed) || 0} HP`, "ultc-total", 2000)}
+        <div class="ultc-paper" style="--d:2200ms">ОПЛАЧЕНО</div>
+      </div>`;
+    }
+    case "artem": {
+      return `<div class="ultc-artem">
+        ${ultcImg(ultcHeroArt("artem"), "ultc-hero-art", 0)}
+        ${ultcImg(ULT_ART.artemZero, "ultc-aura", 400)}
+        <div class="ultc-deflect">
+          ${["-0", "ЯД", "СЛАБОСТЬ"].map((t, i) => `<span style="--d:${700 + i * 160}ms">${t}</span>`).join("")}
+        </div>
+        ${ultcImg(ULT_ART.artemUlt, "ultc-gold", 1600)}
+        ${ultcPlate(`ХОД ВРАГА ПРОПУЩЕН · +${Number(d.cut) || 50}%`, "ultc-total", 1700)}
+      </div>`;
+    }
+    case "ruslan": {
+      return `<div class="ultc-ruslan">
+        ${ultcImg(ultcHeroArt("ruslan"), "ultc-hero-art", 0)}
+        ${ultcImg(ULT_ART.ruslanAudit, "ultc-folder", 120)}
+        <div class="ultc-papers">${[0, 1, 2, 3].map((i) => `<span style="--d:${260 + i * 90}ms;--i:${i}"></span>`).join("")}</div>
+        <div class="ultc-stamp" style="--d:800ms">Х</div>
+        ${ultcImg(ULT_ART.ruslanFine, "ultc-chit", 1200)}
+        ${ultcPlate(`ШТРАФ ${Number(d.pct) || 5}%/ХОД · ${Number(d.turns) || 3} Х. · +${Number(d.heal) || 3} HP`, "ultc-total", 1800)}
+      </div>`;
+    }
+    case "liza_ally": {
+      return `<div class="ultc-liza-ally ${d.armed ? "is-armed" : "is-spent"}">
+        <div class="ultc-blackout"></div>
+        ${ultcImg(ULT_ART.lizaCandle, "ultc-candle", 450)}
+        <div class="ultc-prep" style="--d:900ms">ЗАПАС · ПОДГОТОВКА</div>
+        ${ultcPlate(d.armed ? `КИРИЛЛ: ${Number(d.pct) || 50}% HP В ЗАПАСЕ` : "КИРИЛЛ УЖЕ ПОЛУЧАЛ", "ultc-total", 1500)}
+      </div>`;
+    }
+    case "rita_ally": {
+      return `<div class="ultc-rita-ally">
+        ${ultcImg(ULT_ART.ritaBat, "ultc-bat", 150)}
+        <div class="ultc-sweep" style="--d:650ms"></div>
+        <div class="ultc-pins">${(d.summons || []).map((n, i) => `<span style="--d:${900 + i * 160}ms;--i:${i}">СТАН: ${escHtml(n)}</span>`).join("")}</div>
+        ${ultcPlate(`-${Number(d.dealt) || 0} БОССУ · АОЕ ${Number(d.aoe) || 0}`, "ultc-total", 1500)}
+      </div>`;
+    }
+    case "tanya_ally": {
+      return `<div class="ultc-tanya-ally">
+        ${ultcImg(ultcHeroArt("tanya"), "ultc-hero-art", 0)}
+        ${ultcImg(ULT_ART.tanyaUlt, "ultc-fist", 250)}
+        <div class="ultc-dash" style="--d:650ms"></div>
+        <div class="ultc-crack" style="--d:1000ms">РАСКОЛ</div>
+        ${ultcPlate(`-${Number(d.dealt) || 0} · РАСКОЛ ${Number(d.blockBefore) || 0}→${Number(d.blockAfter) || 0}`, "ultc-total", 1300)}
+      </div>`;
+    }
+    case "artem_ally": {
+      return `<div class="ultc-artem-ally">
+        ${ultcImg(ULT_ART.artemUlt, "ultc-dome-art", 200)}
+        <div class="ultc-dome" style="--d:500ms"></div>
+        <div class="ultc-through">${["ЯД", "ОЖОГ", "СЛАБОСТЬ"].map((t, i) => `<span style="--d:${800 + i * 160}ms">${t}</span>`).join("")}</div>
+        ${ultcPlate(`−${Number(d.cut) || 50}% УРОНА КОМАНДЕ · ДЕБАФФЫ ПРОХОДЯТ`, "ultc-total", 1450)}
+      </div>`;
+    }
+    case "jenya_ally": {
+      const names = ["КРИТ", "ЯРОСТЬ", "ЩИТ", "ЭНЕРГОС", "УРОН"];
+      const ids = ["crit", "rage", "shield", "energy", "dmg"];
+      const idx = Math.max(0, ids.indexOf(d.pick && d.pick.id));
+      return `<div class="ultc-jenya-ally">
+        ${ultcImg(ULT_ART.jenyaUlt, "ultc-wheel-art", 0)}
+        <div class="ultc-wheel" style="--d:300ms;--rot:${-idx * 72 - 720}deg">
+          ${names.map((n, i) => `<span style="--a:${i * 72}deg">${n}</span>`).join("")}
+        </div>
+        <div class="ultc-arrow">▼</div>
+        ${ultcPlate(d.pick ? `${d.pick.name} · ${d.pick.desc}` : "ЭМОЦИИ СДУЛИСЬ", "ultc-total", 1500)}
+      </div>`;
+    }
+    case "ruslan_ally": {
+      return `<div class="ultc-ruslan-ally">
+        ${ultcImg(ULT_ART.ruslanUlt, "ultc-orders", 150)}
+        <div class="ultc-blue-stamps">${[0, 1, 2].map((i) => `<span style="--d:${500 + i * 140}ms">СНЯТО</span>`).join("")}</div>
+        <div class="ultc-ice" style="--d:1000ms"></div>
+        <div class="ultc-dots"><span>ЯД</span><span>ОЖОГ</span></div>
+        ${ultcPlate(`БАФФЫ СНЯТЫ · ЗАМОРОЗКА ${Number(d.ban) || 2} Х.`, "ultc-total", 1500)}
+      </div>`;
+    }
+    default: return "";
+  }
+}
+
+// Таня: стулья летят из портрета героя в портрет босса — 4 удара по очереди.
+// Координаты обоих портретов читаются перед КАЖДЫМ ударом (resize-safe),
+// цифры и эффекты берутся из уже посчитанной stage.hits[i] — только показ.
+function ultcFlyHit(hit, run) {
+  const els = ultSceneEls;
+  if (!els || !els.fly || run.cancelled) return;
+  const hero = $("hero-portrait-box");
+  const boss = $("boss-portrait-box");
+  if (!hero || !boss || typeof hero.getBoundingClientRect !== "function") return;
+  const a = hero.getBoundingClientRect();
+  const b = boss.getBoundingClientRect();
+  if (!a.width || !b.width) return;
+  const fromX = a.left + a.width / 2;
+  const fromY = a.top + a.height / 2;
+  const hitX = Math.round(b.left + b.width / 2 + (Math.random() * 16 - 8));
+  const hitY = Math.round(b.top + b.height / 2 + (Math.random() * 16 - 8));
+
+  const chair = document.createElement("span");
+  chair.className = "ultc-fly-chair";
+  chair.style.left = `${Math.round(fromX)}px`;
+  chair.style.top = `${Math.round(fromY)}px`;
+  chair.style.setProperty("--dx", `${hitX - Math.round(fromX)}px`);
+  chair.style.setProperty("--dy", `${hitY - Math.round(fromY)}px`);
+  chair.innerHTML = `<img src="${ULT_ART.tanyaChairFly}" alt="" />`;
+  els.fly.appendChild(chair);
+  run.timers.push(setTimeout(() => chair.remove(), VIS(470)));
+
+  run.timers.push(setTimeout(() => {
+    if (run.cancelled) return;
+    chair.remove();
+    const impact = document.createElement("span");
+    impact.className = "ultc-fly-impact";
+    impact.style.left = `${hitX}px`;
+    impact.style.top = `${hitY}px`;
+    els.fly.appendChild(impact);
+    run.timers.push(setTimeout(() => impact.remove(), VIS(320)));
+
+    const num = document.createElement("span");
+    num.className = "ultc-fly-dmg";
+    num.style.left = `${hitX}px`;
+    num.style.top = `${hitY - 20}px`;
+    num.textContent = `-${Number(hit.dmg) || 0}`;
+    els.fly.appendChild(num);
+    run.timers.push(setTimeout(() => num.remove(), VIS(760)));
+
+    if (hit.fx) {
+      const fx = document.createElement("span");
+      fx.className = "ultc-fly-fx";
+      fx.style.left = `${hitX}px`;
+      fx.style.top = `${hitY + 24}px`;
+      fx.textContent = hit.fx;
+      els.fly.appendChild(fx);
+      run.timers.push(setTimeout(() => fx.remove(), VIS(760)));
+    }
+    shakeBoss();
+    sfx("hit");
+  }, VIS(380)));
+}
+
+function ultcChairVolley(hits, run) {
+  hits.slice(0, 6).forEach((h, i) => {
+    run.timers.push(setTimeout(() => {
+      if (!run.cancelled) ultcFlyHit(h, run);
+    }, VIS(520) + i * VIS(620)));
+  });
+}
+
+function ultSceneClose(run) {
+  const els = ultSceneEls;
+  if (!els) return;
+  els.root.classList.add("is-closing");
+  run.timers.push(setTimeout(() => {
+    if (run.cancelled) return;
+    els.root.classList.add("hidden");
+    els.root.classList.remove("is-closing");
+    ultSceneRun = null;
+    if (run.onDone) run.onDone();
+  }, VIS(280)));
+}
+
+function cancelUltScene() {
+  const run = ultSceneRun;
+  ultSceneRun = null;
+  if (!run) return;
+  run.cancelled = true;
+  run.timers.forEach((t) => clearTimeout(t));
+  run.timers.length = 0;
+  if (ultSceneEls) {
+    ultSceneEls.root.classList.add("hidden");
+    ultSceneEls.root.classList.remove("is-closing");
+    ultSceneEls.set.innerHTML = "";
+    if (ultSceneEls.fly) ultSceneEls.fly.innerHTML = "";
+  }
+  if (run.onCancel) run.onCancel();
+}
+
+function playUltScene(stage, cb = {}) {
+  const kind = stage && stage.kind;
+  const dur = ULT_SCENE_MS[kind];
+  if (!kind || !dur) {
+    if (cb.onDone) cb.onDone();
+    return null;
+  }
+  const els = ultSceneBuild();
+  if (!els || !els.set || !els.stage) {
+    if (cb.onDone) cb.onDone();
+    return null;
+  }
+  cancelUltScene();
+  const run = { timers: [], cancelled: false, onDone: cb.onDone || null, onCancel: cb.onCancel || null };
+  ultSceneRun = run;
+  els.root.dataset.kind = kind;
+  els.root.classList.remove("hidden", "is-closing");
+  if (els.fly) els.fly.innerHTML = "";
+  els.tag.textContent = "УЛЬТА";
+  els.title.textContent = cb.ultName || "УЛЬТА!";
+  els.set.innerHTML = ultSceneBody(stage);
+  if (kind === "tanya" && Array.isArray(stage.hits) && stage.hits.length) {
+    ultcChairVolley(stage.hits, run);
+  }
+  sfx("ult");
+  run.timers.push(setTimeout(() => ultSceneClose(run), dur));
+  return { cancel: cancelUltScene };
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") cancelUltScene();
+});
+
 
 function logMsg(txt) {
   $("battle-log").textContent = txt;
@@ -987,7 +1369,8 @@ function collectPreloadUrls() {
     "/game/assets/chars/tanya.jpg",
     "/game/assets/chars/liza.jpg",
     "/game/assets/chars/rita.jpg",
-    "/game/assets/cards/ult_jenya_slot_machine.png"
+    "/game/assets/cards/ult_jenya_slot_machine.png",
+    "/game/assets/skills/tanya_chair_fly.png"
   ]);
   SLOT_JENYA_SYMBOLS.forEach((s) => urls.add(slotJenyaSymSrc(s)));
   const icons = [
@@ -1213,7 +1596,7 @@ function showAchievementToast(ach) {
   `;
   layer.appendChild(card);
   sfx("achvFanfare");
-  setTimeout(() => card.remove(), 2600);
+  setTimeout(() => card.remove(), VIS(2600));
 }
 
 function checkAchievementToasts(achs) {
@@ -1449,8 +1832,8 @@ const STVFX_CSS = `
 /* ===== ПАТЧ 2.1: визуал состояний (c-state-vfx) ===== */
 .stvfx-ov { position: absolute; inset: -2px; pointer-events: none; z-index: 37; }
 .stvfx-ov.stvfx-hidden { display: none; }
-.stvfx-ov.stvfx-in { animation: stvfx-in 0.34s steps(4); }
-.stvfx-ov.stvfx-out { animation: stvfx-out 0.55s steps(5) forwards; }
+.stvfx-ov.stvfx-in { animation: stvfx-in 0.68s steps(4); }
+.stvfx-ov.stvfx-out { animation: stvfx-out 1.1s steps(5) forwards; }
 
 @keyframes stvfx-in {
   0% { opacity: 0; transform: scale(1.3); }
@@ -1466,7 +1849,7 @@ const STVFX_CSS = `
 .stvfx-burn-tint {
   position: absolute; inset: 0;
   background: linear-gradient(180deg, rgba(255,122,43,0) 30%, rgba(255,90,20,0.32));
-  animation: stvfx-heat 0.9s steps(3) infinite;
+  animation: stvfx-heat 1.8s steps(3) infinite;
 }
 @keyframes stvfx-heat { 0%, 100% { opacity: 0.8; } 50% { opacity: 1; } }
 .stvfx-flame {
@@ -1477,11 +1860,11 @@ const STVFX_CSS = `
     2px -6px 0 #ffd24d, 4px -6px 0 #ff7a2b, -2px -8px 0 #ff4733, 0 -8px 0 #ff7a2b,
     2px -8px 0 #ffd24d, 4px -8px 0 #ff7a2b, 6px -8px 0 #ff4733, -2px -10px 0 #ff4733,
     0 -10px 0 #ff4733, 2px -10px 0 #ff7a2b, 4px -10px 0 #ff7a2b, 6px -10px 0 #ff4733;
-  animation: stvfx-flick 0.56s steps(3) infinite;
+  animation: stvfx-flick 1.12s steps(3) infinite;
 }
 .stvfx-flame.f1 { left: 12%; }
-.stvfx-flame.f2 { left: 45%; animation-delay: 0.19s; }
-.stvfx-flame.f3 { left: 71%; animation-delay: 0.33s; }
+.stvfx-flame.f2 { left: 45%; animation-delay: 0.38s; }
+.stvfx-flame.f3 { left: 71%; animation-delay: 0.66s; }
 @keyframes stvfx-flick {
   0% { transform: scaleY(1); }
   50% { transform: scaleY(1.22) translateY(-1px); }
@@ -1491,16 +1874,16 @@ const STVFX_CSS = `
 /* ЯД: зелёный отлив + капли, стекающие по спрайту */
 .stvfx-poison-tint {
   position: absolute; inset: 0; background: rgba(74, 226, 104, 0.12);
-  animation: stvfx-heat 1.1s steps(3) infinite;
+  animation: stvfx-heat 2.2s steps(3) infinite;
 }
 .stvfx-drip {
   position: absolute; top: -1px; width: 2px; height: 2px; background: #a4ff54;
   box-shadow: 2px 0 0 #a4ff54, 0 2px 0 #a4ff54, 2px 2px 0 #e9ffc4, 4px 2px 0 #a4ff54,
     0 4px 0 #a4ff54, 2px 4px 0 #a4ff54, 4px 4px 0 #a4ff54, 2px 6px 0 #4fae2a;
-  animation: stvfx-dripfall 1.35s steps(7) infinite;
+  animation: stvfx-dripfall 2.7s steps(7) infinite;
 }
 .stvfx-drip.d1 { left: 26%; }
-.stvfx-drip.d2 { left: 60%; animation-delay: 0.7s; }
+.stvfx-drip.d2 { left: 60%; animation-delay: 1.4s; }
 @keyframes stvfx-dripfall {
   0% { transform: translateY(-3px); opacity: 0; }
   15% { opacity: 1; }
@@ -1516,10 +1899,10 @@ const STVFX_CSS = `
 .stvfx-ice {
   position: absolute; width: 2px; height: 2px; background: #cfefff;
   box-shadow: 2px 0 0 #cfefff, 0 2px 0 #7cc9ff, 2px 2px 0 #ffffff, 4px 2px 0 #7cc9ff, 2px 4px 0 #cfefff;
-  animation: stvfx-frostpulse 1.6s steps(3) infinite;
+  animation: stvfx-frostpulse 3.2s steps(3) infinite;
 }
 .stvfx-ice.i1 { top: 2px; left: 3px; }
-.stvfx-ice.i2 { bottom: 5px; right: 3px; animation-delay: 0.6s; }
+.stvfx-ice.i2 { bottom: 5px; right: 3px; animation-delay: 1.2s; }
 @keyframes stvfx-frostpulse { 0%, 100% { opacity: 0.7; } 50% { opacity: 1; } }
 
 /* МОЛНИЯ: мгновенная дуга + белая вспышка */
@@ -1530,7 +1913,7 @@ const STVFX_CSS = `
     16px 14px 0 #ffd24d, 14px 16px 0 #ffd24d, 10px 18px 0 #ffd24d, 8px 20px 0 #ffd24d,
     6px 22px 0 #ffd24d, 4px 24px 0 #ffd24d;
   z-index: 39;
-  animation: stvfx-boltflash 0.48s steps(3) forwards;
+  animation: stvfx-boltflash 0.96s steps(3) forwards;
 }
 @keyframes stvfx-boltflash {
   0% { opacity: 0; transform: translate(-4px, -2px); }
@@ -1540,19 +1923,19 @@ const STVFX_CSS = `
 }
 .stvfx-whiteflash {
   position: absolute; inset: 0; background: #ffffff; opacity: 0.85;
-  z-index: 39; animation: stvfx-wf 0.22s steps(2) forwards;
+  z-index: 39; animation: stvfx-wf 0.44s steps(2) forwards;
 }
 @keyframes stvfx-wf { 0% { opacity: 0.85; } 100% { opacity: 0; } }
 
 /* Кольцо-вспышка ожога на портрете (для onDotFlash) */
-.stvfx-burn-flash { animation: stvfx-burnflash 0.5s steps(4); }
+.stvfx-burn-flash { animation: stvfx-burnflash 1s steps(4); }
 @keyframes stvfx-burnflash {
   0%, 100% { box-shadow: 3px 3px 0 #000; filter: none; }
   40% { box-shadow: 0 0 0 4px #ff7a2b, 3px 3px 0 #000; filter: brightness(1.2) saturate(1.4); }
 }
 
 /* Кольцо-вспышка мороза на портрете (kind "frost" в playAnimeFX) */
-.stvfx-frost-flash { animation: stvfx-frostflash 0.55s steps(4); }
+.stvfx-frost-flash { animation: stvfx-frostflash 1.1s steps(4); }
 @keyframes stvfx-frostflash {
   0%, 100% { box-shadow: 3px 3px 0 #000; filter: none; }
   45% { box-shadow: 0 0 0 4px #9fd8ff, 3px 3px 0 #000; filter: brightness(1.2) saturate(0.75); }
@@ -1565,25 +1948,10 @@ const STVFX_CSS = `
   background: var(--fx-col, #cfefff);
   box-shadow: 2px -2px 0 #7cc9ff, -2px 2px 0 #7cc9ff, 2px 2px 0 #ffffff;
   pointer-events: none; z-index: 48;
-  animation: px-rise 0.92s steps(7) forwards;
+  animation: px-rise 1.84s steps(7) forwards;
 }
 
-/* Полоска иконок состояний на портрете */
-.stvfx-strip {
-  position: absolute; left: -4px; bottom: -10px;
-  display: flex; gap: 3px; z-index: 42; pointer-events: none;
-}
-.portrait-mini .stvfx-strip { left: -3px; bottom: -8px; }
-.stvfx-badge {
-  display: flex; align-items: center; gap: 2px;
-  background: #14150f; border: 2px solid #000;
-  box-shadow: 2px 2px 0 #000, inset 0 0 0 1px #4a4d3c;
-  padding: 1px 2px;
-}
-.stvfx-cnt {
-  font-family: var(--font-pixel); font-size: calc(8px * var(--fs));
-  font-style: normal; line-height: 1; text-shadow: 1px 1px 0 #000;
-}
+/* Полоска иконок состояний на портрете больше не нужна: постоянные статусы — в status-row карточки. */
 .stvfx-ico-box { position: relative; width: 16px; height: 16px; display: inline-block; flex-shrink: 0; }
 .stvfx-ico { position: absolute; left: 0; top: 0; width: 2px; height: 2px; }
 
@@ -1599,7 +1967,7 @@ const STVFX_CSS = `
   box-shadow: 2px 2px 0 #000, inset 0 0 0 1px #4a4d3c;
   padding: 3px 8px; font-family: var(--font-pixel);
   font-size: calc(9px * var(--fs)); text-shadow: 1px 1px 0 #000; white-space: nowrap;
-  animation: stvfx-feed-in 0.24s steps(3);
+  animation: stvfx-feed-in 0.48s steps(3);
 }
 .stvfx-ult-item.is-summary {
   border-color: #ffd24d;
@@ -1641,8 +2009,8 @@ const STVFX_OVERLAY_KINDS = ["burn", "poison", "frost"];
 const STVFX_MAX_OVERLAYS = 3;
 
 const stvfxTracked = {
-  boss: { portraitId: "boss-portrait-box", layerId: "boss-float-layer", kinds: {}, stripKey: null, stripCap: 6 },
-  hero: { portraitId: "hero-portrait-box", layerId: "hero-float-layer", kinds: {}, stripKey: null, stripCap: 4 }
+  boss: { portraitId: "boss-portrait-box", layerId: "boss-float-layer", kinds: {} },
+  hero: { portraitId: "hero-portrait-box", layerId: "hero-float-layer", kinds: {} }
 };
 let stvfxBossRef = null;
 
@@ -1671,7 +2039,7 @@ function stvfxUnmountOverlay(cfg, kind) {
   if (!el || !el.parentNode) return;
   el.classList.remove("stvfx-in", "stvfx-hidden");
   el.classList.add("stvfx-out");
-  setTimeout(() => el.remove(), 580);
+  setTimeout(() => el.remove(), VIS(580));
   const layer = $(cfg.layerId);
   if (kind === "burn") spawnParticles(layer, 4, "px-spark", { color: "#8a8a8a", rise: true, dur: 520 });
   if (kind === "poison") spawnParticles(layer, 4, "px-bubble", { rise: true, dur: 520 });
@@ -1687,12 +2055,6 @@ function stvfxClearTarget(cfg, animated) {
       delete cfg.kinds[kind];
     }
   });
-  const portrait = $(cfg.portraitId);
-  if (portrait) {
-    const strip = portrait.querySelector(":scope > .stvfx-strip");
-    if (strip) strip.remove();
-  }
-  cfg.stripKey = null;
 }
 
 function stvfxSyncOverlays(which, t, reset) {
@@ -1719,27 +2081,6 @@ function stvfxSyncOverlays(which, t, reset) {
   });
 }
 
-function stvfxSyncStrip(which, t) {
-  const cfg = stvfxTracked[which];
-  const portrait = $(cfg.portraitId);
-  if (!portrait) return;
-  const entries = Object.entries(stvfxReadStates(t)).slice(0, cfg.stripCap);
-  const key = entries.map(([k, v]) => `${k}:${v}`).join("|");
-  if (key === cfg.stripKey) return;
-  cfg.stripKey = key;
-  let strip = portrait.querySelector(":scope > .stvfx-strip");
-  if (!key) { if (strip) strip.remove(); return; }
-  if (!strip) {
-    strip = document.createElement("div");
-    strip.className = "stvfx-strip";
-    portrait.appendChild(strip);
-  }
-  strip.innerHTML = entries.map(([k, v]) => {
-    const kd = STVFX_KIND[k] || STVFX_KIND.star;
-    return `<span class="stvfx-badge" title="${escHtml(kd.word)}">${stvfxIcoHtml(k)}${v ? `<em class="stvfx-cnt" style="color:${kd.color}">${v}</em>` : ""}</span>`;
-  }).join("");
-}
-
 function stvfxTeardownAll() {
   stvfxClearTarget(stvfxTracked.boss, false);
   stvfxClearTarget(stvfxTracked.hero, false);
@@ -1750,15 +2091,13 @@ function stvfxTick() {
   try {
     const battleActive = screens.battle && screens.battle.classList.contains("active");
     if (!battleActive || !state || !state.boss) {
-      if (stvfxBossRef !== null || stvfxTracked.boss.stripKey) stvfxTeardownAll();
+      if (stvfxBossRef !== null) stvfxTeardownAll();
       return;
     }
     const bossChanged = state.boss !== stvfxBossRef;
     if (bossChanged) stvfxBossRef = state.boss;
     stvfxSyncOverlays("boss", state.boss, bossChanged);
-    stvfxSyncStrip("boss", state.boss);
     stvfxSyncOverlays("hero", state.hero, false);
-    stvfxSyncStrip("hero", state.hero);
   } catch (_) { /* визуальный слой не имеет права ломать бой */ }
 }
 
@@ -1778,11 +2117,11 @@ function stvfxDotFlash(kind, n, target) {
       const bolt = document.createElement("span");
       bolt.className = "stvfx-bolt";
       layer.appendChild(bolt);
-      setTimeout(() => bolt.remove(), 500);
+      setTimeout(() => bolt.remove(), VIS(500));
       const wf = document.createElement("span");
       wf.className = "stvfx-whiteflash";
       layer.appendChild(wf);
-      setTimeout(() => wf.remove(), 240);
+      setTimeout(() => wf.remove(), VIS(240));
       spawnParticles(layer, 6, "px-spark", { color: "#fff4cf", spread: true, dist: 34, dur: 420 });
       triggerAnim(portrait, "stvfx-burn-flash");
       spawnFloat(cfg.layerId, n ? `-${n}` : "МОЛНИЯ!", "lightning");
@@ -1837,7 +2176,7 @@ function stvfxFeedItem(feed, text, isSummary) {
   el.innerHTML = `${stvfxIcoHtml(stvfxGuessKind(text))}<span style="color:${isSummary ? "#ffd24d" : kd.color}">${escHtml(text)}</span>`;
   feed.appendChild(el);
   while (feed.children.length > 5) feed.firstElementChild.remove();
-  setTimeout(() => el.remove(), 1700);
+  setTimeout(() => el.remove(), VIS(1700));
 }
 
 function stvfxPlural(n) {
@@ -1855,10 +2194,10 @@ function stvfxUltApplied(applied) {
     if (!list.length) return;
     const feed = stvfxEnsureFeed();
     list.slice(0, 6).forEach((raw, i) => {
-      setTimeout(() => stvfxFeedItem(feed, raw, false), i * 240);
+      setTimeout(() => stvfxFeedItem(feed, raw, false), i * VIS(240));
     });
     if (list.length >= 2) {
-      setTimeout(() => stvfxFeedItem(feed, `ИТОГ УЛЬТЫ: ${list.length} ${stvfxPlural(list.length)}`, true), list.length * 240 + 120);
+      setTimeout(() => stvfxFeedItem(feed, `ИТОГ УЛЬТЫ: ${list.length} ${stvfxPlural(list.length)}`, true), list.length * VIS(240) + VIS(120));
     }
   } catch (_) {}
 }
@@ -1868,6 +2207,8 @@ window.GameStateVFX = {
   onDotFlash: stvfxDotFlash,
   playJenyaSlot,
   cancelJenyaSlot,
+  playUltScene,
+  cancelUltScene,
   icon: stvfxIcoHtml
 };
 

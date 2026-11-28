@@ -152,7 +152,7 @@ function playGenshinCaseAnimation(res) {
   closeBtn.classList.add("hidden");
 
   // TastyDrop-style spinning roulette tape (3.0s - 5.0s random spin)
-  const spinMs = 3000 + Math.floor(Math.random() * 2001);
+  const spinMs = VIS(3000 + Math.floor(Math.random() * 2001));
   const pool = Object.values((CONFIG && CONFIG.cards) || {});
   const WIN_IDX = 30;
   const TOTAL_SLOTS = 36;
@@ -198,7 +198,7 @@ function playGenshinCaseAnimation(res) {
       const card = (CONFIG && CONFIG.cards && CONFIG.cards[rw.card_id]) || {};
       const slot = document.createElement("div");
       slot.className = `case-flip-card rarity-${rw.rarity}`;
-      slot.style.animationDelay = `${idx * 60}ms`;
+      slot.style.animationDelay = `${VIS(idx * 60)}ms`;
       const stampTxt = rw.status === "new" ? "НОВАЯ!" : rw.status === "upgrade" ? `+1 УР. (Ур.${rw.level})` : `MAX +${rw.tugriki} Тугр.`;
       slot.innerHTML = `
         <div class="case-flip-back"><span>?</span><small>${rw.rarity.toUpperCase()}</small></div>
@@ -218,7 +218,7 @@ function playGenshinCaseAnimation(res) {
           sfx("win");
           haptic("success");
           shakeApp();
-          spawnParticles(cardsStage, 10, "px-spark", { color: "#ffd24d", spread: true, dist: 54, dur: 700 });
+          spawnParticles(cardsStage, 10, "px-spark", { color: "#ffd24d", spread: true, dist: 54, dur: VIS(700) });
         } else {
           sfx("cardSelect");
         }
@@ -235,7 +235,7 @@ function playGenshinCaseAnimation(res) {
       sfx("revealAll");
       cardsStage.querySelectorAll(".case-flip-card").forEach((c) => c.click());
     };
-  }, spinMs + 150);
+  }, spinMs + VIS(150));
 
   closeBtn.onclick = () => {
     modal.classList.add("hidden");

@@ -336,7 +336,7 @@ function playLiveRaiderHitAnim(hit) {
   `;
   layer.appendChild(node);
   shakeBoss();
-  setTimeout(() => { if (typeof node.remove === "function") node.remove(); }, 1380);
+  setTimeout(() => { if (typeof node.remove === "function") node.remove(); }, VIS(1380));
 }
 
 async function pollRaidFeed() {
@@ -367,7 +367,7 @@ async function pollRaidFeed() {
     const hits = Array.isArray(d.hits) ? d.hits.slice(-4) : [];
     if (state && state.mode === "raid" && state.boss && !state.boss.isKent && hits.length) {
       hits.forEach((h, idx) => {
-        setTimeout(() => playLiveRaiderHitAnim(h), idx * 360);
+        setTimeout(() => playLiveRaiderHitAnim(h), idx * VIS(360));
       });
     }
   } catch (_) {}
@@ -920,7 +920,7 @@ function maybeSpawnEnemyBark(b, chance = 0.45) {
   span.style.left = "50%";
   span.style.transform = "translateX(-50%)";
   layer.appendChild(span);
-  setTimeout(() => { if (typeof span.remove === "function") span.remove(); }, 4250);
+  setTimeout(() => { if (typeof span.remove === "function") span.remove(); }, VIS(4250));
 }
 
 function openRaidTutorialIfFirst() {
@@ -1144,7 +1144,7 @@ function openRaidRoulette({ catchupLeft = 0, catchupTotal = 0, onDone = null } =
   const targetX = -(winIdx * itemW - 110);
   setTimeout(() => {
     sfx("cardSelect");
-    track.style.transition = "transform 2.4s cubic-bezier(0.12, 0.85, 0.18, 1)";
+    track.style.transition = `transform ${VIS(2400)}ms cubic-bezier(0.12, 0.85, 0.18, 1)`;
     track.style.transform = `translateX(${targetX}px)`;
   }, 40);
 
@@ -1172,7 +1172,7 @@ function openRaidRoulette({ catchupLeft = 0, catchupTotal = 0, onDone = null } =
         finishCb();
       }
     };
-  }, 2500);
+  }, VIS(2500));
 }
 
 function startEncounter(stageIdx, waveIndex = 0, eliteCfg = null) {
