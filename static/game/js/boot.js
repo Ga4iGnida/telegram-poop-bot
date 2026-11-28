@@ -195,7 +195,7 @@ $("btn-share-score").onclick = () => {
     ? `Рейд: ${(state.boss && state.boss.name) || (RAID_STATE && RAID_STATE.boss_name) || "Ивент"}`
     : (state && state.mode === "endless")
       ? `Бесконечный режим (волна ${state.endlessWave || 1})`
-      : "Сюжет";
+      : "Сюжетный режим";
   const valTxt = (state && state.mode === "raid" && state.raid)
     ? `${(state.raid.runDamage || 0).toLocaleString("ru-RU")} урона`
     : `${state ? state.score : 0} очков`;

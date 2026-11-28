@@ -55,7 +55,7 @@ function promptUploadAvatar(uid) {
 
 async function metaApiPost(url, body = {}) {
   if (!TOKEN || (typeof GUEST_MODE !== "undefined" && GUEST_MODE)) {
-    return { ok: false, error: "Гостевой режим (локально): войди через Telegram для сохранения прогресса в БД." };
+    return { ok: false, error: "Гостевой режим (локально): войди через Telegram, чтобы прогресс сохранялся." };
   }
   try {
     const resp = await fetchWithTimeout(url, {
@@ -168,15 +168,15 @@ const STAT_META = {
   combo_atk_pct: { label: "Урон комбо", pct: true },
   ult_mult: { label: "Сила Ульты", pct: true },
   debuff_resist: { label: "Сопр. дебаффам", pct: true },
-  first_hit_reduce: { label: "Срез 1-го удара", pct: true },
+  first_hit_reduce: { label: "Первый удар слабее", pct: true },
   cleanse_block: { label: "Броня за снятие", pct: false },
   max_debuff_turns: { label: "Макс. ходов дебаффа", pct: false, raw: true },
   thorns: { label: "Шипы", pct: false },
   heal_pct: { label: "Лечение", pct: true },
   poison_pct: { label: "Урон Яда/Ожога", pct: true },
   bonus_poison: { label: "Доп. стаки Яда", pct: false },
-  poison_start_tick: { label: "Тик Яда в начале", pct: true },
-  poison_instant_tick: { label: "Мгновенный тик Яда", pct: true },
+  poison_start_tick: { label: "Тик Яда в начале хода", pct: true },
+  poison_instant_tick: { label: "Яд бьёт сразу", pct: true },
   summon_atk_pct: { label: "АТК суммонов", pct: true },
   summon_hp_pct: { label: "HP суммонов", pct: true },
   summon_armor: { label: "Броня суммонов", pct: false },
@@ -213,7 +213,7 @@ const STAT_META = {
   ult_pierce_all: { label: "Ульта пробивает щит", flag: true },
   ult_refund_energy: { label: "Возврат ОД с Ульты", pct: false },
   lifesteal: { label: "Вампиризм", pct: false },
-  overheal_to_block: { label: "Оверхил → Броня", pct: true },
+  overheal_to_block: { label: "Излишек лечения → Броня", pct: true },
   debuff_dmg_pct: { label: "Урон по дебаффу", pct: true },
   cleanse_on_ult: { label: "Снятие дебаффов Ультой", flag: true },
   strip_bonus_dmg: { label: "Урон без щита", pct: true },
@@ -222,8 +222,8 @@ const STAT_META = {
   pohui_burn: { label: "Ожог от Похуизма", pct: false },
   pohui_guarantee: { label: "100% Похуизм", flag: true },
   low_hp_atk_pct: { label: "Урон при HP ≤60%", pct: true },
-  crit_heal: { label: "Хил с Крита", pct: false },
-  evade_chance: { label: "Уворот", pct: true },
+  crit_heal: { label: "Лечение с крита", pct: false },
+  evade_chance: { label: "Уклонение", pct: true },
   bonus_fine: { label: "Доп. Штрафы", pct: false },
   fine_atk_reduce: { label: "Штраф режет АТК врага", flag: true },
 };
@@ -255,16 +255,16 @@ function renderProfileStats(body, p, t) {
     <div class="stats-grid">
       <div class="stat-box"><span>Всего урона</span><strong>${(st.total_damage || 0).toLocaleString("ru-RU")}</strong></div>
       <div class="stat-box"><span>Побед в Сюжете</span><strong>${st.story_wins || 0}</strong></div>
-      <div class="stat-box"><span>Макс. волна Беск.</span><strong>${st.max_endless_wave || 0}</strong></div>
+      <div class="stat-box"><span>Макс. волна</span><strong>${st.max_endless_wave || 0}</strong></div>
       <div class="stat-box"><span>Открыто карт</span><strong>${cardsOwned} / ${totalCards}</strong></div>
-      <div class="stat-box"><span>Открыто Героев</span><strong>${(p.unlocked_heroes || []).length} / 6</strong></div>
+      <div class="stat-box"><span>Открыто героев</span><strong>${(p.unlocked_heroes || []).length} / 6</strong></div>
       <div class="stat-box"><span>Достижения</span><strong>${achDone} / ${achTotal}</strong></div>
     </div>
     <div class="profile-summary-box">
-      <strong>Активные бонусы Дерева и Восхождения:</strong>
+      <strong>Активные бонусы дерева и Восхождения:</strong>
       ${entries.length
         ? `<div class="buff-badges-grid">${entries.map(([k, v]) => formatStatBadge(k, v)).join("")}</div>`
-        : `<div class="muted">Пока нет открытых узлов</div>`}
+        : `<div class="muted">Пока пусто: открой первый узел</div>`}
     </div>
   `;
 }
@@ -384,7 +384,7 @@ function renderTreeInspector(node, isUnl, isAv, spAvail) {
     </div>
     ${isUnl ? `<span class="meta-chip meta-chip-lv">ОТКРЫТО</span>`
       : isAv && spAvail > 0 ? `<button id="btn-node-unlock" class="btn-play">ОТКРЫТЬ (-1 SP)</button>`
-      : `<span class="muted">${isAv ? "Нет SP" : "Нужен сосед"}</span>`}
+      : `<span class="muted">${isAv ? "Не хватает SP" : "Нужен соседний узел"}</span>`}
   `;
   const btn = $("btn-node-unlock");
   if (btn) {
@@ -452,7 +452,7 @@ function renderProfileAscendancies(body, p, t, mc) {
 
   body.innerHTML = `
     <div class="asc-topbar">
-      <div class="muted">Герой: <b>${escHtml(hero.name)}</b> · AP: <b>${t.ascendancy_points_avail || 0}/${t.ascendancy_points_total || 0}</b> · ${smallCnt} обычн. + ${keyCnt} ключ.</div>
+      <div class="muted">Герой: <b>${escHtml(hero.name)}</b> · AP: <b>${t.ascendancy_points_avail || 0}/${t.ascendancy_points_total || 0}</b> · ${smallCnt} обычных + ${keyCnt} ключевых.</div>
       <div class="tree-zoom-btns">
         <button id="btn-asc-zout" class="btn-small">-</button>
         <button id="btn-asc-center" class="btn-small">Центр</button>
@@ -588,9 +588,9 @@ function renderAscInspector(asc, node, isUnl, isAv, lockedOther, apAvail) {
       <div class="muted">${escHtml(node.desc)}</div>
     </div>
     ${isUnl ? `<span class="meta-chip meta-chip-lv">ОТКРЫТО</span>`
-      : lockedOther ? `<span class="muted">Сбросьте текущее</span>`
+      : lockedOther ? `<span class="muted">Сначала сбросьте выбранное Восхождение</span>`
       : isAv && apAvail >= (node.cost || 1) ? `<button id="btn-asc-node-buy" class="btn-play">ВЗЯТЬ (-${node.cost || 1} AP)</button>`
-      : `<span class="muted">${isAv ? "Нет AP" : "Нужен сосед"}</span>`}
+      : `<span class="muted">${isAv ? "Не хватает AP" : "Нужен соседний узел"}</span>`}
   `;
   const btn = $("btn-asc-node-buy");
   if (btn) {

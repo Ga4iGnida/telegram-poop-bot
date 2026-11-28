@@ -213,7 +213,7 @@ function getRaidDailyHintText() {
   const pending = Math.max(0, (state && state.raid && state.raid.pendingDailyDamage) || 0);
   const dToday = srvD + pending;
   const contribution = raidPoolContribution(dToday);
-  const overCap = dToday > RAID_DAILY_CAP ? " · сверх капа ×0.05" : "";
+  const overCap = dToday > RAID_DAILY_CAP ? " · сверх лимита ×0.05" : "";
   return `В пул сегодня (UTC+7): +${contribution.toLocaleString("ru-RU")} из ${dToday.toLocaleString("ru-RU")}${overCap}`;
 }
 
@@ -280,7 +280,7 @@ function openRaidBonusesModal() {
 
   box.innerHTML = `
     <div>
-      <div class="bonus-section-title">АКТИВНЫЕ СТАТЫ (СОХРАНЕНЫ В БД)</div>
+      <div class="bonus-section-title">АКТИВНЫЕ СТАТЫ (СОХРАНЕНЫ В ПРОФИЛЕ)</div>
       <div class="bonus-stat-grid">
         ${statItems.map(([k, v, on]) => `<div class="bonus-stat-pill ${on ? "is-active" : ""}"><span>${escHtml(k)}</span><strong>${escHtml(v)}</strong></div>`).join("")}
       </div>
@@ -524,7 +524,7 @@ async function _doSyncRaidToServer(runFinished = false, runWon = false, battleWo
         const allyXp = Number(d.ally_rewards.xp) || 0;
         if (allyXp > 0 && state && state.raid) {
           state.raid.allyXpGained = (state.raid.allyXpGained || 0) + allyXp;
-          logMsg(`Союзники: +${allyXp} XP за победу.`);
+          logMsg(`Напарники: +${allyXp} XP за победу.`);
         }
       }
       renderRaidMenuBanner();
@@ -653,7 +653,7 @@ async function startRaidRun() {
   startRaidEncounter(dbKents < globalBracket);
   startRaidFeedPolling();
   if (RAID_PARTICIPANT && RAID_PARTICIPANT.trimmed_roulettes > 0) {
-    logMsg(`Проверка рулетки: лишние баффы (${RAID_PARTICIPANT.trimmed_roulettes}) сняты до числа убитых кентов!`);
+    logMsg(`Рулетка: лишние баффы (${RAID_PARTICIPANT.trimmed_roulettes}) сняты — осталось по числу убитых кентов.`);
   }
   const targetStoryPhase = (dbKents < globalBracket) ? 0 : getRaidPhase(curHp, maxHp).phase;
   const missingSpins = Math.max(0, dbKents - rouletteHistory.length);
@@ -814,7 +814,7 @@ async function postSoloCheckpoint({ boss_hp = null, phase_index = null, battleWo
     if (d && d.ok && d.ally_rewards) {
       if (META && d.ally_rewards.allies) META.allies = d.ally_rewards.allies;
       const allyXp = Number(d.ally_rewards.xp) || 0;
-      if (allyXp > 0) logMsg(`Союзники: +${allyXp} XP за победу.`);
+      if (allyXp > 0) logMsg(`Напарники: +${allyXp} XP за победу.`);
     }
   } catch (_) {}
 }
@@ -1113,7 +1113,7 @@ function openRaidRoulette({ catchupLeft = 0, catchupTotal = 0, onDone = null } =
   }
   if ($("roulette-tag")) {
     $("roulette-tag").textContent = catchupLeft > 0
-      ? "ПРОВЕРКА РУЛЕТКИ · ДОКРУТКА ЗА КЕНТОВ"
+      ? "ДОКРУТКА РУЛЕТКИ · ЗА КЕНТОВ"
       : "КЕНТ ПОВЕРЖЕН · РУЛЕТКА БОНУСОВ";
   }
   if ($("roulette-title")) {
@@ -1259,7 +1259,7 @@ function startEncounter(stageIdx, waveIndex = 0, eliteCfg = null) {
         score_reward: Math.round(((creeps[1] && creeps[1].score_reward) || 80) * 1.4),
         avatar: stageTpl.avatar,
         intro: "Бригада перекрыла дорогу — просто так не пройти.",
-        trait: "Элита этапа: свита из 1-2 суммонов, награда — Редкий+ предмет.",
+        trait: "Элита этапа: свита из 1–2 суммонов, награда — Редкий+ предмет.",
         moves: creeps.flatMap((c) => (c.moves || []).map((m) => ({ ...m, dmg: m.dmg > 0 ? Math.max(1, Math.round(m.dmg * 0.8)) : 0 })))
       };
     } else {

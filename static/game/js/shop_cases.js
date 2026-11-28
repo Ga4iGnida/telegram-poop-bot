@@ -106,7 +106,7 @@ function renderCasesTab(body, mc) {
       <p class="muted">${escHtml(b.desc)}</p>
       <div class="pity-bar-wrap">
         <div class="pity-bar-fill" style="width:${pct}%;background:${b.accent}"></div>
-        <span>Гарант Леги: ${p.pulls_since_leg} / ${p.leg_hard_pity} кейсов</span>
+        <span>Гарант легендарки: ${p.pulls_since_leg} / ${p.leg_hard_pity} кейсов</span>
       </div>
     </div>`;
   });
@@ -199,7 +199,7 @@ function playGenshinCaseAnimation(res) {
       const slot = document.createElement("div");
       slot.className = `case-flip-card rarity-${rw.rarity}`;
       slot.style.animationDelay = `${idx * 60}ms`;
-      const stampTxt = rw.status === "new" ? "НОВАЯ!" : rw.status === "upgrade" ? `+1 УР. (Ур.${rw.level})` : `MAX +${rw.tugriki} Т.`;
+      const stampTxt = rw.status === "new" ? "НОВАЯ!" : rw.status === "upgrade" ? `+1 УР. (Ур.${rw.level})` : `MAX +${rw.tugriki} Тугр.`;
       slot.innerHTML = `
         <div class="case-flip-back"><span>?</span><small>${rw.rarity.toUpperCase()}</small></div>
         <div class="case-flip-front hidden">
@@ -260,7 +260,7 @@ function renderHeroesShopTab(body, mc) {
       <div class="hero-shop-info">
         <div class="hero-shop-top">
           <strong>${escHtml(h.name)}</strong>
-          ${isAct ? `<span class="meta-chip meta-chip-lv">АКТИВЕН</span>` : isUnl ? `<span class="meta-chip">ОТКРЫТ</span>` : `<span class="meta-chip meta-chip-tug">${h.price} Т.</span>`}
+          ${isAct ? `<span class="meta-chip meta-chip-lv">АКТИВЕН</span>` : isUnl ? `<span class="meta-chip">ОТКРЫТ</span>` : `<span class="meta-chip meta-chip-tug">${h.price} Тугр.</span>`}
         </div>
         <div class="hero-shop-role">${escHtml(h.role)}</div>
         ${passiveDesc ? `<div class="muted hero-shop-desc"><b>Пассивка:</b> ${escHtml(passiveDesc)}</div>` : ""}
@@ -302,7 +302,7 @@ function renderAchievementsScreen() {
   list.innerHTML = items.map((a) => {
     const pct = Math.min(100, Math.round((a.progress / a.target) * 100));
     const rew = [`+${a.reward_tugriki} Тугр.`];
-    if (a.reward_cases) rew.push(`+${a.reward_cases} Кейс`);
+    if (a.reward_cases) rew.push(`Кейсы: +${a.reward_cases}`);
     if (a.reward_cosmetic) rew.push(`Косметика`);
     return `<div class="ach-card ${a.claimed ? "is-claimed" : a.ready ? "is-ready" : ""}">
       <div class="ach-head">

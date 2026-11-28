@@ -299,9 +299,9 @@ const RAID_TUTORIAL_STEPS = [
     target: "boss_intent",
     pos: "bottom",
     pointer: "МИРОВОЙ РЕЙД / АРХИВ",
-    title: "ШАГ 1/4 · ПРИСПЕШНИКИ И ФАЗЫ",
-    icons: [{ icon: "sword", label: "Приспешники" }, { icon: "shield", label: "5 Фаз босса" }],
-    body: "В мировом ивенте «Соня Сифилисная» (600 000 HP, общий пул чата) и в Архиве Владососа сначала идут 4–5 приспешников, а затем босс меняет фазу каждые 20% HP с новой механикой и артом!",
+    title: "ШАГ 1/4 · КЕНТЫ И ФАЗЫ",
+    icons: [{ icon: "sword", label: "Кенты" }, { icon: "shield", label: "5 фаз босса" }],
+    body: "В мировом ивенте «Соня Сифилисная» (600 000 HP, общий пул чата) и в Архиве Владососа сначала идут 4–5 кентов, а затем босс меняет фазу каждые 20% HP — с новой механикой и артом!",
     tip: "Тапни по портрету босса, чтобы посмотреть его текущие механики."
   },
   {
@@ -312,7 +312,7 @@ const RAID_TUTORIAL_STEPS = [
     pointer: "РУЛЕТКА И ПРЕДМЕТЫ",
     title: "ШАГ 2/4 · РУЛЕТКА БОНУСОВ И ПРЕДМЕТЫ",
     icons: [{ icon: "energy", label: "Рулетка" }, { icon: "rage", label: "Предметы" }],
-    body: "За победу над каждым приспешником открывается награда: выбери 1 из 3 предметов (реликвий) или покрути рулетку усилений! Все статы, предметы и прокачка карт сохраняются в БД.",
+    body: "За победу над каждым кентом открывается награда: выбери 1 из 3 предметов или покрути рулетку усилений! Статы, предметы и прокачка карт сохраняются в профиле.",
     tip: "Все активные статы и предметы можно посмотреть по кнопке «Мои бонусы»."
   },
   {
@@ -321,9 +321,9 @@ const RAID_TUTORIAL_STEPS = [
     target: "allies",
     pos: "bottom",
     pointer: "ГЕРОЙ РЕЙДА",
-    title: "ШАГ 3/4 · АРТЁМ, ПОХУИЗМ И СОЛО-ЧЕКПОЙНТ",
+    title: "ШАГ 3/4 · АРТЁМ, ПОХУИЗМ И СОХРАНЕНИЕ В СОЛО",
     icons: [{ avatar: "/game/assets/chars/artem_hero.jpg", label: "Артём" }, { icon: "shield", label: "Сейв" }],
-    body: "В рейде Сони Артём доступен бесплатно всем участникам, а в Архиве Владососа прогресс сохраняется на сервере после каждого кента и фазы — можно выйти и продолжить позже!",
+    body: "В рейде Сони Артём доступен бесплатно всем участникам, а в Архиве Владососа прогресс сохраняется после каждого кента и фазы — можно выйти и продолжить позже!",
     tip: "В мировой зачёт Сони идёт твой лучший урон за сутки (UTC+7)."
   },
   {
@@ -334,7 +334,7 @@ const RAID_TUTORIAL_STEPS = [
     pointer: "ФИНАЛЬНАЯ 5-Я ФАЗА",
     title: "ШАГ 4/4 · УЛЬТА В 5-Й ФАЗЕ И НАГРАДЫ",
     icons: [{ icon: "rage", label: "Ульта ×1.5" }, { icon: "poop", label: "Топ-3 Косметика" }],
-    body: "В 5-й фазе Сони Ульта «МНЕ СУПЕР ПОХУЙ» даёт следующий урон ×1.5 и Стан! По итогам ивента Топ-1 и Топ-3 рейтинга получают эксклюзивные рамки, титулы, рубашку и крит-VFX.",
+    body: "В 5-й фазе Сони Ульта «МНЕ СУПЕР ПОХУЙ» бьёт ×1.5 и станит! По итогам ивента Топ-1 и Топ-3 рейтинга получают эксклюзивные рамки, титулы, рубашку и крит-VFX.",
     tip: "Удачи в бою! Нажми «ДОБИВАЙ!», чтобы закрыть подсказку."
   }
 ];
@@ -425,23 +425,23 @@ function describeEnemyMove(m, enemy) {
   const dmg = Math.max(0, enemy && enemy.weakTurns > 0 ? Math.round(rawDmg * 0.65) : rawDmg);
   switch (m.type) {
     case "attack": return `${dmg} урона`;
-    case "heavy": return `${dmg} тяжёлого урона`;
-    case "multi": return `${dmg} x${m.hits || 2} урона`;
-    case "buff": return `+${m.block} Щита врагу и ${dmg} урона`;
-    case "buff_atk": return `${dmg} ур. и +${m.atk_up} к атаке до конца боя`;
-    case "poison": return `${dmg} ур. и +${m.poison} Яда` + (m.id === "chips" || m.id === "crunch_mic" ? " (лечение -50%!)" : "");
-    case "burn": return `+${m.block || 0} Щита, ${dmg} ур. и Духота -${m.burn} HP/ход пока есть броня`;
-    case "lock": return `${dmg} ур. и блокирует случайную карту на 1 ход`;
-    case "evade": return `+${m.block} Щита, ${dmg} ур. и Уклонение (-40% от прямых атак)`;
-    case "pierce": return `${dmg} урона СКВОЗЬ половину щита`;
-    case "steal_card": return `${dmg} ур., лечится +10 HP и -1 карта на след. ход`;
-    case "vulnerable": return `${dmg} ур. и Слухи (+25% урона по Тане на 2 хода)`;
-    case "drain": return `${dmg} ур. и отхил врага на +${m.heal} HP`;
-    case "tax": return `${dmg} ур. и следующая карта +1 ОД`;
-    case "choke": return `${dmg} ур. и отнимает -1 ОД на следующий ход!`;
-    case "buff_cheat": return `+${m.block} Щита и ${dmg} ур. сквозь половину щита`;
-    case "attack_self": return `${dmg} ур. (сам теряет -${m.self_dmg} HP)`;
-    case "attack_discard": return `${dmg} ур. (+6% Ярости Тане)`;
+    case "heavy": return `${dmg} урона, тяжёлый удар`;
+    case "multi": return `${dmg} урона ×${m.hits || 2} удара`;
+    case "buff": return `${dmg} урона и +${m.block} Щита себе`;
+    case "buff_atk": return `${dmg} урона и +${m.atk_up} АТК до конца боя`;
+    case "poison": return `${dmg} урона и +${m.poison} Яда` + (m.id === "chips" || m.id === "crunch_mic" ? " (лечение −50%!)" : "");
+    case "burn": return `+${m.block || 0} Щита, ${dmg} урона и Духота −${m.burn} HP/ход`;
+    case "lock": return `${dmg} урона и блокирует случайную карту на 1 ход`;
+    case "evade": return `+${m.block} Щита, ${dmg} урона и Уклонение (−40% от прямых атак)`;
+    case "pierce": return `${dmg} урона СКВОЗЬ половину Щита`;
+    case "steal_card": return `${dmg} урона, лечится на +10 HP и забирает 1 карту на след. ход`;
+    case "vulnerable": return `${dmg} урона и Слухи (+25% урона по герою на 2 хода)`;
+    case "drain": return `${dmg} урона, враг лечится на +${m.heal} HP`;
+    case "tax": return `${dmg} урона и следующая карта +1 ОД`;
+    case "choke": return `${dmg} урона и снимает 1 ОД на следующий ход!`;
+    case "buff_cheat": return `+${m.block} Щита и ${dmg} урона сквозь половину Щита`;
+    case "attack_self": return `${dmg} урона (сам теряет ${m.self_dmg} HP)`;
+    case "attack_discard": return `${dmg} урона и +6% Ярости герою`;
     default: return `${dmg} урона`;
   }
 }
@@ -454,12 +454,12 @@ function openEnemyModal(enemy, overrideStage = null, isCreepFlag = null) {
     ? ((enemy.isKent || enemy.isRaidKent) ? "КЕНТ ВЛАДОСОСА" : `РЕЙД · ФАЗА ${enemy.phaseNum || 1}/5`)
     : (isCr
       ? `ШЕСТЁРКА ЭТАПА ${stageNum}`
-      : `БОСС ${enemy.rating}/10 · ЭТАП ${stageNum}/${(CONFIG && CONFIG.bosses) ? CONFIG.bosses.length : 12}`);
+      : `БОСС · ${enemy.rating}/10 · ЭТАП ${stageNum}/${(CONFIG && CONFIG.bosses) ? CONFIG.bosses.length : 12}`);
   $("enemy-modal-avatar").src = enemy.avatar || "/game/assets/card_back.jpg";
   $("enemy-modal-name").textContent = enemy.name || "Враг";
   $("enemy-modal-sub").textContent = enemy.subtitle || "";
   $("enemy-modal-hp").textContent = enemy.hp !== undefined
-    ? `HP: ${enemy.hp} / ${enemy.max_hp}${enemy.block ? ` | Щит: ${enemy.block}` : ""}`
+    ? `HP: ${enemy.hp} / ${enemy.max_hp}${enemy.block ? ` · Щит: ${enemy.block}` : ""}`
     : `Макс. HP: ${enemy.max_hp}`;
   $("enemy-modal-trait").textContent = enemy.trait || "Коварный противник у подъезда.";
   $("enemy-modal-intro").textContent = enemy.intro || "";
@@ -776,7 +776,7 @@ async function openPlayerProfileModal(uid) {
   const modal = $("modal-player-profile");
   const body = $("player-prof-modal-body");
   if (!modal || !body || !uid) return;
-  body.innerHTML = `<div class="muted">Загрузка профиля...</div>`;
+  body.innerHTML = `<div class="muted">Загрузка профиля…</div>`;
   modal.classList.remove("hidden");
   const closeBtn = $("btn-close-player-prof");
   if (closeBtn) closeBtn.onclick = () => { sfx("click"); modal.classList.add("hidden"); };
@@ -1025,7 +1025,7 @@ function openForkScreen() {
     "Три дороги: элитная бригада, случайная история Дым'Ока или лагерь."
   );
   addForkChoice("a", "ПУТЬ А", "Элитная бригада", "Мини-босс со свитой → Редкий+ предмет и больше очков.", () => chooseForkPath("a"));
-  addForkChoice("b", "ПУТЬ Б", "История Дым'Ока", "Случайная ситуация: 2-3 выбора со своими последствиями.", () => chooseForkPath("b"));
+  addForkChoice("b", "ПУТЬ Б", "История Дым'Ока", "Случайная ситуация: 2–3 выбора со своими последствиями.", () => chooseForkPath("b"));
   addForkChoice("v", "ПУТЬ В", "Лагерь", "Полечиться 35% HP / убрать слабую карту / зарядить напарниц.", () => chooseForkPath("v"));
 }
 
@@ -1274,7 +1274,7 @@ function openTraderScreen() {
   renderForkModal(
     `ТОРГОВЕЦ · КРУГ ${e.cycle} · УЗЕЛ ${e.node + 1}/5`,
     "Полевой торговец",
-    `Талоны смены: ${e.tokens}. Мета-Тугрики не принимаем.`
+    `Талоны смены: ${e.tokens}. Тугрики тут не ходят — платим талонами.`
   );
   (endlessCfg().trader || []).forEach((t) => {
     const bought = (e.bought || []).includes(t.id);

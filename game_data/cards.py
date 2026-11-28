@@ -27,14 +27,14 @@ CARDS = {
         "type": "defense",
         "art": "/game/assets/cards/card_pen.jpg",
         "short_desc": "6 урона · +7 щит",
-        "desc": "6 урона, +7 Брони и снимает до 3 усиления атаки врага.",
+        "desc": "6 урона, +7 Щита и снимает до 3 усиления атаки врага.",
         "flavor": "Коронный бийский приговор любому нытью.",
         "starter": True,
         "copies": 2,
         "levels": [
-            {"dmg": 6, "block": 7, "atk_strip": 3, "rage": 7, "short_desc": "6 урона · +7 щит", "desc": "6 урона, +7 Брони и снимает до 3 усиления атаки врага."},
-            {"dmg": 8, "block": 9, "atk_strip": 4, "rage": 9, "short_desc": "8 урона · +9 щит", "desc": "8 урона, +9 Брони и снимает до 4 усиления атаки врага."},
-            {"dmg": 10, "block": 12, "atk_strip": 5, "rage": 11, "short_desc": "10 урона · +12 щит", "desc": "10 урона, +12 Брони и снимает до 5 усиления атаки врага!"}
+            {"dmg": 6, "block": 7, "atk_strip": 3, "rage": 7, "short_desc": "6 урона · +7 щит", "desc": "6 урона, +7 Щита и снимает до 3 усиления атаки врага."},
+            {"dmg": 8, "block": 9, "atk_strip": 4, "rage": 9, "short_desc": "8 урона · +9 щит", "desc": "8 урона, +9 Щита и снимает до 4 усиления атаки врага."},
+            {"dmg": 10, "block": 12, "atk_strip": 5, "rage": 11, "short_desc": "10 урона · +12 щит", "desc": "10 урона, +12 Щита и снимает до 5 усиления атаки врага!"}
         ]
     },
     "fact": {
@@ -44,14 +44,14 @@ CARDS = {
         "type": "attack",
         "art": "/game/assets/cards/card_fact.jpg",
         "short_desc": "5 пробив · +1 ОД",
-        "desc": "5 урона сквозь броню. Если у врага <=50% HP: +1 ОД и +60% к Криту на след. удар.",
+        "desc": "5 урона сквозь Щит. Если у врага ≤50% HP: +1 ОД и +60% к Криту на след. удар.",
         "flavor": "Коротко, сухо и не поспоришь.",
         "starter": True,
         "copies": 2,
         "levels": [
-            {"dmg": 5, "energy": 1, "hp_pct": 0.50, "crit_next": 0.60, "short_desc": "5 пробив · +1 ОД · +60% крит", "desc": "5 урона сквозь броню. Если у врага <=50% HP: +1 ОД и +60% к Криту на след. удар!"},
-            {"dmg": 7, "energy": 1, "hp_pct": 0.55, "crit_next": 0.75, "short_desc": "7 пробив · +1 ОД · +75% крит", "desc": "7 урона сквозь броню. Если у врага <=55% HP: +1 ОД и +75% к Криту на след. удар!"},
-            {"dmg": 9, "energy": 1, "hp_pct": 0.60, "crit_next": 1.00, "short_desc": "9 пробив · +1 ОД · 100% крит", "desc": "9 урона сквозь броню. Если у врага <=60% HP: +1 ОД и след. удар 100% КРИТ!"}
+            {"dmg": 5, "energy": 1, "hp_pct": 0.50, "crit_next": 0.60, "short_desc": "5 пробив · +1 ОД · +60% крит", "desc": "5 урона сквозь Щит. Если у врага ≤50% HP: +1 ОД и +60% к Криту на след. удар!"},
+            {"dmg": 7, "energy": 1, "hp_pct": 0.55, "crit_next": 0.75, "short_desc": "7 пробив · +1 ОД · +75% крит", "desc": "7 урона сквозь Щит. Если у врага ≤55% HP: +1 ОД и +75% к Криту на след. удар!"},
+            {"dmg": 9, "energy": 1, "hp_pct": 0.60, "crit_next": 1.00, "short_desc": "9 пробив · +1 ОД · 100% крит", "desc": "9 урона сквозь Щит. Если у врага ≤60% HP: +1 ОД и след. удар 100% КРИТ!"}
         ]
     },
     "tarelochnitsa": {
@@ -78,14 +78,14 @@ CARDS = {
         "type": "tactic",
         "art": "/game/assets/cards/card_numbers.jpg",
         "short_desc": "Кража щита · 9 урона",
-        "desc": "Крадёт всю броню врага себе, ещё +5 Брони и 9 урона.",
+        "desc": "Крадёт весь Щит врага себе, ещё +5 Щита и 9 урона.",
         "flavor": "«Вчера у Дениса номера с машины спиздила и спрятала)))»",
         "starter": True,
         "copies": 1,
         "levels": [
-            {"dmg": 9, "block": 5, "short_desc": "Кража щита · 9 урона", "desc": "Крадёт всю броню врага себе, ещё +5 Брони и 9 урона."},
-            {"dmg": 11, "block": 7, "short_desc": "Кража+7 · 11 урона", "desc": "Крадёт всю броню врага себе, ещё +7 Брони и 11 урона."},
-            {"dmg": 14, "block": 10, "short_desc": "Кража+10 · 14 урона", "desc": "Крадёт всю броню врага себе, ещё +10 Брони и 14 урона!"}
+            {"dmg": 9, "block": 5, "short_desc": "Кража щита · 9 урона", "desc": "Крадёт весь Щит врага себе, ещё +5 Щита и 9 урона."},
+            {"dmg": 11, "block": 7, "short_desc": "Кража+7 · 11 урона", "desc": "Крадёт весь Щит врага себе, ещё +7 Щита и 11 урона."},
+            {"dmg": 14, "block": 10, "short_desc": "Кража+10 · 14 урона", "desc": "Крадёт весь Щит врага себе, ещё +10 Щита и 14 урона!"}
         ]
     },
     "balms_6": {
@@ -112,14 +112,14 @@ CARDS = {
         "type": "support",
         "art": "/game/assets/cards/card_truecrime.jpg",
         "short_desc": "+4 HP · +5 щит · +20% крит",
-        "desc": "+4 HP, +5 Брони, +12% Ярости и +20% к шансу Крита на 2 хода.",
+        "desc": "+4 HP, +5 Щита, +12% Ярости и +20% к шансу Крита на 2 хода.",
         "flavor": "Книга про мумии успокаивает нервы лучше валерьянки.",
         "starter": True,
         "copies": 1,
         "levels": [
-            {"heal": 4, "block": 5, "rage": 12, "crit_turns": 2, "short_desc": "+4 HP · +5 щит · +20% крит", "desc": "+4 HP, +5 Брони, +12% Ярости и +20% к шансу Крита на 2 хода."},
-            {"heal": 6, "block": 7, "rage": 15, "crit_turns": 2, "short_desc": "+6 HP · +7 щит · +20% крит", "desc": "+6 HP, +7 Брони, +15% Ярости и +20% к шансу Крита на 2 хода."},
-            {"heal": 8, "block": 9, "rage": 18, "crit_turns": 3, "short_desc": "+8 HP · +9 щит · +20% крит", "desc": "+8 HP, +9 Брони, +18% Ярости и +20% к шансу Крита на 3 хода!"}
+            {"heal": 4, "block": 5, "rage": 12, "crit_turns": 2, "short_desc": "+4 HP · +5 щит · +20% крит", "desc": "+4 HP, +5 Щита, +12% Ярости и +20% к шансу Крита на 2 хода."},
+            {"heal": 6, "block": 7, "rage": 15, "crit_turns": 2, "short_desc": "+6 HP · +7 щит · +20% крит", "desc": "+6 HP, +7 Щита, +15% Ярости и +20% к шансу Крита на 2 хода."},
+            {"heal": 8, "block": 9, "rage": 18, "crit_turns": 3, "short_desc": "+8 HP · +9 щит · +20% крит", "desc": "+8 HP, +9 Щита, +18% Ярости и +20% к шансу Крита на 3 хода!"}
         ]
     },
     # Карты наград после побед
@@ -130,14 +130,14 @@ CARDS = {
         "type": "support",
         "art": "/game/assets/cards/card_vape.jpg",
         "short_desc": "+8 щит · +4 HP · +1к",
-        "desc": "+8 Брони, +4 HP и добор 1 карты. План 22к выполнен!",
+        "desc": "+8 Щита, +4 HP и добор 1 карты. План 22к выполнен!",
         "flavor": "«Вместо Игнайта попробуй Инфлейв»",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"block": 8, "heal": 4, "draw": 1, "short_desc": "+8 щит · +4 HP · +1к", "desc": "+8 Брони, +4 HP и добор 1 карты. План 22к выполнен!"},
-            {"block": 10, "heal": 6, "draw": 1, "short_desc": "+10 щит · +6 HP · +1к", "desc": "+10 Брони, +6 HP и добор 1 карты!"},
-            {"block": 13, "heal": 8, "draw": 2, "short_desc": "+13 щит · +8 HP · +2к", "desc": "+13 Брони, +8 HP и добор 2 карт!"}
+            {"block": 8, "heal": 4, "draw": 1, "short_desc": "+8 щит · +4 HP · +1к", "desc": "+8 Щита, +4 HP и добор 1 карты. План 22к выполнен!"},
+            {"block": 10, "heal": 6, "draw": 1, "short_desc": "+10 щит · +6 HP · +1к", "desc": "+10 Щита, +6 HP и добор 1 карты!"},
+            {"block": 13, "heal": 8, "draw": 2, "short_desc": "+13 щит · +8 HP · +2к", "desc": "+13 Щита, +8 HP и добор 2 карт!"}
         ]
     },
     "threat_contract": {
@@ -165,14 +165,14 @@ CARDS = {
         "exhaust": True,
         "art": "/game/assets/cards/card_bar.jpg",
         "short_desc": "11 урона · +2 ОД · 1/бой",
-        "desc": "11 урона, себе -7 HP, +2 Энергии и +20% Ярости! (Сгорает до конца боя)",
+        "desc": "11 урона, себе -7 HP, +2 ОД и +20% Ярости! (1 раз за бой)",
         "flavor": "«Губу разъебала, зато весело было ХАХАХА»",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"dmg": 11, "self_dmg": 7, "energy": 2, "rage": 20, "short_desc": "11 урона · +2 ОД · 1/бой", "desc": "11 урона, себе -7 HP, +2 Энергии и +20% Ярости! (1 раз за бой)"},
-            {"dmg": 14, "self_dmg": 6, "energy": 2, "rage": 24, "short_desc": "14 урона · +2 ОД · 1/бой", "desc": "14 урона, себе -6 HP, +2 Энергии и +24% Ярости! (1 раз за бой)"},
-            {"dmg": 18, "self_dmg": 5, "energy": 2, "rage": 28, "short_desc": "18 урона · +2 ОД · 1/бой", "desc": "18 урона, себе -5 HP, +2 Энергии и +28% Ярости! (1 раз за бой)"}
+            {"dmg": 11, "self_dmg": 7, "energy": 2, "rage": 20, "short_desc": "11 урона · +2 ОД · 1/бой", "desc": "11 урона, себе -7 HP, +2 ОД и +20% Ярости! (1 раз за бой)"},
+            {"dmg": 14, "self_dmg": 6, "energy": 2, "rage": 24, "short_desc": "14 урона · +2 ОД · 1/бой", "desc": "14 урона, себе -6 HP, +2 ОД и +24% Ярости! (1 раз за бой)"},
+            {"dmg": 18, "self_dmg": 5, "energy": 2, "rage": 28, "short_desc": "18 урона · +2 ОД · 1/бой", "desc": "18 урона, себе -5 HP, +2 ОД и +28% Ярости! (1 раз за бой)"}
         ]
     },
     "poop_stamp": {
@@ -199,14 +199,14 @@ CARDS = {
         "type": "defense",
         "art": "/game/assets/cards/card_pen.jpg",
         "short_desc": "+12 щит · чистка",
-        "desc": "+12 Брони, снимает все дебаффы и добирает 1 карту.",
+        "desc": "+12 Щита, снимает все дебаффы и добирает 1 карту.",
         "flavor": "«Мне похуй. Так оно и есть.»",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"block": 12, "draw": 1, "rage": 0, "short_desc": "+12 щит · чистка", "desc": "+12 Брони, снимает все дебаффы и добирает 1 карту."},
-            {"block": 16, "draw": 1, "rage": 5, "short_desc": "+16 щит · +1к · чист.", "desc": "+16 Брони, снимает все дебаффы, +1 карта и +5% Ярости."},
-            {"block": 20, "draw": 2, "rage": 10, "short_desc": "+20 щит · +2к · чист.", "desc": "+20 Брони, снимает все дебаффы, +2 карты и +10% Ярости!"}
+            {"block": 12, "draw": 1, "rage": 0, "short_desc": "+12 щит · чистка", "desc": "+12 Щита, снимает все дебаффы и добирает 1 карту."},
+            {"block": 16, "draw": 1, "rage": 5, "short_desc": "+16 щит · +1к · чист.", "desc": "+16 Щита, снимает все дебаффы, +1 карта и +5% Ярости."},
+            {"block": 20, "draw": 2, "rage": 10, "short_desc": "+20 щит · +2к · чист.", "desc": "+20 Щита, снимает все дебаффы, +2 карты и +10% Ярости!"}
         ]
     },
     # Карты поддержки (ХП, Щит, Крит)
@@ -217,14 +217,14 @@ CARDS = {
         "type": "support",
         "art": "/game/assets/cards/card_tea.jpg",
         "short_desc": "+7 HP · +4 щит",
-        "desc": "Поддержка: +7 HP Выдержки и +4 Брони.",
+        "desc": "Поддержка: +7 HP и +4 Щита.",
         "flavor": "Тёплый чай на кухне на Немировича 147.",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"heal": 7, "block": 4, "short_desc": "+7 HP · +4 щит", "desc": "Поддержка: +7 HP Выдержки и +4 Брони."},
-            {"heal": 10, "block": 6, "short_desc": "+10 HP · +6 щит", "desc": "Поддержка: +10 HP Выдержки и +6 Брони."},
-            {"heal": 13, "block": 8, "short_desc": "+13 HP · +8 щит", "desc": "Поддержка: +13 HP Выдержки и +8 Брони!"}
+            {"heal": 7, "block": 4, "short_desc": "+7 HP · +4 щит", "desc": "Поддержка: +7 HP и +4 Щита."},
+            {"heal": 10, "block": 6, "short_desc": "+10 HP · +6 щит", "desc": "Поддержка: +10 HP и +6 Щита."},
+            {"heal": 13, "block": 8, "short_desc": "+13 HP · +8 щит", "desc": "Поддержка: +13 HP и +8 Щита!"}
         ]
     },
     "support_makeup": {
@@ -234,14 +234,14 @@ CARDS = {
         "type": "support",
         "art": "/game/assets/cards/card_makeup.jpg",
         "short_desc": "+6 щит · +20% крит",
-        "desc": "Поддержка: +6 Брони, +20% к Криту на 2 хода и +10% Ярости.",
+        "desc": "Поддержка: +6 Щита, +20% к Криту на 2 хода и +10% Ярости.",
         "flavor": "Стрелки ровные — нервы стальные.",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"block": 6, "crit_turns": 2, "rage": 10, "short_desc": "+6 щит · +20% крит", "desc": "Поддержка: +6 Брони, +20% к Криту на 2 хода и +10% Ярости."},
-            {"block": 8, "crit_turns": 2, "rage": 12, "short_desc": "+8 щит · +20% крит", "desc": "Поддержка: +8 Брони, +20% к Криту на 2 хода и +12% Ярости."},
-            {"block": 11, "crit_turns": 3, "rage": 15, "short_desc": "+11 щит · +20% крит", "desc": "Поддержка: +11 Брони, +20% к Криту на 3 хода и +15% Ярости!"}
+            {"block": 6, "crit_turns": 2, "rage": 10, "short_desc": "+6 щит · +20% крит", "desc": "Поддержка: +6 Щита, +20% к Криту на 2 хода и +10% Ярости."},
+            {"block": 8, "crit_turns": 2, "rage": 12, "short_desc": "+8 щит · +20% крит", "desc": "Поддержка: +8 Щита, +20% к Криту на 2 хода и +12% Ярости."},
+            {"block": 11, "crit_turns": 3, "rage": 15, "short_desc": "+11 щит · +20% крит", "desc": "Поддержка: +11 Щита, +20% к Криту на 3 хода и +15% Ярости!"}
         ]
     },
     "support_pep_talk": {
@@ -252,14 +252,14 @@ CARDS = {
         "exhaust": True,
         "art": "/game/assets/cards/card_pep_talk.jpg",
         "short_desc": "+5 щит · +4 HP · 1/бой",
-        "desc": "Поддержка: +5 Брони, +4 HP, +20% к Криту на 2 хода и +1 карта (1 раз за бой).",
+        "desc": "Поддержка: +5 Щита, +4 HP, +20% к Криту на 2 хода и +1 карта (1 раз за бой).",
         "flavor": "Лиза и Рита всегда на подхвате.",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"block": 5, "heal": 4, "crit_turns": 2, "draw": 1, "short_desc": "+5 щит · +4 HP · 1/бой", "desc": "Поддержка: +5 Брони, +4 HP, +20% к Криту на 2 хода и +1 карта (1 раз за бой)."},
-            {"block": 7, "heal": 6, "crit_turns": 2, "draw": 1, "short_desc": "+7 щит · +6 HP · 1/бой", "desc": "Поддержка: +7 Брони, +6 HP, +20% к Криту на 2 хода и +1 карта (1 раз за бой)."},
-            {"block": 10, "heal": 8, "crit_turns": 3, "draw": 1, "short_desc": "+10 щит · +8 HP · 1/бой", "desc": "Поддержка: +10 Брони, +8 HP, +20% к Криту на 3 хода и +1 карта (1 раз за бой)!"}
+            {"block": 5, "heal": 4, "crit_turns": 2, "draw": 1, "short_desc": "+5 щит · +4 HP · 1/бой", "desc": "Поддержка: +5 Щита, +4 HP, +20% к Криту на 2 хода и +1 карта (1 раз за бой)."},
+            {"block": 7, "heal": 6, "crit_turns": 2, "draw": 1, "short_desc": "+7 щит · +6 HP · 1/бой", "desc": "Поддержка: +7 Щита, +6 HP, +20% к Криту на 2 хода и +1 карта (1 раз за бой)."},
+            {"block": 10, "heal": 8, "crit_turns": 3, "draw": 1, "short_desc": "+10 щит · +8 HP · 1/бой", "desc": "Поддержка: +10 Щита, +8 HP, +20% к Криту на 3 хода и +1 карта (1 раз за бой)!"}
         ]
     },
     # 10 новых обычных карт (итого 25 обычных + 5 легендарных = 30 карт)
@@ -304,14 +304,14 @@ CARDS = {
         "type": "attack",
         "art": "/game/assets/cards/card_kitchen_knife.jpg",
         "short_desc": "9 пробив · +15% крит",
-        "desc": "9 урона сквозь броню (+15% к шансу Крита).",
+        "desc": "9 урона сквозь Щит (+15% к шансу Крита).",
         "flavor": "Просто резала колбасу, но взгляд выразительный.",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"dmg": 9, "crit": 0.15, "short_desc": "9 пробив · +15% крит", "desc": "9 урона сквозь броню (+15% к шансу Крита)."},
-            {"dmg": 12, "crit": 0.20, "short_desc": "12 пробив · +20% крит", "desc": "12 урона сквозь броню (+20% к шансу Крита)."},
-            {"dmg": 16, "crit": 0.25, "short_desc": "16 пробив · +25% крит", "desc": "16 урона сквозь броню (+25% к шансу Крита)!"}
+            {"dmg": 9, "crit": 0.15, "short_desc": "9 пробив · +15% крит", "desc": "9 урона сквозь Щит (+15% к шансу Крита)."},
+            {"dmg": 12, "crit": 0.20, "short_desc": "12 пробив · +20% крит", "desc": "12 урона сквозь Щит (+20% к шансу Крита)."},
+            {"dmg": 16, "crit": 0.25, "short_desc": "16 пробив · +25% крит", "desc": "16 урона сквозь Щит (+25% к шансу Крита)!"}
         ]
     },
     "pelmeni_night": {
@@ -322,14 +322,14 @@ CARDS = {
         "exhaust": True,
         "art": "/game/assets/cards/card_pelmeni.jpg",
         "short_desc": "+8 HP · +1 ОД · 1/бой",
-        "desc": "Поддержка: +8 HP и +1 Энергии (1 раз за бой).",
+        "desc": "Поддержка: +8 HP и +1 ОД (1 раз за бой).",
         "flavor": "Со сметаной в два часа ночи — чистое топливо.",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"heal": 8, "energy": 1, "short_desc": "+8 HP · +1 ОД · 1/бой", "desc": "Поддержка: +8 HP и +1 Энергии (1 раз за бой)."},
-            {"heal": 11, "energy": 1, "short_desc": "+11 HP · +1 ОД · 1/бой", "desc": "Поддержка: +11 HP и +1 Энергии (1 раз за бой)."},
-            {"heal": 14, "energy": 2, "short_desc": "+14 HP · +2 ОД · 1/бой", "desc": "Поддержка: +14 HP и +2 Энергии (1 раз за бой)!"}
+            {"heal": 8, "energy": 1, "short_desc": "+8 HP · +1 ОД · 1/бой", "desc": "Поддержка: +8 HP и +1 ОД (1 раз за бой)."},
+            {"heal": 11, "energy": 1, "short_desc": "+11 HP · +1 ОД · 1/бой", "desc": "Поддержка: +11 HP и +1 ОД (1 раз за бой)."},
+            {"heal": 14, "energy": 2, "short_desc": "+14 HP · +2 ОД · 1/бой", "desc": "Поддержка: +14 HP и +2 ОД (1 раз за бой)!"}
         ]
     },
     "iron_nerves": {
@@ -339,14 +339,14 @@ CARDS = {
         "type": "defense",
         "art": "/game/assets/cards/card_iron_nerves.jpg",
         "short_desc": "+11 щит · отраж.",
-        "desc": "+11 Брони и Отражение 50% урона на 1 ход.",
+        "desc": "+11 Щита и Отражение 50% урона на 1 ход.",
         "flavor": "«Говори-говори, я тебя вообще не слышу».",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"block": 11, "reflect": 1, "short_desc": "+11 щит · отраж.", "desc": "+11 Брони и Отражение 50% урона на 1 ход."},
-            {"block": 15, "reflect": 1, "short_desc": "+15 щит · отраж.", "desc": "+15 Брони и Отражение 50% урона на 1 ход."},
-            {"block": 19, "reflect": 2, "short_desc": "+19 щит · 2х отраж.", "desc": "+19 Брони и Отражение 50% урона на 2 хода!"}
+            {"block": 11, "reflect": 1, "short_desc": "+11 щит · отраж.", "desc": "+11 Щита и Отражение 50% урона на 1 ход."},
+            {"block": 15, "reflect": 1, "short_desc": "+15 щит · отраж.", "desc": "+15 Щита и Отражение 50% урона на 1 ход."},
+            {"block": 19, "reflect": 2, "short_desc": "+19 щит · 2х отраж.", "desc": "+19 Щита и Отражение 50% урона на 2 хода!"}
         ]
     },
     "blacklist_ban": {
@@ -356,14 +356,14 @@ CARDS = {
         "type": "control",
         "art": "/game/assets/cards/card_blacklist.jpg",
         "short_desc": "Снос щита · +3 щит",
-        "desc": "Снимает 60% щита врага и даёт +3 Брони Тане.",
+        "desc": "Снимает 60% щита врага и даёт +3 Щита Тане.",
         "flavor": "Кнопка «Заблокировать» решает половину проблем.",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"strip_pct": 0.60, "block": 3, "short_desc": "Снос 60% щита · +3 щит", "desc": "Снимает 60% щита врага и даёт +3 Брони Тане."},
-            {"strip_pct": 0.80, "block": 5, "short_desc": "Снос 80% щита · +5 щит", "desc": "Снимает 80% щита врага и даёт +5 Брони Тане."},
-            {"strip_pct": 1.00, "block": 8, "short_desc": "Снос 100% щита · +8 щит", "desc": "Сносит весь щит врага и даёт +8 Брони Тане!"}
+            {"strip_pct": 0.60, "block": 3, "short_desc": "Снос 60% щита · +3 щит", "desc": "Снимает 60% щита врага и даёт +3 Щита Тане."},
+            {"strip_pct": 0.80, "block": 5, "short_desc": "Снос 80% щита · +5 щит", "desc": "Снимает 80% щита врага и даёт +5 Щита Тане."},
+            {"strip_pct": 1.00, "block": 8, "short_desc": "Снос 100% щита · +8 щит", "desc": "Сносит весь щит врага и даёт +8 Щита Тане!"}
         ]
     },
     "energy_coffee": {
@@ -391,14 +391,14 @@ CARDS = {
         "type": "tactic",
         "art": "/game/assets/cards/card_rewind.jpg",
         "short_desc": "+7 щит · +1к · +20% крит",
-        "desc": "Поддержка: +7 Брони, +1 карта и +20% к Криту на 2 хода.",
+        "desc": "Поддержка: +7 Щита, +1 карта и +20% к Криту на 2 хода.",
         "flavor": "Карандашом перемотала кассету — можно драться дальше.",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"block": 7, "draw": 1, "crit_turns": 2, "short_desc": "+7 щит · +1к · +20% крит", "desc": "Поддержка: +7 Брони, +1 карта и +20% к Криту на 2 хода."},
-            {"block": 10, "draw": 2, "crit_turns": 2, "short_desc": "+10 щит · +2к · крит", "desc": "Поддержка: +10 Брони, +2 карты и +20% к Криту на 2 хода."},
-            {"block": 13, "draw": 2, "crit_turns": 3, "short_desc": "+13 щит · +2к · крит", "desc": "Поддержка: +13 Брони, +2 карты и +20% к Криту на 3 хода!"}
+            {"block": 7, "draw": 1, "crit_turns": 2, "short_desc": "+7 щит · +1к · +20% крит", "desc": "Поддержка: +7 Щита, +1 карта и +20% к Криту на 2 хода."},
+            {"block": 10, "draw": 2, "crit_turns": 2, "short_desc": "+10 щит · +2к · крит", "desc": "Поддержка: +10 Щита, +2 карты и +20% к Криту на 2 хода."},
+            {"block": 13, "draw": 2, "crit_turns": 3, "short_desc": "+13 щит · +2к · крит", "desc": "Поддержка: +13 Щита, +2 карты и +20% к Криту на 3 хода!"}
         ]
     },
     "biysk_fist": {
@@ -445,12 +445,12 @@ CARDS = {
         "cooldown": 5,
         "art": "/game/assets/cards/card_leg_queen.jpg",
         "short_desc": "ЛЕГЕНДА · 30 пробив · КД 5",
-        "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 30 урона сквозь броню (100% КРИТ!), +14 Брони и +25% Ярости.",
+        "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 30 урона сквозь Щит (100% КРИТ!), +14 Щита и +25% Ярости.",
         "flavor": "Весь двор знает, кто тут главная.",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"dmg": 30, "block": 14, "rage": 25, "short_desc": "ЛЕГЕНДА · 30 пробив · КД 5", "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 30 урона сквозь броню (100% КРИТ!), +14 Брони и +25% Ярости."}
+            {"dmg": 30, "block": 14, "rage": 25, "short_desc": "ЛЕГЕНДА · 30 пробив · КД 5", "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 30 урона сквозь Щит (100% КРИТ!), +14 Щита и +25% Ярости."}
         ]
     },
     "leg_venereal_storm": {
@@ -462,12 +462,12 @@ CARDS = {
         "cooldown": 5,
         "art": "/game/assets/cards/card_leg_bouquet.jpg",
         "short_desc": "ЛЕГЕНДА · +10 Яд · КД 5",
-        "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 16 чистого ур., +10 Яда, -35% АТК и Уязвимость на 2 хода.",
+        "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 16 чистого урона, +10 Яда, -35% АТК и Уязвимость на 2 хода.",
         "flavor": "Эпидемия кринжа накрывает подъезд.",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"dmg": 16, "poison": 10, "weak": 2, "vuln": 2, "short_desc": "ЛЕГЕНДА · +10 Яд · КД 5", "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 16 чистого ур., +10 Яда, -35% АТК и Уязвимость на 2 хода."}
+            {"dmg": 16, "poison": 10, "weak": 2, "vuln": 2, "short_desc": "ЛЕГЕНДА · +10 Яд · КД 5", "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 16 чистого урона, +10 Яда, -35% АТК и Уязвимость на 2 хода."}
         ]
     },
     "leg_grandma_bat": {
@@ -479,12 +479,12 @@ CARDS = {
         "cooldown": 5,
         "art": "/game/assets/cards/card_leg_bat.jpg",
         "short_desc": "ЛЕГЕНДА · 26 урона+СТАН · КД 5",
-        "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 26 урона сквозь броню, 100% СТАН на 1 ход и обнуляет бонус АТК врага.",
+        "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 26 урона сквозь Щит, 100% СТАН на 1 ход и обнуляет бонус АТК врага.",
         "flavor": "Реликвия, пережившая все девяностые.",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"dmg": 26, "short_desc": "ЛЕГЕНДА · 26 урона+СТАН · КД 5", "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 26 урона сквозь броню, 100% СТАН на 1 ход и обнуляет бонус АТК врага."}
+            {"dmg": 26, "short_desc": "ЛЕГЕНДА · 26 урона+СТАН · КД 5", "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): 26 урона сквозь Щит, 100% СТАН на 1 ход и обнуляет бонус АТК врага."}
         ]
     },
     "leg_iron_sisterhood": {
@@ -496,12 +496,12 @@ CARDS = {
         "cooldown": 5,
         "art": "/game/assets/cards/card_leg_sisters.jpg",
         "short_desc": "ЛЕГЕНДА · +20 HP · +18 щит",
-        "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): +20 HP, +18 Брони, снимает ВСЕ дебаффы и +1 ОД.",
+        "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): +20 HP, +18 Щита, снимает ВСЕ дебаффы и +1 ОД.",
         "flavor": "Таня, Лиза и Рита — непробиваемое трио.",
         "starter": False,
         "copies": 1,
         "levels": [
-            {"heal": 20, "block": 18, "energy": 1, "short_desc": "ЛЕГЕНДА · +20 HP · +18 щит", "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): +20 HP, +18 Брони, снимает ВСЕ дебаффы и +1 ОД."}
+            {"heal": 20, "block": 18, "energy": 1, "short_desc": "ЛЕГЕНДА · +20 HP · +18 щит", "desc": "ЛЕГЕНДАРНАЯ (КД 5 х.): +20 HP, +18 Щита, снимает ВСЕ дебаффы и +1 ОД."}
         ]
     },
     "leg_vhs_glitch": {
@@ -555,7 +555,7 @@ _NEW_CARDS = {
         "type": "summon",
         "rarity": "common",
         "art": "/game/assets/cards/card_stazher_karaulnoy.png",
-        "short_desc": "Призыв 3/10",
+        "short_desc": "Суммон 3/10",
         "desc": "Призывает Стажёра (3 АТК / 10 HP): бьёт в конце хода.",
         "starter": False,
         "copies": 1,
@@ -582,7 +582,7 @@ _NEW_CARDS = {
         "rarity": "common",
         "art": "/game/assets/cards/card_tyson_bez_skidki.png",
         "short_desc": "4 урона · Ожог 4",
-        "desc": "4 урона и Ожог 4: 4 ур./ход 2 хода, сначала выжигает Щит врага.",
+        "desc": "4 урона и Ожог 4: 4 урона/ход 2 хода, сначала выжигает Щит врага.",
         "starter": False,
         "copies": 1,
         "levels": [{"dmg": 4, "burn": 4}],
@@ -623,7 +623,7 @@ _NEW_CARDS = {
         "cooldown": 2,
         "art": "/game/assets/cards/card_soniki_5_layt.png",
         "short_desc": "+1 ОД · +1 карта · КД 2",
-        "desc": "+1 ОД на карты атаки/токсика и добор 1 карты.",
+        "desc": "+1 ОД и добор 1 карты.",
         "starter": False,
         "copies": 1,
         "levels": [{"energy": 1, "draw": 1}],
@@ -663,8 +663,8 @@ _NEW_CARDS = {
         "rarity": "rare",
         "cooldown": 2,
         "art": "/game/assets/cards/card_korobki_na_priyomke.png",
-        "short_desc": "Призыв 1/18 · таунт",
-        "desc": "Призывает Баррикаду коробок (1 АТК / 18 HP) с Провокацией.",
+        "short_desc": "Суммон 1/18 · таунт",
+        "desc": "Призывает Баррикаду коробок (1 АТК / 18 HP) с Таунтом.",
         "starter": False,
         "copies": 1,
         "levels": [{"summon": {"id": "boxes", "name": "Баррикада коробок", "atk": 1, "hp": 18, "tags": ["taunt"]}}],
@@ -678,7 +678,7 @@ _NEW_CARDS = {
         "cooldown": 2,
         "art": "/game/assets/cards/card_kasik_ok_opta.png",
         "short_desc": "6 урона · Ожог 5",
-        "desc": "6 урона и Ожог 5 (5 ур./ход, выжигает Щит); если у врага есть Щит — Ожог 7.",
+        "desc": "6 урона и Ожог 5 (5 урона/ход, выжигает Щит); если у врага есть Щит — Ожог 7.",
         "flavor": "«Опт — это когда берёшь ящик, а платишь как за полтора».",
         "starter": False,
         "copies": 1,
@@ -697,7 +697,7 @@ _NEW_CARDS = {
         "cooldown": 3,
         "art": "/game/assets/cards/card_marshrutka_na_pokrovku.png",
         "short_desc": "+2 карты · -2 КД",
-        "desc": "Добирает 2 карты и снижает КД одной карты в руке на -2.",
+        "desc": "Добирает 2 карты и снижает КД одной карты в руке на 2.",
         "starter": False,
         "copies": 1,
         "levels": [{"draw": 2, "cd_reduce": 2}],
@@ -772,8 +772,8 @@ _NEW_CARDS = {
         "rarity": "rare",
         "cooldown": 3,
         "art": "/game/assets/cards/card_zapas_na_sayany.png",
-        "short_desc": "+10 брони · не сгорает",
-        "desc": "Копит 10 брони на следующий ход (броня не сгорает).",
+        "short_desc": "+10 щита · не сгорает",
+        "desc": "Даёт 10 Щита, который не сгорает в конце хода.",
         "starter": False,
         "copies": 1,
         "levels": [{"block": 10, "block_retain": True}],
@@ -786,7 +786,7 @@ _NEW_CARDS = {
         "rarity": "rare",
         "cooldown": 2,
         "art": "/game/assets/cards/card_ukurok_na_krylce.png",
-        "short_desc": "Призыв 5/14 · яд",
+        "short_desc": "Суммон 5/14 · яд",
         "desc": "Призывает Укурка (5 АТК / 14 HP): +2 Яда при атаке.",
         "starter": False,
         "copies": 1,
@@ -800,7 +800,7 @@ _NEW_CARDS = {
         "rarity": "rare",
         "cooldown": 3,
         "art": "/game/assets/cards/card_krivaya_reviziya.png",
-        "short_desc": "Ожог x2",
+        "short_desc": "Ожог ×2",
         "desc": "Удваивает урон Ожога (и обновляет длительность) или перекидывает 50% Ожога в Яд.",
         "starter": False,
         "copies": 1,
@@ -828,7 +828,7 @@ _NEW_CARDS = {
         "rarity": "epic",
         "cooldown": 4,
         "art": "/game/assets/cards/card_pirat_ilya_156.png",
-        "short_desc": "Призыв 9/16 · кража щита",
+        "short_desc": "Суммон 9/16 · кража щита",
         "desc": "Призывает Пирата Илью (9 АТК / 16 HP): крадёт 4 щита врага при атаке.",
         "starter": False,
         "copies": 1,
@@ -843,7 +843,7 @@ _NEW_CARDS = {
         "cooldown": 4,
         "art": "/game/assets/cards/card_vnezapnyy_audit_kkt.png",
         "short_desc": "Сброс АТК · 6 штрафа",
-        "desc": "Сбивает 100% АТК баффов, вешает 6 Штрафа и -35% АТК на 2 х.",
+        "desc": "Снимает все баффы АТК, вешает 6 Штрафа и -35% АТК на 2 х.",
         "starter": False,
         "copies": 1,
         "levels": [{"atk_strip_total": True, "penalty": 6, "weak": 2}],
@@ -856,7 +856,7 @@ _NEW_CARDS = {
         "rarity": "epic",
         "cooldown": 4,
         "art": "/game/assets/cards/card_ohrana_iz_discoveri.png",
-        "short_desc": "Призыв 6/24 · таунт",
+        "short_desc": "Суммон 6/24 · таунт",
         "desc": "Призывает Охранника (6 АТК / 24 HP) с Таунтом и отдачей 4 урона.",
         "starter": False,
         "copies": 1,
@@ -885,7 +885,7 @@ _NEW_CARDS = {
         "cooldown": 4,
         "art": "/game/assets/cards/card_uvolitsya_po_tihomu.png",
         "short_desc": "Уклон · -2 КД · +2 карты",
-        "desc": "Уклон на 1 удар, откат 2 КД и добор 2 карт.",
+        "desc": "Уклон на 1 удар, -2 КД и добор 2 карт.",
         "starter": False,
         "copies": 1,
         "levels": [{"evade": 1, "cd_reduce_all": 2, "draw": 2}],
@@ -898,8 +898,8 @@ _NEW_CARDS = {
         "rarity": "epic",
         "cooldown": 3,
         "art": "/game/assets/cards/card_patchout_zhirlione.png",
-        "short_desc": "22 пробив · повтор 50%",
-        "desc": "22 пробивного урона; если сыграна синергия — повтор удара на 50%.",
+        "short_desc": "22 пробив · 50% повтор",
+        "desc": "22 пробивного урона; если сыграна синергия — с шансом 50% бьёт повторно.",
         "starter": False,
         "copies": 1,
         "levels": [{"dmg": 22, "pierce": True, "repeat_if_synergy": 0.5}],
@@ -941,7 +941,7 @@ _NEW_CARDS = {
         "cooldown": 5,
         "art": "/game/assets/cards/card_leg_dvuhmetrovoe_odeyalo.png",
         "short_desc": "ЛЕГЕНДА · +30 щита · +15 HP",
-        "desc": "+30 Щита, +15 HP, иммунитет к дебаффам 2 х.; броня не сгорает.",
+        "desc": "+30 Щита, +15 HP, иммунитет к дебаффам 2 х.; щит не сгорает.",
         "starter": False,
         "copies": 1,
         "levels": [{"block": 30, "heal": 15, "debuff_immune": 2, "block_retain": True}],
@@ -954,7 +954,7 @@ _NEW_CARDS = {
         "rarity": "legendary",
         "cooldown": 5,
         "art": "/game/assets/cards/card_leg_razgrom_vitriny.png",
-        "short_desc": "ЛЕГЕНДА · 4x10 крит · стан",
+        "short_desc": "ЛЕГЕНДА · 4 удара по 10 · стан",
         "desc": "4 критовых удара по 10, гарантированный Стан и +25% Ярости.",
         "starter": False,
         "copies": 1,
@@ -968,8 +968,8 @@ _NEW_CARDS = {
         "rarity": "legendary",
         "cooldown": 5,
         "art": "/game/assets/cards/card_leg_chumnoy_prigovor.png",
-        "short_desc": "ЛЕГЕНДА · Ожог 14 · тик дотов x2",
-        "desc": "Ожог 14 (14 ур./ход, выжигает Щит) и мгновенный двойной тик всех дотов.",
+        "short_desc": "ЛЕГЕНДА · Ожог 14 · тик ДоТов ×2",
+        "desc": "Ожог 14 (14 урона/ход, выжигает Щит) и мгновенный двойной тик всех дотов.",
         "flavor": "Приговор зачитан. Обжалованию не подлежит — только догорает.",
         "starter": False,
         "copies": 1,
@@ -984,7 +984,7 @@ _NEW_CARDS = {
         "art": "/game/assets/cards/card_frost_balkon.png",
         "short_desc": "+6 щита · Мороз 2 х.",
         "desc": "+6 Щита и Мороз 2 х.: враг лечится вдвое слабее и бьёт на 25% тише.",
-        "flavor": "Балкон обледенел насквозь — теперь это броня, а не лоджия.",
+        "flavor": "Балкон обледенел насквозь — теперь это щит, а не лоджия.",
         "starter": False,
         "copies": 1,
         "levels": [
@@ -1035,7 +1035,7 @@ _NEW_CARDS = {
         "rarity": "common",
         "art": "/game/assets/cards/card_lightning_girlyanda.png",
         "short_desc": "4 урона · Молния",
-        "desc": "4 урона Молнией: бьёт врага и всех его суммонов, +1 сквозь каждую ед. Щита врага.",
+        "desc": "4 урона Молнией: бьёт врага и всех его суммонов, +1 за каждую единицу Щита врага.",
         "flavor": "Двадцать лампочек, один удлинитель и сосед-электрик.",
         "starter": False,
         "copies": 1,
@@ -1052,7 +1052,7 @@ _NEW_CARDS = {
         "rarity": "common",
         "art": "/game/assets/cards/card_lightning_probok.png",
         "short_desc": "6 урона · Молния",
-        "desc": "6 урона Молнией: бьёт врага и всех его суммонов, +1 сквозь каждую ед. Щита врага.",
+        "desc": "6 урона Молнией: бьёт врага и всех его суммонов, +1 за каждую единицу Щита врага.",
         "flavor": "Выбило весь подъезд — зато врагу досталось.",
         "starter": False,
         "copies": 1,
@@ -1070,7 +1070,7 @@ _NEW_CARDS = {
         "cooldown": 2,
         "art": "/game/assets/cards/card_lightning_fen.png",
         "short_desc": "10 урона · Молния · КД 2",
-        "desc": "10 урона Молнией: бьёт врага и всех его суммонов, +1 сквозь каждую ед. Щита врага.",
+        "desc": "10 урона Молнией: бьёт врага и всех его суммонов, +1 за каждую единицу Щита врага.",
         "flavor": "«Я только волосы посушить» — последние слова Жени.",
         "starter": False,
         "copies": 1,
@@ -1088,7 +1088,7 @@ _NEW_CARDS = {
         "cooldown": 3,
         "art": "/game/assets/cards/card_lightning_perenapryazhenie.png",
         "short_desc": "14 урона · Молния · КД 3",
-        "desc": "14 урона Молнией: бьёт врага и всех его суммонов, +1 сквозь каждую ед. Щита врага.",
+        "desc": "14 урона Молнией: бьёт врага и всех его суммонов, +1 за каждую единицу Щита врага.",
         "flavor": "Весь дом разом включил обогреватели — сеть не выдержала.",
         "starter": False,
         "copies": 1,
@@ -1106,7 +1106,7 @@ _NEW_CARDS = {
         "cooldown": 3,
         "art": "/game/assets/cards/card_lightning_chajnik.png",
         "short_desc": "8 урона · Молния · КД 3",
-        "desc": "8 урона Молнией: бьёт врага и всех его суммонов, +1 сквозь каждую ед. Щита врага.",
+        "desc": "8 урона Молнией: бьёт врага и всех его суммонов, +1 за каждую единицу Щита врага.",
         "flavor": "Женя с ресепшна кипятит воду и всех вокруг.",
         "starter": False,
         "copies": 1,
@@ -1146,7 +1146,7 @@ def _level_text(card: dict, lv: dict, num: int) -> tuple[str, str]:
     if "base" in lv and "mult" in lv:
         parts.append(f"{int(lv['base'])}+{round(float(lv['mult']), 2)}x урона")
     elif lv.get("dmg_from_dots"):
-        parts.append("урон = яд + ожог")
+        parts.append("урон = Яд + Ожог")
     elif lv.get("dmg"):
         txt = f"{int(lv['dmg'])} урона"
         if lv.get("pierce"):
@@ -1163,23 +1163,23 @@ def _level_text(card: dict, lv: dict, num: int) -> tuple[str, str]:
     if lv.get("heal_summons"):
         parts.append(f"+{int(lv['heal_summons'])} HP суммонам")
     if lv.get("poison"):
-        parts.append(f"+{int(lv['poison'])} яда")
+        parts.append(f"+{int(lv['poison'])} Яда")
     if lv.get("burn"):
-        parts.append(f"ожог {int(lv['burn'])}/ход")
+        parts.append(f"Ожог {int(lv['burn'])}/ход")
     if lv.get("burn_bonus_if_shield"):
-        parts.append(f"+{int(lv['burn_bonus_if_shield'])} ожога при щите")
+        parts.append(f"+{int(lv['burn_bonus_if_shield'])} Ожога при щите")
     if lv.get("burn_double"):
-        parts.append("ожог x2")
+        parts.append("Ожог ×2")
     if lv.get("frost"):
-        parts.append(f"мороз {int(lv['frost'])} х.")
+        parts.append(f"Мороз {int(lv['frost'])} х.")
     if lv.get("lightning"):
-        parts.append("молния (АоЕ + пробой щита)")
+        parts.append("Молния (по всем + пробой Щита)")
     if lv.get("tick_dots"):
-        parts.append(f"тик дотов x{int(lv['tick_dots'])}")
+        parts.append(f"тик ДоТов ×{int(lv['tick_dots'])}")
     if lv.get("weak"):
-        parts.append(f"слабость {int(lv['weak'])} х.")
+        parts.append(f"Слабость {int(lv['weak'])} х.")
     if lv.get("vuln"):
-        parts.append(f"уязвимость {int(lv['vuln'])} х.")
+        parts.append(f"Уязвимость {int(lv['vuln'])} х.")
     if lv.get("atk_strip"):
         parts.append(f"-{int(lv['atk_strip'])} АТК")
     if lv.get("atk_strip_total"):
@@ -1190,7 +1190,7 @@ def _level_text(card: dict, lv: dict, num: int) -> tuple[str, str]:
         parts.append(f"{int(round(float(lv['stun']) * 100))}% стан")
     if isinstance(lv.get("summon"), dict):
         sm = lv["summon"]
-        sm_txt = f"призыв {sm.get('name', '')} {int(sm.get('atk', 0))}/{int(sm.get('hp', 0))}"
+        sm_txt = f"суммон {sm.get('name', '')} {int(sm.get('atk', 0))}/{int(sm.get('hp', 0))}"
         tags = [SUMMON_TAG_LABELS[t] for t in sm.get("tags") or [] if t in SUMMON_TAG_LABELS]
         if tags:
             sm_txt += f" ({', '.join(tags)})"
@@ -1227,7 +1227,7 @@ def _level_text(card: dict, lv: dict, num: int) -> tuple[str, str]:
     if lv.get("cleanse"):
         parts.append("чистка дебаффов")
     if lv.get("block_retain"):
-        parts.append("броня не сгорает")
+        parts.append("щит не сгорает")
     if lv.get("dmg_per_played"):
         parts.append(f"+{int(lv['dmg_per_played'])} за карту в ходе")
     if lv.get("draw_if_poisoned"):
@@ -1237,7 +1237,7 @@ def _level_text(card: dict, lv: dict, num: int) -> tuple[str, str]:
     if lv.get("self_dmg"):
         parts.append(f"себе -{int(lv['self_dmg'])} HP")
     if lv.get("hp_pct"):
-        parts.append(f"если HP<={int(round(float(lv['hp_pct']) * 100))}%")
+        parts.append(f"если HP ≤{int(round(float(lv['hp_pct']) * 100))}%")
     cd = int(lv.get("cooldown") or 0)
     short = f"{num} ур. · " + " · ".join(parts[:2]) if parts else f"{num} ур."
     if cd:
@@ -1309,13 +1309,13 @@ SYNERGIES = [
     {"a": "fact", "b": "steal_plates", "name": "Спизженный факт",
      "desc": "+50% урона и Уязвимость на 2 хода.", "bonus": {"dmg_mult": 1.5, "vuln": 2}},
     {"a": "tarelochnitsa", "b": "threat_contract", "name": "Угроза по тарелке",
-     "desc": "Урон по уёбищности бьёт сквозь всю броню.", "bonus": {"pierce": True}},
+     "desc": "Урон по уёбищности бьёт сквозь всю щит.", "bonus": {"pierce": True}},
     {"a": "balms_6", "b": "pepper_spray", "name": "Двойная доза",
      "desc": "+4 стака Яда и моментальный токсичный урон 8.", "bonus": {"poison": 4, "detonate_dots": 8}},
     {"a": "energy_coffee", "b": "upsell_inflave", "name": "План 22к",
-     "desc": "+1 ОД и откат КД союзника на -1.", "bonus": {"energy": 1, "ally_cd_reduce": 1}},
+     "desc": "+1 ОД и откат КД напарника на -1.", "bonus": {"energy": 1, "ally_cd_reduce": 1}},
     {"a": "balms_6", "b": "tyson_bez_skidki", "name": "Токсичный взрыв",
-     "desc": "Снимает щиты и взрывает 2x (Яд + Ожог).", "bonus": {"detonate_dots": 2, "shield_steal": 20}},
+     "desc": "Крадёт 20 Щита и взрывает ДоТы ×2 (Яд + Ожог).", "bonus": {"detonate_dots": 2, "shield_steal": 20}},
     {"a": "korobki_na_priyomke", "b": "support_tea", "name": "Коробки на подхвате",
      "desc": "Призванный суммон сразу бьёт вне очереди.", "bonus": {"summon_attack": True}},
     {"a": "stazher_karaulnoy", "b": "zvonok_ot_kamila", "name": "Стажёр за зарплату",

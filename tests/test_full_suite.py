@@ -1050,7 +1050,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   // Stage 3: reward screen offers 3 run items; rest stays the last button (used here to heal before Kent #2)
   assert.strictEqual(elements['reward-options'].children.filter((b) => String(b.className || '').includes('item-choice')).length, 3, 'Expected 1-of-3 item choices');
   elements['reward-options'].children[elements['reward-options'].children.length - 1].onclick();
-  assert.strictEqual(elements['boss-name'].textContent, 'Тень Бывшей в Ленту', 'Expected Kent #2 after 5 Vlad turns + reward choice');
+  assert.strictEqual(elements['boss-name'].textContent, 'Тень Бывшей в Ленте', 'Expected Kent #2 after 5 Vlad turns + reward choice');
 
   // 5) Defeat Kent #2 -> Roulette -> Reward -> Vlad (now caught up: 2 == bracket 2!)
   vm.runInNewContext('state.hero.hp = state.hero.maxHp = 999', context);
@@ -1290,7 +1290,7 @@ const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve()
   assert.ok(elements['events-hub-body'].innerHTML.includes('Соня Сифилисная'), 'Active tab must show Sonya');
   vm.runInNewContext('setEventsHubTab("archive")', context);
   assert.ok(elements['events-hub-body'].innerHTML.includes('Владосос'), 'Archive tab must show Vlad');
-  assert.ok(elements['events-hub-body'].innerHTML.includes('Неизменяемый Топ-3'), 'Archive must show frozen Top-3 caption');
+  assert.ok(elements['events-hub-body'].innerHTML.includes('Топ-3 первого закрытия — навсегда'), 'Archive must show frozen Top-3 caption');
   assert.ok(elements['events-hub-body'].innerHTML.includes('ПЕРЕПРОЙТИ В СОЛО'), 'Archive must offer solo replay');
 
   // 2) Start solo run from hub: Artem, vlad roster, 1800 HP pool.

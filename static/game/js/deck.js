@@ -203,7 +203,7 @@ function updateContinueButton() {
   if (lbl) {
     const hpTxt = `${saved.hero.hp}/${saved.hero.maxHp} HP`;
     lbl.textContent = saved.mode === "endless"
-      ? `ПРОДОЛЖИТЬ (БЕСК. ${saved.endlessWave || 1} · ${hpTxt})`
+      ? `ПРОДОЛЖИТЬ (БЕСКОНЕЧНЫЙ · ВОЛНА ${saved.endlessWave || 1} · ${hpTxt})`
       : `ПРОДОЛЖИТЬ (ЭТ. ${(saved.stageIndex || 0) + 1}/${(CONFIG && CONFIG.bosses) ? CONFIG.bosses.length : 12} · ${hpTxt})`;
   }
 }

@@ -585,7 +585,7 @@ function applySynergyBonus(bonus) {
     const dmg = v > 0 && v <= 4 ? v * ((b.poison || 0) + (b.burn || 0)) : v;
     if (dmg > 0) {
       const dealt = dealDamageToBoss(dmg, { pierce: true, direct: true });
-      parts.push(`взрыв дотов -${dealt}`);
+      parts.push(`взрыв ДоТ -${dealt}`);
     }
   }
   if (bonus.summon_attack) { attackWithSummons(true); parts.push("суммоны бьют"); }
@@ -619,7 +619,7 @@ function applySynergyBonus(bonus) {
       dotPoisonTick(b, { decay: false });
       dotBurnTick(b, { tickDown: false });
     }
-    parts.push(`тик дотов x${n}`);
+    parts.push(`тик ДоТ x${n}`);
   }
   return parts.join(" · ");
 }
@@ -810,7 +810,7 @@ function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepressi
       const dealt = Math.min(t.hp, Math.max(1, Math.round(rawDmg)));
       t.hp -= dealt;
       spawnFloat("boss-float-layer", `-${dealt} → ${t.name}`, "dmg");
-      logMsg(`Удар принял таунт ${t.name}: -${dealt} HP${t.hp <= 0 ? " — повержен!" : "."}`);
+      logMsg(`Удар принял ${t.name} (таунт): -${dealt} HP${t.hp <= 0 ? " — повержен!" : "."}`);
       if (t.hp <= 0) {
         enemySummonDeath(t);
         ensureEnemySummons().splice(tauntIdx, 1);
@@ -1184,7 +1184,7 @@ function playHandCard(idx) {
   }
 
   if (state.hero.energy < cost) {
-    logMsg("Не хватает энергии!");
+    logMsg("Не хватает ОД!");
     return;
   }
 
@@ -1513,7 +1513,7 @@ function playHandCard(idx) {
       b.weakTurns = Math.max(b.weakTurns, debuffDur(st.weak ?? 2));
       b.vulnTurns = Math.max(b.vulnTurns, debuffDur(st.vuln ?? 2));
       sfx("poison");
-      playAnimeFX("poison", "boss-float-layer", { label: "БУКЕТ x10!", color: "#a4ff54" });
+      playAnimeFX("poison", "boss-float-layer", { label: "БУКЕТ ×10!", color: "#a4ff54" });
       flashScreenOverlay("anime-speedlines", 520);
       msg = `ЛЕГЕНДА «${card.name}»! -${dealt} HP, +10 Яда, -35% АТК и Уязвимость!`;
       break;
@@ -1611,14 +1611,14 @@ function playHandCard(idx) {
         parts.push(`+${bv} Ожог`);
       }
       if (st.frost) { applyFrost(b, st.frost); parts.push(`Мороз ${st.frost} х.`); }
-      if (st.burn_double) { if (b.burn > 0) applyBurn(b, b.burn * 2); parts.push("Ожог x2"); }
+      if (st.burn_double) { if (b.burn > 0) applyBurn(b, b.burn * 2); parts.push("Ожог ×2"); }
       if (st.tick_dots) {
         const n = Math.max(1, Math.round(st.tick_dots));
         for (let i = 0; i < n; i++) {
           dotPoisonTick(b, { decay: false });
           dotBurnTick(b, { tickDown: false });
         }
-        parts.push(`тик дотов x${n}`);
+        parts.push(`тик ДоТ x${n}`);
       }
       if (st.weak) { b.weakTurns = Math.max(b.weakTurns || 0, debuffDur(st.weak)); parts.push("Слабость"); }
       if (st.vuln) { b.vulnTurns = Math.max(b.vulnTurns || 0, debuffDur(st.vuln)); parts.push("Уязвимость"); }
@@ -1710,7 +1710,7 @@ function getUltInfo() {
     dmg_high: 12,
     block: 10,
     effect_chance: 0.33,
-    desc: "4 удара стулом по 9 ур. (12 по 8-10/10!).",
+    desc: "4 удара стулом по 9 ур. (12 по 8–10/10!).",
     flavor: "При 100% Ярости Бийска в ход идёт проверенный стул из ПГВГВ."
   };
 }
@@ -1916,7 +1916,7 @@ function triggerUlt() {
     spawnFloat("boss-float-layer", "×1.5 УЯЗВ.", "crit");
     playAnimeFX("stun", "boss-float-layer", { label: "ИСТЕРИКА!", color: "#ffcf5c" });
     tryStunBoss(state.boss, "СТАН!");
-    logMsg("Соня в истерике: следующая ульта ×1.5 и Стан на 1 ход!");
+    logMsg("Соня в истерике: следующая Ульта ×1.5 и стан на 1 ход!");
   }
   showUltFx(dealtTotal);
   if (ult.hits && ult.hits > 1) playChairFlurry(ult.hits);
@@ -1985,7 +1985,7 @@ function openAllyModal(allyId, previewOnly = false) {
     ubtn.className = `ally-skill-choice ally-ult-choice ${uLocked ? "is-locked" : ""}`;
     ubtn.disabled = !uCanUse;
     const uTag = uLocked
-      ? `УЛЬТА (ЗАКРЫТО · Откроется на Ур. 5 напарника)`
+      ? `УЛЬТА (ЗАКРЫТО · Откроется на 5-м уровне напарника)`
       : uCanUse
         ? `УЛЬТА НАПАРНИКА (Ур.${kit.ultLv}) · 1 РАЗ`
         : `УЛЬТА (Ур.${kit.ultLv} · Заряд ${al.uses || 0}/3 применений в бою)`;
@@ -2686,8 +2686,8 @@ async function endTurn() {
       state.raid._endAction = null;
       if (getBossMechVal(b, "s2_energy_null_t2") !== null && (b.phaseTurn || 0) === 2) {
         h.energy = 0;
-        spawnFloat("hero-float-layer", "ЭНЕРГИЯ 0", "dmg");
-        logMsg("Соня обнулила заработанную энергию!");
+        spawnFloat("hero-float-layer", "0 ОД!", "dmg");
+        logMsg("Соня обнулила твои ОД!");
       }
       if (!state.raid.isSolo) {
         // Мировой рейд синкается с сервером; соло живёт на чекпойнтах.
@@ -2860,7 +2860,7 @@ function checkBattleOutcome(victoryDelayMs = 700) {
             openRewardScreen({ isCreep: true, name: "Кент повержен!", rating: 0 }, 0);
           }, victoryDelayMs);
         } else {
-          logMsg(`Кент повержен! (${state.raid.kentsKilled}/19 порогов). Крутим рулетку!`);
+          logMsg(`Кент повержен! (${state.raid.kentsKilled}/19). Крутим рулетку!`);
           syncRaidToServer(false, false, true, "creep");
           setTimeout(() => openRaidRoulette(), victoryDelayMs);
         }
@@ -3084,7 +3084,7 @@ async function submitScoreToServer(won, stageReached, battleWon = false, enemyKi
     if (data.ok) {
       if (data.meta_rewards && data.meta_rewards.allies && META) META.allies = data.meta_rewards.allies;
       const allyXp = Number((data.meta_rewards && data.meta_rewards.ally_xp) || 0);
-      if (allyXp > 0) logMsg(`Союзники: +${allyXp} XP.`);
+      if (allyXp > 0) logMsg(`Напарники: +${allyXp} XP.`);
       if (data.stats) PLAYER.stats = data.stats;
       if (data.leaderboard) LEADERBOARD = data.leaderboard;
       if (data.endless_leaderboard) ENDLESS_LEADERBOARD = data.endless_leaderboard;
@@ -3129,8 +3129,8 @@ async function finishSoloRaid(won) {
   $("end-badge").textContent = won ? "АРХИВ ПРОЙДЕН!" : "СОЛО-ЗАБЕГ ЗАВЕРШЁН";
   $("end-title").textContent = won ? `${bossName} повержен в соло!` : `${bossName} дожал Артёма`;
   $("end-desc").textContent = won
-    ? `Соло-архив закрыт за ${state.totalTurns} ходов. Награды: +${rewards ? rewards.xp : 0} XP, +${rewards ? rewards.tugriki : 0} Тугр.${rewards && rewards.clear_bonus ? ` (вкл. бонус за закрытие ${rewards.clear_bonus})` : ""}. Закрытий: ${completions}.`
-    : `Урон за заход: ${runDmg.toLocaleString("ru-RU")}. Забег не закрыт — прогресс сохранён на сервере.`;
+    ? `Соло-архив закрыт за ${state.totalTurns} ходов. Награды: +${rewards ? rewards.xp : 0} XP, +${rewards ? rewards.tugriki : 0} Тугр.${rewards && rewards.clear_bonus ? ` (включая бонус за закрытие ${rewards.clear_bonus})` : ""}. Закрытий: ${completions}.`
+    : `Урон за заход: ${runDmg.toLocaleString("ru-RU")}. Забег не закрыт — прогресс сохранён.`;
   $("end-stats-grid").innerHTML = `
     <div class="stat-cell"><strong>${runDmg.toLocaleString("ru-RU")}</strong><div class="muted">Урон за заход</div></div>
     <div class="stat-cell"><strong>${r.kentsKilled || 0}</strong><div class="muted">Кентов убито</div></div>
@@ -3201,20 +3201,20 @@ async function finishRun(won) {
     $("end-title").innerHTML = `ВСЕ БЫВШИЕ ОПУЩЕНЫ В ${ico("poop", "px-ico-md")}!`;
     $("end-desc").textContent = state.boss && state.boss.stage >= 9
       ? "Пятилетняя Бывшая разъехалась, Хор Бывших умолк, а Акт II закрыт. +2 Очка Восхождения!"
-      : "Никита 10/10 повержен, Лиза и Рита празднуют на Немировича, а в Бийске снова спокойно.";
+      : "Никита 10/10 повержен, Лиза и Рита празднуют у Немировича, 147, а в Бийске снова спокойно.";
   } else {
     window.GameSFX.lose();
     $("end-badge").textContent = "ЗАБЕГ ОКОНЧЕН";
     const enemyTag = state.boss.isCreep ? `Шестёрка этапа ${state.stageIndex + 1}` : `${state.boss.rating}/10`;
-    $("end-title").textContent = `${state.boss.name} (${enemyTag}) дожал`;
-    $("end-desc").textContent = "Таня отдохнёт после смены и вернётся с новой битой от бабушки.";
+    $("end-title").textContent = `${state.boss.name} (${enemyTag}) дожал ${getActiveHeroName()}`;
+    $("end-desc").textContent = `${getActiveHeroName()} отдохнёт после смены и вернётся с новой битой от бабушки.`;
   }
 
   await submitScoreToServer(won, Math.max(1, stageReached), !!won && state.mode === "story", won && state.mode === "story" ? "boss" : "");
 
   $("end-stats-grid").innerHTML = `
     <div class="stat-cell"><strong>${state.score}</strong><div class="muted">Очков за забег</div></div>
-    <div class="stat-cell"><strong>${state.mode === "endless" ? `Волна ${stageReached}` : `${stageReached} / ${CONFIG.bosses.length}`}</strong><div class="muted">${state.mode === "endless" ? "Волна Беск." : "Этап бывших"}</div></div>
+    <div class="stat-cell"><strong>${state.mode === "endless" ? `Волна ${stageReached}` : `${stageReached} / ${CONFIG.bosses.length}`}</strong><div class="muted">${state.mode === "endless" ? "Волна" : "Этап бывших"}</div></div>
     <div class="stat-cell"><strong>${state.totalTurns}</strong><div class="muted">Всего ходов</div></div>
     <div class="stat-cell"><strong>${state.totalDamage}</strong><div class="muted">Нанесено урона</div></div>
   `;
@@ -3242,7 +3242,7 @@ function renderBattle() {
   $("stage-badge").textContent = state.mode === "raid"
     ? (b.isKent ? `КЕНТ ВЛАДОСОСА` : `РЕЙД · ФАЗА ${b.phaseNum || 1}/5`)
     : (state.mode === "endless"
-      ? `БЕСК. КРУГ ${(state.endless && state.endless.cycle) || 1} · УЗЕЛ ${((state.endless && state.endless.node) || 0) + 1}/5${b.isElite ? " · ЭЛИТА" : (state.endless && state.endless.kind === "boss" ? " · БОСС" : "")}`
+      ? `КРУГ ${(state.endless && state.endless.cycle) || 1} · УЗЕЛ ${((state.endless && state.endless.node) || 0) + 1}/5${b.isElite ? " · ЭЛИТА" : (state.endless && state.endless.kind === "boss" ? " · БОСС" : "")}`
       : (b.isCreep ? `ЭТ.${b.stage}/${CONFIG.bosses.length} · ${b.isElite ? "ЭЛИТА" : `КРИП ${(b.creepIdx ?? 0) + 1}/2`}` : `ЭТ.${b.stage}/${CONFIG.bosses.length} · БОСС`));
   $("score-badge").textContent = state.mode === "raid" && state.raid
     ? `Урон: ${(state.raid.runDamage || 0).toLocaleString("ru-RU")}`
@@ -3294,8 +3294,8 @@ function renderBattle() {
   }
   if (b.antistun && b.stunImmuneTurns > 0) bSt.push(`<span class="status-chip">${ico("shield", "px-ico-sm")} Анти-стан</span>`);
   if (b.weakTurns > 0) bSt.push(`<span class="status-chip">${ico("shield", "px-ico-sm")} -35% АТК (${b.weakTurns})</span>`);
-  if (b.vulnTurns > 0) bSt.push(`<span class="status-chip">${ico("poop", "px-ico-sm")} Уязвим (${b.vulnTurns})</span>`);
-  if (b.evadeTurns > 0) bSt.push(`<span class="status-chip">Дистанция (${b.evadeTurns})</span>`);
+  if (b.vulnTurns > 0) bSt.push(`<span class="status-chip">${ico("poop", "px-ico-sm")} Уязвимость (${b.vulnTurns})</span>`);
+  if (b.evadeTurns > 0) bSt.push(`<span class="status-chip">Уклонение (${b.evadeTurns})</span>`);
   if (b.reflectTurns > 0) bSt.push(`<span class="status-chip">${ico("shield", "px-ico-sm")} Шипы ${b.phase2Cfg && b.phase2Cfg.reflect ? b.phase2Cfg.reflect : 3}</span>`);
   if (b.atkBonus !== 0) bSt.push(`<span class="status-chip">${ico("sword", "px-ico-sm")} АТК ${b.atkBonus > 0 ? "+" : ""}${b.atkBonus}</span>`);
   if (b.stunned) bSt.push(`<span class="status-chip">${ico("rage", "px-ico-sm")} ОГЛУШЁН</span>`);
@@ -3307,24 +3307,24 @@ function renderBattle() {
     const m = b.nextMove;
     const mKind = m.type || m.kind;
     const calcDmg = Math.max(0, Math.round((m.dmg + (b.atkBonus || 0) + (b.tempAtkBonus || 0)) * (b.weakTurns > 0 ? 0.65 : 1)));
-    const hitsLabel = (mKind === "multi" || mKind === "multi_attack") ? ` x${m.hits || 2}` : "";
+    const hitsLabel = (mKind === "multi" || mKind === "multi_attack") ? ` ×${m.hits || 2}` : "";
     const extras = [];
-    if (m.block > 0) extras.push(`+${m.block} щита`);
+    if (m.block > 0) extras.push(`+${m.block} Щита`);
     if (m.heal > 0) extras.push(`+${m.heal} HP`);
-    if (m.poison > 0) extras.push(`+${m.poison} яда`);
-    if (m.burn > 0) extras.push(`ожог ${m.burn} (${burnTurnsFor(m.burn)} х.)`);
-    if (m.frost > 0) extras.push(`мороз ${m.frost} х.`);
-    if (mKind === "lightning") extras.push(`молния сквозь щит +${Math.round(h.block || 0)}`);
+    if (m.poison > 0) extras.push(`+${m.poison} Яда`);
+    if (m.burn > 0) extras.push(`Ожог ${m.burn} (${burnTurnsFor(m.burn)} х.)`);
+    if (m.frost > 0) extras.push(`Мороз ${m.frost} х.`);
+    if (mKind === "lightning") extras.push(`Молния сквозь Щит +${Math.round(h.block || 0)}`);
     if (mKind === "pierce" || mKind === "pierce_attack" || mKind === "buff_cheat" || (b.phase2 && b.phase2Cfg && b.phase2Cfg.pierce_all && b.weakTurns === 0) || (b.mechanic && b.mechanic.id === "pierce_30") || getBossMechVal(b, "p5_pierce_35")) {
-      extras.push("пробив");
+      extras.push("пробивает Щит");
     }
     if (mKind === "attack_tax") extras.push(`налог +${m.tax || 1} ОД`);
-    if (mKind === "steal_block_hit") extras.push("кража щита");
-    if (mKind === "lock_ally_cd") extras.push("замок + КД");
+    if (mKind === "steal_block_hit") extras.push("крадёт Щит");
+    if (mKind === "lock_ally_cd") extras.push("замок напарницы + КД");
     if (mKind === "debuff_depress") extras.push("депрессия");
-    if (b.phase2 && b.phase2Cfg && b.phase2Cfg.extra_hit && m.dmg > 0) extras.push("+добив");
+    if (b.phase2 && b.phase2Cfg && b.phase2Cfg.extra_hit && m.dmg > 0) extras.push("добивающий удар");
     const extraTxt = extras.length ? ` · ${extras.join(", ")}` : "";
-    $("boss-intent").innerHTML = `${ico("sword", "px-ico-sm")} ${escHtml(m.name)} (${calcDmg}${hitsLabel} ур.${extraTxt})`;
+    $("boss-intent").innerHTML = `${ico("sword", "px-ico-sm")} ${escHtml(m.name)} (${calcDmg} урона${hitsLabel}${extraTxt})`;
   }
 
   const hPct = Math.max(0, Math.min(100, (h.hp / h.maxHp) * 100));

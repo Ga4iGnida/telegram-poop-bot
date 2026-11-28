@@ -101,33 +101,33 @@ def _rebuild_card_level_texts(card_id: str, lv: dict, base_desc: str, base_short
         return f"{d} ур. · {st}% стан · крит+", f"{d} урона (+{cr}% к шансу Крита). Шанс {st}% оглушить врага на 1 ход."
     if card_id == "idi_v_pen":
         d, b, a = int(lv.get("dmg", 6)), int(lv.get("block", 7)), int(lv.get("atk_strip", 3))
-        return f"{d} ур. · +{b} щит", f"{d} урона, +{b} Брони и снимает до {a} усиления атаки врага."
+        return f"{d} ур. · +{b} щит", f"{d} урона, +{b} Щита и снимает до {a} усиления атаки врага."
     if card_id == "fact":
         d, e, pct = int(lv.get("dmg", 5)), int(lv.get("energy", 1)), int(round(float(lv.get("hp_pct", 0.5)) * 100))
         cn = int(round(float(lv.get("crit_next", 0.6)) * 100))
-        return f"{d} пробив · +{e} ОД · +{cn}% крит", f"{d} урона сквозь броню. Если у врага <= {pct}% HP: +{e} ОД и +{cn}% к Криту на след. удар!"
+        return f"{d} пробив · +{e} ОД · +{cn}% крит", f"{d} урона сквозь Щит. Если у врага <= {pct}% HP: +{e} ОД и +{cn}% к Криту на след. удар!"
     if card_id == "tarelochnitsa":
         d, w = int(lv.get("dmg", 4)), int(lv.get("weak", 2))
         return f"{d} ур. · {w}х -35% АТК", f"{d} урона и ослабляет атаки врага на 35% на {w} хода."
     if card_id == "steal_plates":
         d, b = int(lv.get("dmg", 9)), int(lv.get("block", 5))
-        return f"Кража+{b} · {d} ур.", f"Крадёт всю броню врага себе, ещё +{b} Брони и {d} урона."
+        return f"Кража+{b} · {d} ур.", f"Крадёт всю щит врага себе, ещё +{b} Щита и {d} урона."
     if card_id == "balms_6":
         p = int(lv.get("poison", 5))
         return f"{p} стаков Яда", f"Вешает {p} стаков Яда (враг теряет HP каждый ход)."
     if card_id == "true_crime":
         hl, b, rg = int(lv.get("heal", 4)), int(lv.get("block", 5)), int(lv.get("rage", 12))
         cb = int(lv.get("crit_turns", lv.get("crit_buff", 2)))
-        return f"+{hl} HP · +{b} щит · +20% крит", f"+{hl} HP, +{b} Брони, +{rg}% Ярости и +20% к шансу Крита на {cb} хода."
+        return f"+{hl} HP · +{b} щит · +20% крит", f"+{hl} HP, +{b} Щита, +{rg}% Ярости и +20% к шансу Крита на {cb} хода."
     if card_id == "upsell_inflave":
         b, hl, dr = int(lv.get("block", 10)), int(lv.get("heal", 8)), int(lv.get("draw", 2))
-        return f"+{b} щит · +{hl} HP · +{dr}к", f"+{b} Брони, +{hl} HP и добор {dr} карт."
+        return f"+{b} щит · +{hl} HP · +{dr}к", f"+{b} Щита, +{hl} HP и добор {dr} карт."
     if card_id == "threat_contract":
         bs, mu, rg = int(lv.get("base", 12)), round(float(lv.get("mult", 1.5)), 2), int(lv.get("rage", 15))
         return f"{bs}+{mu}x уёб. ур.", f"{bs} + ({mu} × рейтинг врага) урона. +{rg}% Ярости."
     if card_id == "biysk_bar":
         d, sd, e, rg = int(lv.get("dmg", 13)), int(lv.get("self_dmg", 5)), int(lv.get("energy", 2)), int(lv.get("rage", 25))
-        return f"{d} ур. · +{e} ОД · 1/бой", f"{d} урона, себе -{sd} HP, +{e} Энергии и +{rg}% Ярости! (1 раз за бой)"
+        return f"{d} ур. · +{e} ОД · 1/бой", f"{d} урона, себе -{sd} HP, +{e} ОД и +{rg}% Ярости! (1 раз за бой)"
     if card_id == "poop_stamp":
         d, vl, dr = int(lv.get("dmg", 0)), int(lv.get("vuln", 2)), int(lv.get("draw", 1))
         dmg_part = f"{d} ур. и " if d > 0 else ""
@@ -136,16 +136,16 @@ def _rebuild_card_level_texts(card_id: str, lv: dict, base_desc: str, base_short
     if card_id == "pohui":
         b, dr, rg = int(lv.get("block", 15)), int(lv.get("draw", 1)), int(lv.get("rage", 0))
         rg_txt = f" и +{rg}% Ярости" if rg > 0 else ""
-        return f"+{b} щит · +{dr}к · чист.", f"+{b} Брони, снимает все дебаффы, +{dr} карты{rg_txt}."
+        return f"+{b} щит · +{dr}к · чист.", f"+{b} Щита, снимает все дебаффы, +{dr} карты{rg_txt}."
     if card_id == "support_tea":
         hl, b = int(lv.get("heal", 7)), int(lv.get("block", 4))
-        return f"+{hl} HP · +{b} щит", f"Поддержка: +{hl} HP, +{b} Брони и снимает Яд."
+        return f"+{hl} HP · +{b} щит", f"Поддержка: +{hl} HP, +{b} Щита и снимает Яд."
     if card_id == "support_makeup":
         b, ct, rg = int(lv.get("block", 6)), int(lv.get("crit_turns", 2)), int(lv.get("rage", 10))
-        return f"+{b} щит · +20% крит", f"Поддержка: +{b} Брони, +20% к Криту на {ct} хода и +{rg}% Ярости."
+        return f"+{b} щит · +20% крит", f"Поддержка: +{b} Щита, +20% к Криту на {ct} хода и +{rg}% Ярости."
     if card_id == "support_pep_talk":
         b, hl, ct, dr = int(lv.get("block", 5)), int(lv.get("heal", 4)), int(lv.get("crit_turns", 2)), int(lv.get("draw", 1))
-        return f"+{b} щит · +{hl} HP · 1/бой", f"Поддержка: +{b} Брони, +{hl} HP, +20% к Криту на {ct} хода и +{dr} карта (1 раз за бой)."
+        return f"+{b} щит · +{hl} HP · 1/бой", f"Поддержка: +{b} Щита, +{hl} HP, +20% к Криту на {ct} хода и +{dr} карта (1 раз за бой)."
     if card_id == "pepper_spray":
         d, p, w = int(lv.get("dmg", 6)), int(lv.get("poison", 3)), int(lv.get("weak", 1))
         return f"{d} ур. · +{p} Яд · Слаб.", f"{d} урона, +{p} Яда и -35% АТК врага на {w} х."
@@ -154,22 +154,22 @@ def _rebuild_card_level_texts(card_id: str, lv: dict, base_desc: str, base_short
         return f"{d} ур. · {st}% стан", f"{d} урона, шанс {st}% оглушить врага и +{rg}% Ярости."
     if card_id == "kitchen_knife":
         d, cr = int(lv.get("dmg", 12)), int(round(float(lv.get("crit", 0.35)) * 100))
-        return f"{d} пробив · +{cr}% крит", f"{d} урона сквозь броню (+{cr}% к Криту)."
+        return f"{d} пробив · +{cr}% крит", f"{d} урона сквозь Щит (+{cr}% к Криту)."
     if card_id == "pelmeni_night":
         hl, e = int(lv.get("heal", 10)), int(lv.get("energy", 1))
-        return f"+{hl} HP · +{e} ОД · 1/бой", f"+{hl} HP и +{e} Энергии (1 раз за бой)."
+        return f"+{hl} HP · +{e} ОД · 1/бой", f"+{hl} HP и +{e} ОД (1 раз за бой)."
     if card_id == "iron_nerves":
         b, rf = int(lv.get("block", 9)), int(round(float(lv.get("reflect", 0.5)) * 100))
-        return f"+{b} щит · {rf}% отр.", f"+{b} Брони и отражение {rf}% урона на 1 ход."
+        return f"+{b} щит · {rf}% отр.", f"+{b} Щита и отражение {rf}% урона на 1 ход."
     if card_id == "blacklist_ban":
         sp, b = int(round(float(lv.get("strip_pct", 0.6)) * 100)), int(lv.get("block", 5))
-        return f"-{sp}% щита · +{b} щит", f"Срезает {sp}% брони врага, даёт +{b} Брони и снимает 1 АТК врага."
+        return f"-{sp}% щита · +{b} щит", f"Срезает {sp}% Щита врага, даёт +{b} Щита и снимает 1 АТК врага."
     if card_id == "energy_coffee":
         e, dr, rg = int(lv.get("energy", 2)), int(lv.get("draw", 2)), int(lv.get("rage", 10))
-        return f"+{e} ОД · +{dr}к · 1/бой", f"+{e} Энергии, добор {dr} карт и +{rg}% Ярости (1 раз за бой)."
+        return f"+{e} ОД · +{dr}к · 1/бой", f"+{e} ОД, добор {dr} карт и +{rg}% Ярости (1 раз за бой)."
     if card_id == "cassette_rewind":
         b, dr, ct = int(lv.get("block", 7)), int(lv.get("draw", 1)), int(lv.get("crit_turns", 2))
-        return f"+{b} щит · +{dr}к · +20% крит", f"Поддержка: +{b} Брони, +{dr} карта и +20% к Криту на {ct} хода."
+        return f"+{b} щит · +{dr}к · +20% крит", f"Поддержка: +{b} Щита, +{dr} карта и +20% к Криту на {ct} хода."
     if card_id == "biysk_fist":
         d, cr, a = int(lv.get("dmg", 18)), int(round(float(lv.get("crit", 0.2)) * 100)), int(lv.get("atk_strip", 3))
         return f"{d} ур. · +{cr}% крит", f"{d} урона (+{cr}% к Криту) и сбивает до {a} АТК врага."
@@ -178,16 +178,16 @@ def _rebuild_card_level_texts(card_id: str, lv: dict, base_desc: str, base_short
         return f"{d} ур. · Уязв. · +{p} Яд", f"{d} урона, Уязвимость (+35% урона) на {vl} хода и +{p} Яда."
     if card_id == "leg_biysk_queen":
         d, b, rg = int(lv.get("dmg", 30)), int(lv.get("block", 14)), int(lv.get("rage", 25))
-        return f"ЛЕГЕНДА · {d} пробив · КД 5", f"ЛЕГЕНДАРНАЯ (КД 5 х.): {d} урона сквозь броню (100% КРИТ!), +{b} Брони и +{rg}% Ярости."
+        return f"ЛЕГЕНДА · {d} пробив · КД 5", f"ЛЕГЕНДАРНАЯ (КД 5 х.): {d} урона сквозь Щит (100% КРИТ!), +{b} Щита и +{rg}% Ярости."
     if card_id == "leg_venereal_storm":
         d, p = int(lv.get("dmg", 16)), int(lv.get("poison", 10))
         return f"ЛЕГЕНДА · +{p} Яд · КД 5", f"ЛЕГЕНДАРНАЯ (КД 5 х.): {d} чистого ур., +{p} Яда, -35% АТК и Уязвимость на 2 хода."
     if card_id == "leg_grandma_bat":
         d = int(lv.get("dmg", 26))
-        return f"ЛЕГЕНДА · {d} ур.+СТАН · КД 5", f"ЛЕГЕНДАРНАЯ (КД 5 х.): {d} урона сквозь броню, 100% СТАН на 1 ход и обнуляет бонус АТК врага."
+        return f"ЛЕГЕНДА · {d} ур.+СТАН · КД 5", f"ЛЕГЕНДАРНАЯ (КД 5 х.): {d} урона сквозь Щит, 100% СТАН на 1 ход и обнуляет бонус АТК врага."
     if card_id == "leg_iron_sisterhood":
         hl, b, e = int(lv.get("heal", 20)), int(lv.get("block", 18)), int(lv.get("energy", 1))
-        return f"ЛЕГЕНДА · +{hl} HP · +{b} щит", f"ЛЕГЕНДАРНАЯ (КД 5 х.): +{hl} HP, +{b} Брони, снимает ВСЕ дебаффы и +{e} ОД."
+        return f"ЛЕГЕНДА · +{hl} HP · +{b} щит", f"ЛЕГЕНДАРНАЯ (КД 5 х.): +{hl} HP, +{b} Щита, снимает ВСЕ дебаффы и +{e} ОД."
     if card_id == "leg_vhs_glitch":
         e, dr, ct, rg = int(lv.get("energy", 2)), int(lv.get("draw", 3)), int(lv.get("crit_turns", 2)), int(lv.get("rage", 20))
         return f"ЛЕГЕНДА · +{e} ОД · +{dr}к · КД 5", f"ЛЕГЕНДАРНАЯ (КД 5 х.): +{e} ОД, добор {dr} карт, +40% к Криту на {ct} хода и +{rg}% Ярости."
@@ -407,7 +407,7 @@ def get_client_game_config(overrides: dict | None = None) -> dict:
         hero["ult"]["dmg_high"] = _scale_stat_positive(hero["ult"]["dmg_high"], player_dmg_mult)
     if hero_ov or player_dmg_mult != 1.0:
         u = hero["ult"]
-        u["desc"] = f"{u['dmg']} чистого урона сквозь броню ({u['dmg_high']} по бывшим 8-10/10!), +{u['block']} Щита и 100% СТАН на 1 ход."
+        u["desc"] = f"{u['dmg']} чистого урона сквозь Щит ({u['dmg_high']} по бывшим 8-10/10!), +{u['block']} Щита и 100% СТАН на 1 ход."
 
     cards_ov = ov.get("cards") or {}
     scalable_keys = ("dmg", "base", "block", "poison", "heal", "self_dmg")
@@ -469,9 +469,9 @@ def get_client_game_config(overrides: dict | None = None) -> dict:
         if "skill2_dmg" in lov:
             liza["skills"][1]["dmg"] = max(0, int(lov["skill2_dmg"]))
         s0, s1, lu = liza["skills"][0], liza["skills"][1], liza["ult"]
-        s0["desc"] = f"+{s0.get('block', 11)} Брони, Отражение 50% урона на 1 ход и {s0.get('dmg', 5)} урона язвой"
-        s1["desc"] = f"Снимает броню и ярость босса, {s1.get('dmg', 7)} урона и -35% атаки врага (2 х.)"
-        lu["desc"] = f"Депрессия Тане (-25% урона от карт на {lu.get('depression_turns', 3)} х.), а врагу — Венерический букет: {lu['poison_instant']} урона ядом сквозь броню и +{lu['poison_stacks']} стаков Яда!"
+        s0["desc"] = f"+{s0.get('block', 11)} Щита, Отражение 50% урона на 1 ход и {s0.get('dmg', 5)} урона язвой"
+        s1["desc"] = f"Снимает Щит и ярость босса, {s1.get('dmg', 7)} урона и -35% атаки врага (2 х.)"
+        lu["desc"] = f"Депрессия Тане (-25% урона от карт на {lu.get('depression_turns', 3)} х.), а врагу — Венерический букет: {lu['poison_instant']} урона ядом сквозь Щит и +{lu['poison_stacks']} стаков Яда!"
 
     if "rita" in allies_ov:
         rov = allies_ov["rita"]
@@ -495,9 +495,9 @@ def get_client_game_config(overrides: dict | None = None) -> dict:
         if "skill2_heal" in rov:
             rita["skills"][1]["heal"] = max(0, int(rov["skill2_heal"]))
         s0, s1, ru = rita["skills"][0], rita["skills"][1], rita["ult"]
-        s0["desc"] = f"{s0.get('dmg', 15)} урона ({s0.get('dmg_high', 21)} по 8-10/10!) сквозь броню и -35% атаки врага (2 х.)"
+        s0["desc"] = f"{s0.get('dmg', 15)} урона ({s0.get('dmg_high', 21)} по 8-10/10!) сквозь Щит и -35% атаки врага (2 х.)"
         s1["desc"] = f"Лечит +{s1.get('heal', 14)} HP (спасает от гастрита) и снимает все дебаффы"
-        ru["desc"] = f"+{ru['heal']} HP, +{ru['block']} Щита, +{ru['energy']} ОД, снимает ВСЕ дебаффы (вкл. Депрессию!), {ru['dmg']} ({ru['dmg_high']} по 8-10/10!) ур. сквозь броню и СТАН!"
+        ru["desc"] = f"+{ru['heal']} HP, +{ru['block']} Щита, +{ru['energy']} ОД, снимает ВСЕ дебаффы (вкл. Депрессию!), {ru['dmg']} ({ru['dmg_high']} по 8-10/10!) ур. сквозь Щит и СТАН!"
 
     settings_ov = ov.get("settings") or {}
     admin_settings = {

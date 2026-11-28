@@ -93,7 +93,7 @@ function renderEventsHubCard(ev, isActive) {
         <div style="color:#d8b870;margin:2px 0;">${title}</div>
         <div class="muted">${escHtml(lore)}</div>
         <div style="margin:8px 0 4px;">${renderEventsHubRows(ev.hall_of_fame || [])}</div>
-        <div class="muted">Неизменяемый Топ-3 первого закрытия. Закрытий в соло: ${my.completions_count || 0}.</div>
+        <div class="muted">Топ-3 первого закрытия — навсегда. Закрытий в соло: ${my.completions_count || 0}.</div>
         <button id="events-solo-btn" class="btn-primary" type="button" data-event-id="${escHtml(ev.event_id || "")}" style="width:100%;margin-top:8px;">${inProgress ? "ПРОДОЛЖИТЬ ЗАБЕГ" : "ПЕРЕПРОЙТИ В СОЛО (30–40 МИН)"}</button>
       </div>
     </div>`;
@@ -104,7 +104,7 @@ function renderEventsHub() {
   const body = $("events-hub-body");
   if (!body) return;
   if (!eventsHubData) {
-    body.innerHTML = `<div class="dossier-item"><div class="dossier-meta">${eventsHubLoading ? "Загрузка ивентов..." : "Не удалось загрузить ивенты. Попробуй ещё раз."}</div></div>`;
+    body.innerHTML = `<div class="dossier-item"><div class="dossier-meta">${eventsHubLoading ? "Загрузка ивентов…" : "Не удалось загрузить ивенты. Попробуй ещё раз."}</div></div>`;
     return;
   }
   const list = (eventsHubTab === "archive" ? eventsHubData.archive : eventsHubData.active) || [];

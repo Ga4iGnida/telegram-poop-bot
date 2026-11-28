@@ -52,5 +52,5 @@ def test_tutorial_has_four_dots_and_no_endless_ap():
     for label in ("Яд:", "Ожог:", "Мороз:", "Молния:"):
         assert label in js, label
     assert "20-й волне" not in js
-    assert "AP бесконечность не платит" in js
-    assert "+30 п. п." in js
+    assert "Бесконечный\n режим не платит" in js or "Бесконечный режим не платит" in js
+    assert "+30% к статам" in js
