@@ -714,6 +714,7 @@ async def cmd_start(message: types.Message, state: FSMContext):
                 "🔔 <b>Уведомления об обновах включены!</b>\n"
                 "Теперь бот сможет писать тебе в ЛС, когда выходят новые ивенты и апдейты. Жми кнопку ниже, чтобы ворваться в игру:"
             )
+            await _send_game_card(message.chat.id)
             await message.reply(text, reply_markup=build_game_reply_markup(message.from_user, private=True))
         else:
             sent = await message.reply("👋 Привет! Я бот-реактор 💩. Для запуска игры используй <code>/game</code> или <code>/top</code>, управление ботом доступно только владельцу.")
@@ -2016,6 +2017,8 @@ def get_mirror_url() -> str:
 def build_game_reply_markup(user: types.User | None = None, private: bool = False) -> InlineKeyboardMarkup:
     # В личке web_app-кнопка открывает игру сразу с подписанным токеном: initData
     # в браузере нет, поэтому без токена вход через Telegram не срабатывает.
+    mirror = get_mirror_url()
+    have_mirror = bool(mirror) and mirror != get_public_url().rstrip("/")
     if user and private:
         game_url = build_user_game_url(user)
         rows = [
@@ -2023,15 +2026,29 @@ def build_game_reply_markup(user: types.User | None = None, private: bool = Fals
             [InlineKeyboardButton(text="🌐 Открыть в браузере", url=game_url)],
             [InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")],
         ]
-        mirror = get_mirror_url()
-        if mirror and mirror != get_public_url().rstrip("/"):
-            rows.insert(1, [InlineKeyboardButton(text="🎮 Играть (зеркало)", web_app=WebAppInfo(url=build_user_game_url(user, base=mirror)))])
+        if have_mirror:
+            rows.insert(2, [InlineKeyboardButton(text="🌐 Открыть в браузере (зеркало)", url=build_user_game_url(user, base=mirror))])
         return InlineKeyboardMarkup(inline_keyboard=rows)
-    return InlineKeyboardMarkup(inline_keyboard=[
+    rows = [
         [InlineKeyboardButton(text="🎮 Играть: Таня vs Бывшие", callback_game=CallbackGame())],
         [InlineKeyboardButton(text="🌐 Открыть на сайте", url=f"{get_public_url()}/game/")],
         [InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")],
-    ])
+    ]
+    if have_mirror:
+        mirror_url = build_user_game_url(user, base=mirror) if user else f"{mirror}/game/"
+        rows.insert(2, [InlineKeyboardButton(text="🌐 Открыть на сайте (зеркало)", url=mirror_url)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _send_game_card(chat_id: int):
+    """Карточка игры с обложкой (фото из BotFather) — в личке её показывают перед кнопками запуска."""
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="🎮 Играть: Таня vs Бывшие", callback_game=CallbackGame()),
+    ]])
+    try:
+        await bot.send_game(chat_id=chat_id, game_short_name=get_game_short_name(), reply_markup=kb)
+    except TelegramBadRequest as e:
+        logging.warning(f"send_game card failed (short_name={get_game_short_name()}): {e.message}")
 
 
 def _build_leaderboard_refresh_markup(tab: str = "global") -> InlineKeyboardMarkup:
@@ -2204,11 +2221,11 @@ async def _launch_game_in_chat(chat: types.Chat, caller: types.User, reply_to: t
         if chat.type == "private":
             fallback_rows.append([InlineKeyboardButton(text="🎮 Открыть игру (WebApp)", web_app=WebAppInfo(url=direct_url))])
             if mirror_url:
-                fallback_rows.append([InlineKeyboardButton(text="🎮 Открыть игру (зеркало)", web_app=WebAppInfo(url=mirror_url))])
+                fallback_rows.append([InlineKeyboardButton(text="🌐 Открыть в браузере (зеркало)", url=mirror_url)])
         else:
             fallback_rows.append([InlineKeyboardButton(text="🎮 Открыть игру (HTML5)", url=direct_url)])
             if mirror_url:
-                fallback_rows.append([InlineKeyboardButton(text="🎮 Открыть игру (зеркало)", url=mirror_url)])
+                fallback_rows.append([InlineKeyboardButton(text="🌐 Открыть на сайте (зеркало)", url=mirror_url)])
         fallback_rows.append([InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")])
         await reply_to.reply(
             "🃏 <b>Таня vs Бывшие (90-е Edition)</b>\n\n"
@@ -2225,6 +2242,7 @@ async def _launch_game_in_chat(chat: types.Chat, caller: types.User, reply_to: t
 async def cmd_game(message: types.Message, state: FSMContext):
     await state.clear()
     if message.chat.type == "private" and message.from_user:
+        await _send_game_card(message.chat.id)
         await message.reply(_GAME_AUTH_OK_TEXT, reply_markup=build_game_reply_markup(message.from_user, private=True))
         return
     await _launch_game_in_chat(message.chat, message.from_user, message)
@@ -2264,7 +2282,7 @@ async def inline_game_query(inline_query: InlineQuery):
     game_result = InlineQueryResultGame(
         id=short_name,
         game_short_name=short_name,
-        reply_markup=build_game_reply_markup(),
+        reply_markup=build_game_reply_markup(user=inline_query.from_user),
     )
     leaderboard_result = InlineQueryResultArticle(
         id="global_leaderboard",
