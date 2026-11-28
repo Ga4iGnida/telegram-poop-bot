@@ -1,4 +1,4 @@
-﻿import asyncio
+import asyncio
 import json
 import os
 import py_compile
@@ -1457,14 +1457,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 kb = bot_main.build_game_reply_markup()
-_mirror = bot_main.get_mirror_url()
-_have_mirror = bool(_mirror) and _mirror != bot_main.get_public_url().rstrip("/")
-assert len(kb.inline_keyboard) == (4 if _have_mirror else 3)
+assert len(kb.inline_keyboard) == 3
 assert kb.inline_keyboard[0][0].callback_game is not None, "Row 0 col 0 must be callback_game per Telegram spec"
 assert kb.inline_keyboard[1][0].url is not None
-if _have_mirror:
-    assert kb.inline_keyboard[2][0].url is not None and "зеркало" in kb.inline_keyboard[2][0].text.lower()
-assert kb.inline_keyboard[-1][0].callback_data == "game_leaderboard"
+assert kb.inline_keyboard[2][0].callback_data == "game_leaderboard"
 
 sample_rows = [
     {"rank": 1, "user_id": 10, "display_name": "ОченьДлинноеИмя<script>", "username": "long_user&x", "best_score": 19999, "max_stage": 8, "wins_count": 3, "best_turns": 22},
@@ -1482,16 +1478,14 @@ assert "&lt;script&gt;" in full_txt and "&amp;x" in full_txt and "#19" in full_t
 async def run_inline_and_callback_tests():
     # Inline query default order: Game (with 2 buttons) + Leaderboard article
     ans_default = AsyncMock()
-    iq_default = SimpleNamespace(from_user=SimpleNamespace(id=999000222, username="inline_u", first_name="Инлайн", full_name="Инлайн Тест"), query="", answer=ans_default)
+    iq_default = SimpleNamespace(from_user=SimpleNamespace(id=999000222), query="", answer=ans_default)
     await bot_main.inline_game_query(iq_default)
     ans_default.assert_awaited_once()
     kw = ans_default.await_args.kwargs
     assert kw["results"][0].type == "game"
-    assert len(kw["results"][0].reply_markup.inline_keyboard) == (4 if _have_mirror else 3)
+    assert len(kw["results"][0].reply_markup.inline_keyboard) == 3
     assert kw["results"][0].reply_markup.inline_keyboard[1][0].url is not None
-    if _have_mirror:
-        assert kw["results"][0].reply_markup.inline_keyboard[2][0].url is not None
-    assert kw["results"][0].reply_markup.inline_keyboard[-1][0].callback_data == "game_leaderboard"
+    assert kw["results"][0].reply_markup.inline_keyboard[2][0].callback_data == "game_leaderboard"
     assert kw["results"][1].type == "article"
     assert kw["results"][1].reply_markup.inline_keyboard[0][0].callback_data == "game_leaderboard_tab:global"
     assert kw["results"][1].reply_markup.inline_keyboard[0][1].callback_data == "game_leaderboard_tab:endless"
@@ -1501,14 +1495,14 @@ async def run_inline_and_callback_tests():
 
     # Inline query "топ" order: Leaderboard article first
     ans_top = AsyncMock()
-    iq_top = SimpleNamespace(from_user=SimpleNamespace(id=999000222, username="inline_u", first_name="Инлайн", full_name="Инлайн Тест"), query="топ", answer=ans_top)
+    iq_top = SimpleNamespace(from_user=SimpleNamespace(id=999000222), query="топ", answer=ans_top)
     await bot_main.inline_game_query(iq_top)
     assert ans_top.await_args.kwargs["results"][0].type == "article"
 
     # Inline card callback (callback.message is None) -> show_alert=True, no crash!
     cb_ans_inline = AsyncMock()
     cb_inline = SimpleNamespace(
-        from_user=SimpleNamespace(id=999000222, username="inline_u", first_name="Инлайн", full_name="Инлайн Тест"),
+        from_user=SimpleNamespace(id=999000222),
         message=None,
         inline_message_id="INLINE123",
         answer=cb_ans_inline,
@@ -1522,7 +1516,7 @@ async def run_inline_and_callback_tests():
     msg_answer = AsyncMock()
     cb_ans_msg = AsyncMock()
     cb_msg = SimpleNamespace(
-        from_user=SimpleNamespace(id=999000222, username="inline_u", first_name="Инлайн", full_name="Инлайн Тест"),
+        from_user=SimpleNamespace(id=999000222),
         message=SimpleNamespace(answer=msg_answer),
         inline_message_id=None,
         answer=cb_ans_msg,
@@ -1536,7 +1530,7 @@ async def run_inline_and_callback_tests():
     msg_edit = AsyncMock()
     cb_ans_tab = AsyncMock()
     cb_tab = SimpleNamespace(
-        from_user=SimpleNamespace(id=999000222, username="inline_u", first_name="Инлайн", full_name="Инлайн Тест"),
+        from_user=SimpleNamespace(id=999000222),
         data="game_leaderboard_tab:raid",
         message=SimpleNamespace(edit_text=msg_edit),
         inline_message_id=None,
@@ -1553,7 +1547,7 @@ async def run_inline_and_callback_tests():
     try:
         cb_ans_ref = AsyncMock()
         cb_ref = SimpleNamespace(
-            from_user=SimpleNamespace(id=999000222, username="inline_u", first_name="Инлайн", full_name="Инлайн Тест"),
+            from_user=SimpleNamespace(id=999000222),
             message=None,
             inline_message_id="INLINE123",
             answer=cb_ans_ref,

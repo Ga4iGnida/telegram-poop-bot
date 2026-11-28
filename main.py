@@ -1993,7 +1993,7 @@ _GAME_AUTH_OK_TEXT = (
 )
 
 
-def build_user_game_url(user: types.User, chat_id: int | None = None, message_id: int | None = None, inline_message_id: str | None = None, base: str | None = None) -> str:
+def build_user_game_url(user: types.User, chat_id: int | None = None, message_id: int | None = None, inline_message_id: str | None = None) -> str:
     payload = {
         "uid": user.id,
         "un": user.username or "",
@@ -2003,42 +2003,24 @@ def build_user_game_url(user: types.User, chat_id: int | None = None, message_id
         "imid": inline_message_id,
     }
     token = sign_game_token(payload)
-    return f"{base or get_public_url()}/game/?token={token}"
-
-
-def get_mirror_url() -> str:
-    # Зеркало статики + PHP-прокси /api на onrender — для игроков, у кого
-    # onrender.com закрыт провайдером. Отключается пустым MIRROR_URL в env.
-    return (
-        os.getenv("MIRROR_URL")
-        or "https://ga4ignida.byethost10.com"
-    ).strip().rstrip("/")
+    return f"{get_public_url()}/game/?token={token}"
 
 
 def build_game_reply_markup(user: types.User | None = None, private: bool = False) -> InlineKeyboardMarkup:
     # В личке web_app-кнопка открывает игру сразу с подписанным токеном: initData
     # в браузере нет, поэтому без токена вход через Telegram не срабатывает.
-    mirror = get_mirror_url()
-    have_mirror = bool(mirror) and mirror != get_public_url().rstrip("/")
     if user and private:
         game_url = build_user_game_url(user)
-        rows = [
+        return InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🎮 Играть: Таня vs Бывшие", web_app=WebAppInfo(url=game_url))],
             [InlineKeyboardButton(text="🌐 Открыть в браузере", url=game_url)],
             [InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")],
-        ]
-        if have_mirror:
-            rows.insert(2, [InlineKeyboardButton(text="🌐 Открыть в браузере (зеркало)", url=build_user_game_url(user, base=mirror))])
-        return InlineKeyboardMarkup(inline_keyboard=rows)
-    rows = [
+        ])
+    return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🎮 Играть: Таня vs Бывшие", callback_game=CallbackGame())],
         [InlineKeyboardButton(text="🌐 Открыть на сайте", url=f"{get_public_url()}/game/")],
         [InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")],
-    ]
-    if have_mirror:
-        mirror_url = build_user_game_url(user, base=mirror) if user else f"{mirror}/game/"
-        rows.insert(2, [InlineKeyboardButton(text="🌐 Открыть на сайте (зеркало)", url=mirror_url)])
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+    ])
 
 
 async def _send_game_card(chat_id: int):
@@ -2216,17 +2198,11 @@ async def _launch_game_in_chat(chat: types.Chat, caller: types.User, reply_to: t
     except TelegramBadRequest as e:
         logging.warning(f"send_game fallback (short_name={short_name}): {e.message}")
         direct_url = build_user_game_url(caller, chat_id=chat.id)
-        mirror = get_mirror_url()
-        mirror_url = build_user_game_url(caller, chat_id=chat.id, base=mirror) if mirror and mirror != get_public_url().rstrip("/") else None
         fallback_rows = []
         if chat.type == "private":
             fallback_rows.append([InlineKeyboardButton(text="🎮 Открыть игру (WebApp)", web_app=WebAppInfo(url=direct_url))])
-            if mirror_url:
-                fallback_rows.append([InlineKeyboardButton(text="🌐 Открыть в браузере (зеркало)", url=mirror_url)])
         else:
             fallback_rows.append([InlineKeyboardButton(text="🎮 Открыть игру (HTML5)", url=direct_url)])
-            if mirror_url:
-                fallback_rows.append([InlineKeyboardButton(text="🌐 Открыть на сайте (зеркало)", url=mirror_url)])
         fallback_rows.append([InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")])
         await reply_to.reply(
             "🃏 <b>Таня vs Бывшие (90-е Edition)</b>\n\n"
