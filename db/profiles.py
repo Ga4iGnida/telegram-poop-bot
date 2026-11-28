@@ -200,7 +200,9 @@ def get_talents_state(user_id: int) -> dict:
     legacy_ap = min(8, prof["ascendancy_points_bonus"] + (2 if prof["level"] >= 35 else 0))
     hardmode_ap = max(0, int(prof["stats"].get("hardmode_ap", 0)))
     ap_total = min(HARDMODE_AP_CAP, legacy_ap + hardmode_ap)
-    ap_spent = sum(_asc_entry_cost(entry) for entry in asc_map.values())
+    # Бюджет AP у каждого героя свой (Валентин, 29.11): траты одного героя
+    # не съедают бюджет остальных — spent считаем по активному герою.
+    ap_spent = _asc_entry_cost(asc_map.get(active_hero) or {"id": "", "nodes": []})
 
     return {
         "unlocked_nodes": unlocked,
@@ -259,7 +261,8 @@ def unlock_ascendancy_node(user_id: int, asc_id: str, node_id: str) -> dict:
         return {"ok": False, "error": "Уже открыто"}
     if target["requires"] and not any(req in cur_nodes for req in target["requires"]):
         return {"ok": False, "error": "Откройте предыдущий узел Восхождения"}
-    if st["ascendancy_points_avail"] < int(target["cost"]):
+    spent_hero = _asc_entry_cost(asc_map.get(hero_id) or {"id": "", "nodes": []})
+    if st["ascendancy_points_total"] - spent_hero < int(target["cost"]):
         return {"ok": False, "error": "Недостаточно очков Восхождения"}
     asc_map[hero_id] = {"id": asc_id, "nodes": cur_nodes + [node_id]}
     prof = get_or_create_meta_profile(uid)

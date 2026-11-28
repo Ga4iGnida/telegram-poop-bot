@@ -225,15 +225,20 @@ async def test_phase1_http_endpoints(isolated_db):
 
 def test_per_hero_ascendancy_map(isolated_db):
     uid = 777006
-    database.admin_update_meta(uid, "ascendancy_points_bonus", 8)
+    database.admin_update_meta(uid, "ascendancy_points_bonus", 1)
     database.add_tugriki(uid, 200)
     r1 = database.unlock_ascendancy_node(uid, "tanya_bouncer", "tanya_bouncer_1")
     assert r1["ok"], r1
+    tl = database.get_talents_state(uid)
+    assert tl["ascendancy_points_spent"] == 1  # active hero (tanya) only
+    assert tl["ascendancy_points_avail"] == 0  # tanya's own budget is exhausted
+    no_ap = database.unlock_ascendancy_node(uid, "tanya_bouncer", "tanya_bouncer_2")
+    assert not no_ap["ok"] and "Недостаточно" in no_ap["error"], "Tanya must be out of her own AP"
+    # AP budget is per hero: Tanya exhausting her pool must not block another hero
     r2 = database.unlock_ascendancy_node(uid, "artem_wholesale_mgr", "artem_wholesale_mgr_1")
     assert r2["ok"], r2
     tl = database.get_talents_state(uid)
     assert set(tl["ascendancy_map"]) == {"tanya", "artem"}
-    assert tl["ascendancy_points_spent"] == 2
     # One ascension per hero: a different Tanya ascension cannot coexist with allocated nodes
     bad = database.unlock_ascendancy_node(uid, "tanya_psych", "tanya_psych_1")
     assert not bad["ok"], "Second ascension for the same hero must be rejected"

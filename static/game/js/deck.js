@@ -101,6 +101,7 @@ function buildRunSavePayload() {
     synergiesTriggered: state.synergiesTriggered || 0,
     fork: state.fork || null,
     endless: state.endless || null,
+    hardmodeTier: (window.HARDMODE_TIER || 0),
     ts: Date.now()
   };
 }
@@ -299,6 +300,9 @@ async function resumeSavedRun() {
   const saved = loadSavedRun();
   if (!saved) return;
   applySavedRunState(saved);
+  // Ступень хардмода живёт только в window.HARDMODE_TIER и умирает при релоаде
+  // страницы: без восстановления финал +1 уходит на сервер как «Обычный» и AP не платят.
+  if (typeof applyHardmodeToConfig === "function") applyHardmodeToConfig(saved.hardmodeTier || 0);
   showResumedBattle();
 }
 

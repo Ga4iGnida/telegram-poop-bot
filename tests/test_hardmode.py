@@ -168,3 +168,13 @@ def test_leaderboard_hook_adds_difficulty(isolated_db):
     ])
     assert rows[0]["difficulty"] == 1 and rows[0]["difficulty_label"] == "+1"
     assert rows[1]["difficulty"] == 0 and rows[1]["difficulty_label"] == "Обычный"
+
+
+def test_hardmode_tier_survives_run_resume():
+    """Финал +1 после релоада страницы должен уйти на сервер со ступенью +1,
+    а не «Обычным» (репорт Валентина: прошёл +1 — 2 AP не дали)."""
+    deck_src = (BOT_DIR / "static" / "game" / "js" / "deck.js").read_text(encoding="utf-8")
+    assert "hardmodeTier: (window.HARDMODE_TIER || 0)" in deck_src, \
+        "сейв забега должен сохранять ступень хардмода"
+    assert "applyHardmodeToConfig(saved.hardmodeTier || 0)" in deck_src, \
+        "resume должен восстанавливать window.HARDMODE_TIER до первого сабмита"
