@@ -33,8 +33,7 @@ def test_6_heroes_6_allies_and_portraits():
     assert tanya_ult["hits"] == 4 and abs(tanya_ult["effect_chance"] - 0.33) < 1e-6
     assert game_data.HEROES["ruslan"].get("extra_legendary_slots") == 1
     ruslan_ult = game_data.HEROES["ruslan"]["ult"]
-    assert ruslan_ult["penalty"] == 5 and ruslan_ult["ally_cd_reduce"] == 2
-    assert ruslan_ult["summon"]["atk"] == 7 and ruslan_ult["summon"]["hp"] == 18
+    assert ruslan_ult["fine_pct"] == 0.05 and ruslan_ult["fine_turns"] == 3 and ruslan_ult["fine_heal"] == 3
     liza_candle = next(s for s in game_data.ALLIES["liza"]["skills"] if s["id"] == "liza_candle")
     assert liza_candle.get("cleanse_one") == 1
 

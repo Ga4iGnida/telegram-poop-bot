@@ -306,7 +306,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
   elements['btn-ult'].onclick();
   assert.ok(!elements['card-preview'].classList.contains('hidden'));
   assert.ok(elements['preview-title'].innerHTML.includes('БИЙСКИЙ РАЗНОС'));
-  assert.ok(elements['preview-desc'].textContent.includes('36'));
+  assert.ok(elements['preview-desc'].textContent.includes('54'));
   assert.ok(elements['btn-play-selected'].disabled);
   elements['btn-cancel-selected'].onclick();
   assert.ok(elements['card-preview'].classList.contains('hidden'));
@@ -671,7 +671,7 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
         // 3/3 Ult unlocked! First option in modal is ally ult
         elements['modal-ally-skills'].children[0].onclick();
         lizaUltTriggered = true;
-        assert.ok(elements['hero-statuses'].innerHTML.includes('Депрессия'));
+        assert.ok(vm.runInNewContext('state.hero.reviveCharge', context) === 1, 'Liza ult must arm the once-per-battle revive');
       } else {
         elements['modal-ally-skills'].children[0].onclick();
       }

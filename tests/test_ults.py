@@ -1,0 +1,500 @@
+"""Патч 2.1, блок F: 12 ульт по лору (6 ГГ + 6 напарников).
+
+Раннер: реальный static/game/js/battle.js в Node-VM с заглушками DOM/UI.
+Данные героев и напарников подставляются из game_data/heroes.py (единый источник).
+"""
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+
+BOT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BOT_DIR))
+
+import game_data  # noqa: E402
+
+HARNESS = r"""
+const fs = require('fs');
+const vm = require('vm');
+
+const ctx = {
+  console,
+  JSON,
+  Math: Object.create(Math),
+  setTimeout: (fn) => { if (typeof fn === 'function') fn(); return 1; },
+  clearTimeout: () => {},
+  window: { GameSFX: { bossHit() {}, shield() {}, heal() {} } }
+};
+const el = () => ({
+  classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+  style: {}, dataset: {}, children: [], innerHTML: '', textContent: '',
+  addEventListener() {}, appendChild() {}, remove() {}, onclick: null, disabled: false, src: ''
+});
+ctx.document = {
+  getElementById: () => el(), createElement: () => el(), querySelectorAll: () => [],
+  addEventListener() {}, body: el(), documentElement: el()
+};
+ctx.window.document = ctx.document;
+ctx.window.addEventListener = () => {};
+const prelude = [
+  'function $(id){ return window.document.getElementById(id); }',
+  'function spawnFloat(){} function spawnSticker(){} function playAnimeFX(){} function sfx(){} function logMsg(){}',
+  'function triggerAnim(){} function shakeBoss(){} function shakeApp(){} function flashScreenOverlay(){}',
+  'function showAllyCutin(){} function playChairFlurry(){} function playUltStyle(){}',
+  'function advanceTutorial(){} function closeTutorial(){} function finishRun(){}',
+  'function openRewardScreen(){} function submitScoreToServer(){} function saveRunProgress(){}',
+  'function saveUiPrefs(){} function sortHandCards(){} function shuffle(a){ return a || []; }',
+  'function playHandDiscard(){} function maybeSpawnEnemyBark(){}',
+  'function getItemEffect(){ return 0; }',
+  'function getBossMechVal(){ return null; }',
+  'function tryStunBoss(b){ if (!b || b.hp <= 0) return false; if (b.antistun && b.stunImmuneTurns > 0) return false; b.stunned = true; return true; }',
+  'function escHtml(s){ return String(s == null ? "" : s); }',
+  'function ico(){ return ""; }',
+  'function applyBossDamageAndSync(b, dmg){ state.totalDamage = (state.totalDamage || 0) + dmg; b.hp = Math.max(0, b.hp - dmg); }',
+  'CONFIG = { items: [], cards: {}, summons: {}, synergies: [], heroes: __HEROES__, allies: __ALLIES__ };',
+  'META = { talents: { computed_stats: {} }, allies: { liza:{level:10}, rita:{level:10}, tanya:{level:10}, artem:{level:10}, jenya:{level:10}, ruslan:{level:10} } };'
+].join('\n');
+const battleSrc = fs.readFileSync('static/game/js/battle.js', 'utf8');
+const cut = battleSrc.search(/^\$\("btn-help"\)/m);
+vm.runInNewContext(prelude + '\n' + battleSrc.slice(0, cut > 0 ? cut : battleSrc.length), ctx);
+vm.runInNewContext('renderBattle = function(){};', ctx);
+
+const run = (code) => vm.runInNewContext(code, ctx);
+const out = {};
+
+function reset(over) {
+  const boss = {
+    id: 'test_boss', name: 'Б', hp: 1000, max_hp: 1000, block: 0, poison: 0, burn: 0, burnTurns: 0,
+    frostTurns: 0, atkBonus: 0, tempAtkBonus: 0, penalty: 0, phaseTurn: 0, vulnTurns: 0, evadeTurns: 0,
+    stunned: false, mechanics: [], rating: 1, isCreep: false, moveIndex: 0,
+    moves: [{ type: 'attack', dmg: 0 }], nextMove: { type: 'attack', dmg: 0 },
+    buffBanTurns: 0, fineTurns: 0, antistun: false, stunImmuneTurns: 0
+  };
+  const hero = {
+    hp: 100, maxHp: 100, block: 0, poison: 0, burn: 0, burnTurns: 0, frostTurns: 0, rage: 0, combo: 0,
+    healCut: false, energy: 3, maxEnergy: 3, energyPenaltyNext: 0, bonusEnergyNext: 0, handPenaltyNext: 0,
+    critBuffTurns: 0, critBuffPct: 0, heroDmgBuffTurns: 0, heroDmgBuffPct: 0, atkTransfer: 0,
+    reviveCharge: 0, reviveUsed: false, skipEnemyTurn: 0, depressionTurns: 0, vulnerableTurns: 0,
+    reflectTurns: 0, evadeTurns: 0, debuffImmuneTurns: 0
+  };
+  const allies = {};
+  ['liza', 'rita', 'tanya', 'artem', 'jenya', 'ruslan'].forEach((id) => { allies[id] = { cd: 0, uses: 0, ultReady: true }; });
+  const base = {
+    mode: 'story', heroId: 'tanya', totalDamage: 0, battleTurn: 1, busy: false,
+    boss, hero, allies, activeAllies: Object.keys(allies),
+    hand: [], drawPile: [], discardPile: [], summons: [], enemySummons: []
+  };
+  if (over) {
+    Object.keys(over).forEach((k) => {
+      if (k === 'boss') Object.assign(boss, over.boss);
+      else if (k === 'hero') Object.assign(hero, over.hero);
+      else base[k] = over[k];
+    });
+  }
+  ctx.state = base;
+  return base;
+}
+
+let defRand = ctx.Math.random;
+function setRand(vals) {
+  const q = vals.slice();
+  ctx.Math.random = () => (q.length ? q.shift() : 0.9);
+}
+function clearRand() { ctx.Math.random = defRand; }
+
+const cast = (hid) => { run('state.heroId = ' + JSON.stringify(hid) + '; state.hero.rage = 100;'); run('triggerUlt()'); };
+const castAlly = (aid, skill) => run("executeAllySkill('" + aid + "', '" + skill + "')");
+const endTurn = () => vm.runInNewContext('endTurn()', ctx);
+
+(async () => {
+  // 1. Таня: 4 нарастающих удара 9/12/15/18, без эффектов.
+  reset();
+  setRand(Array(40).fill(0.9));
+  cast('tanya');
+  out.tanyaBase = { dmg: run('state.totalDamage'), rage: run('state.hero.rage') };
+
+  // 1b. Таня: каждый удар роллит свой эффект (стан/ожог/уязвимость/раскол).
+  reset({ boss: { block: 20, hp: 10000, max_hp: 10000 } });
+  setRand([0.0, 0.0, 0.0, 0.25, 0.0, 0.5, 0.0, 0.75]);
+  cast('tanya');
+  out.tanyaFx = {
+    stunned: run('state.boss.stunned'),
+    burn: run('state.boss.burn'),
+    vuln: run('state.boss.vulnTurns'),
+    block: run('state.boss.block'),
+    atk: run('state.boss.atkBonus')
+  };
+  clearRand();
+
+  // 2. Рита: Стан + кража Щита и усиления АТК.
+  reset({ boss: { block: 30, atkBonus: 5, tempAtkBonus: 2 } });
+  setRand([0.9]);
+  cast('rita');
+  out.ritaSteal = {
+    stunned: run('state.boss.stunned'),
+    bossBlock: run('state.boss.block'),
+    bossAtk: run('state.boss.atkBonus'),
+    bossTemp: run('state.boss.tempAtkBonus'),
+    heroBlock: run('state.hero.block'),
+    transfer: run('state.hero.atkTransfer'),
+    dmgBuffTurns: run('state.hero.heroDmgBuffTurns')
+  };
+
+  // 2b. Рита: пустой каст -> компенсация +15% на 2 хода.
+  reset();
+  setRand([0.9]);
+  cast('rita');
+  await endTurn();
+  out.ritaComp = {
+    pct: run('state.hero.heroDmgBuffPct'),
+    turns: run('state.hero.heroDmgBuffTurns'),
+    transfer: run('state.hero.atkTransfer'),
+    hit: run('dealDamageToBoss(10, { direct: true, canCrit: false })')
+  };
+  clearRand();
+
+  // 3. Лиза: 50% текущего Щита + хил 50%.
+  reset({ boss: { block: 40 }, hero: { hp: 50 } });
+  cast('liza');
+  out.lizaShield = { dmg: run('state.totalDamage'), block: run('state.boss.block'), hp: run('state.hero.hp') };
+
+  // 3b. Лиза: без Щита — 18 урона и хил 9.
+  reset({ hero: { hp: 50 } });
+  cast('liza');
+  out.lizaNoShield = { dmg: run('state.totalDamage'), hp: run('state.hero.hp') };
+
+  // 4. Артём: полный игнор хода врага + +50% урона в свой следующий ход.
+  reset({ boss: { nextMove: { type: 'poison', dmg: 20, poison: 5 } } });
+  cast('artem');
+  out.artemCast = {
+    skip: run('state.hero.skipEnemyTurn'),
+    pct: run('state.hero.heroDmgBuffPct'),
+    turns: run('state.hero.heroDmgBuffTurns')
+  };
+  await endTurn();
+  out.artemTurn = {
+    hp: run('state.hero.hp'),
+    poison: run('state.hero.poison'),
+    turns: run('state.hero.heroDmgBuffTurns'),
+    hit: run('dealDamageToBoss(10, { direct: true, canCrit: false })')
+  };
+
+  // 5. Женя: джекпот — все три барабана «Урон» -> 18 (6x3, без доп. урона).
+  reset();
+  setRand([0.0, 0.0, 0.0]);
+  cast('jenya');
+  out.jenyaJackpotDmg = run('state.totalDamage');
+
+  // 5b. Женя: джекпот «Щит» -> +18 Щита.
+  reset();
+  setRand([0.2, 0.2, 0.2]);
+  cast('jenya');
+  out.jenyaJackpotShield = run('state.hero.block');
+
+  // 5c. Женя: джекпот «Яд» -> +12 стаков; «Ожог» -> 4 (max-семантика).
+  reset();
+  setRand([0.4, 0.4, 0.4]);
+  cast('jenya');
+  out.jenyaJackpotPoison = run('state.boss.poison');
+  reset();
+  setRand([0.6, 0.6, 0.6]);
+  cast('jenya');
+  out.jenyaJackpotBurn = run('state.boss.burn');
+
+  // 5d. Женя: анти-стан — каждый Стан заменяется на Урон 6.
+  reset({ boss: { antistun: true, stunImmuneTurns: 1, hp: 10000, max_hp: 10000 } });
+  setRand([0.99, 0.99, 0.99]);
+  cast('jenya');
+  out.jenyaAntistun = { dmg: run('state.totalDamage'), stunned: run('state.boss.stunned') };
+  clearRand();
+
+  // 6. Руслан: 3 тика по 5% макс. HP сквозь Щит + хил 3.
+  reset({ hero: { hp: 50 }, boss: { block: 100 } });
+  cast('ruslan');
+  const fine = { turns: run('state.boss.fineTurns') };
+  await endTurn();
+  await endTurn();
+  await endTurn();
+  fine.bossHp = run('state.boss.hp');
+  fine.block = run('state.boss.block');
+  fine.heroHp = run('state.hero.hp');
+  fine.turnsLeft = run('state.boss.fineTurns');
+  const before4 = run('state.boss.hp');
+  await endTurn();
+  fine.afterExtra = run('state.boss.hp') === before4;
+  out.ruslanFine = fine;
+
+  // 7. Лиза-напарник: воскрешение 1 раз за бой на 50% HP.
+  reset();
+  castAlly('liza', 'liza_ult');
+  const armed = run('state.hero.reviveCharge');
+  run('state.hero.hp = 0');
+  const firstDeath = run('checkBattleOutcome()');
+  out.lizaRevive = {
+    armed,
+    firstDeath,
+    hp: run('state.hero.hp'),
+    used: run('state.hero.reviveUsed')
+  };
+  castAlly('liza', 'liza_ult');
+  out.lizaRevive.secondCharge = run('state.hero.reviveCharge');
+  run('state.hero.hp = 0');
+  out.lizaRevive.secondDeath = run('checkBattleOutcome()');
+
+  // 8. Рита-напарник: АоЕ 12 по боссу и суммонам + Стан суммонам.
+  reset();
+  run("state.enemySummons = [{ id: 's1', name: 'S1', atk: 5, hp: 30, max_hp: 30 }, { id: 's2', name: 'S2', atk: 5, hp: 5, max_hp: 5 }]");
+  castAlly('rita', 'rita_ult');
+  out.ritaAlly = {
+    bossHp: run('state.boss.hp'),
+    s1hp: run('state.enemySummons[0].hp'),
+    s1stun: run('state.enemySummons[0].stunTurns'),
+    count: run('state.enemySummons.length')
+  };
+  run('attackWithEnemySummons()');
+  out.ritaAlly.hpAfterStunnedTurn = run('state.hero.hp');
+  run('attackWithEnemySummons()');
+  out.ritaAlly.hpAfterNextTurn = run('state.hero.hp');
+
+  // 9. Таня-напарник: 22 чистого + Раскол Щита.
+  reset({ boss: { block: 30, atkBonus: 5 } });
+  castAlly('tanya', 'tanya_ally_ult');
+  out.tanyaAlly = { dmg: run('state.totalDamage'), block: run('state.boss.block'), atk: run('state.boss.atkBonus') };
+
+  // 10. Артём-напарник: следующий ход врага -50% урона (и суммонам).
+  reset({ boss: { nextMove: { type: 'attack', dmg: 20 } }, hero: { hp: 100 } });
+  run("state.enemySummons = [{ id: 's1', name: 'S1', atk: 10, hp: 30, max_hp: 30 }]");
+  castAlly('artem', 'artem_ally_ult');
+  out.artemAlly = { reduction: run('state.teamDamageReductionNext') };
+  await endTurn();
+  out.artemAlly.hp = run('state.hero.hp');
+  out.artemAlly.cleared = run('state.teamDamageReductionNext') || 0;
+
+  // 11. Женя-напарник: 5 командных баффов, по одному на ролл.
+  const jenyaAlly = {};
+  reset();
+  setRand([0.0]);
+  castAlly('jenya', 'jenya_ally_ult');
+  jenyaAlly.crit = [run('state.hero.critBuffPct'), run('state.hero.critBuffTurns')];
+  reset();
+  setRand([0.21]);
+  castAlly('jenya', 'jenya_ally_ult');
+  jenyaAlly.rage = run('state.hero.rage');
+  reset();
+  setRand([0.41]);
+  castAlly('jenya', 'jenya_ally_ult');
+  jenyaAlly.block = run('state.hero.block');
+  reset({ hand: [], drawPile: ['card_x'] });
+  setRand([0.61]);
+  castAlly('jenya', 'jenya_ally_ult');
+  jenyaAlly.energy = run('state.hero.energy');
+  jenyaAlly.draw = run('state.hand.length');
+  reset();
+  setRand([0.81]);
+  castAlly('jenya', 'jenya_ally_ult');
+  await endTurn();
+  jenyaAlly.dmg = [run('state.hero.heroDmgBuffPct'), run('state.hero.heroDmgBuffTurns')];
+  out.jenyaAlly = jenyaAlly;
+  clearRand();
+
+  // 12. Руслан-напарник: снять все баффы + заморозка счетов (вкл. hm_regen).
+  reset({ boss: { block: 30, atkBonus: 4, tempAtkBonus: 2 } });
+  castAlly('ruslan', 'ruslan_ally_ult');
+  out.ruslanAlly = {
+    block: run('state.boss.block'),
+    atk: run('state.boss.atkBonus'),
+    temp: run('state.boss.tempAtkBonus'),
+    ban: run('state.boss.buffBanTurns')
+  };
+  run('grantBossShield(state.boss, 10); addBossAtk(state.boss, 3);');
+  out.ruslanAlly.shieldSafe = run('state.boss.block');
+  out.ruslanAlly.atkSafe = run('state.boss.atkBonus');
+  run('applyBossPoison(4); applyBurn(state.boss, 4);');
+  out.ruslanAlly.poison = run('state.boss.poison');
+  out.ruslanAlly.burn = run('state.boss.burn');
+  run("getBossMechVal = function(b, id){ return id === 'hm_regen' ? 5 : null; }");
+  run('applyHardmodeEnemyTurnEnd(state.boss)');
+  out.ruslanAlly.regenBlock = run('state.boss.block');
+  run('state.boss.buffBanTurns = 0');
+  run('applyHardmodeEnemyTurnEnd(state.boss)');
+  out.ruslanAlly.regenAfterBan = run('state.boss.block');
+
+  process.stdout.write('ULT_RESULT:' + JSON.stringify(out) + '\n');
+})().catch((e) => { console.error(e && e.stack || e); process.exitCode = 1; });
+"""
+
+
+def _harness_source() -> str:
+    return (
+        HARNESS
+        .replace("__HEROES__", json.dumps(game_data.HEROES, ensure_ascii=False))
+        .replace("__ALLIES__", json.dumps(game_data.ALLIES, ensure_ascii=False))
+    )
+
+
+def _run_harness():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is not installed")
+    tmp = tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8")
+    try:
+        tmp.write(_harness_source())
+        tmp.close()
+        proc = subprocess.run(
+            [node, tmp.name],
+            cwd=str(BOT_DIR),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+        )
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+    payload = None
+    for line in proc.stdout.splitlines():
+        if line.startswith("ULT_RESULT:"):
+            payload = json.loads(line[len("ULT_RESULT:"):])
+    assert payload is not None, (
+        f"harness produced no result\nstdout:\n{proc.stdout[-3000:]}\nstderr:\n{proc.stderr[-3000:]}"
+    )
+    return payload
+
+
+@pytest.fixture(scope="module")
+def ults():
+    return _run_harness()
+
+
+def test_tanya_four_growing_hits(ults):
+    assert ults["tanyaBase"]["dmg"] == 54, ults["tanyaBase"]  # 9+12+15+18
+    assert ults["tanyaBase"]["rage"] == 0
+
+
+def test_tanya_each_hit_rolls_own_effect(ults):
+    fx = ults["tanyaFx"]
+    assert fx["stunned"] is True
+    assert fx["burn"] == 4
+    assert fx["vuln"] == 2
+    assert fx["block"] == 10      # Щит 20 -> Раскол Щита -> 10
+    assert fx["atk"] == -3        # АТК -3, пол -4
+
+
+def test_rita_steals_shield_and_attack(ults):
+    r = ults["ritaSteal"]
+    assert r["stunned"] is True
+    assert r["bossBlock"] == 0 and r["bossAtk"] == 0 and r["bossTemp"] == 0
+    assert r["heroBlock"] == 30
+    assert r["transfer"] == 7      # 5 atkBonus + 2 tempAtkBonus
+    assert r["dmgBuffTurns"] == 0  # эффект был — компенсации нет
+
+
+def test_rita_empty_cast_gives_compensation(ults):
+    r = ults["ritaComp"]
+    assert r["transfer"] == 0
+    assert r["pct"] == pytest.approx(0.15)
+    assert r["turns"] == 2         # 2 полноценных хода ГГ
+    assert r["hit"] == 12          # 10 * 1.15
+
+
+def test_liza_pays_with_shield(ults):
+    r = ults["lizaShield"]
+    assert r["dmg"] == 20          # 50% от Щита 40
+    assert r["block"] == 0
+    assert r["hp"] == 60           # +10 HP = 50% нанесённого
+
+
+def test_liza_without_shield_uses_base_bill(ults):
+    r = ults["lizaNoShield"]
+    assert r["dmg"] == 18
+    assert r["hp"] == 59           # +9 HP
+
+
+def test_artem_skips_enemy_turn_and_buffs_next(ults):
+    assert ults["artemCast"]["skip"] == 1
+    assert ults["artemCast"]["pct"] == pytest.approx(0.5)
+    t = ults["artemTurn"]
+    assert t["hp"] == 100          # ход врага целиком пропущен
+    assert t["poison"] == 0        # дебаффы тоже
+    assert t["turns"] == 1         # готова на следующий ход
+    assert t["hit"] == 15          # 10 * 1.5
+
+
+def test_jenya_slot_jackpot_triples_effect(ults):
+    assert ults["jenyaJackpotDmg"] == 18, ults["jenyaJackpotDmg"]   # 6x3, без доп. урона
+    assert ults["jenyaJackpotShield"] == 18                        # +6x3
+    assert ults["jenyaJackpotPoison"] == 12                        # +4x3
+    assert ults["jenyaJackpotBurn"] == 4                           # max-семантика
+
+
+def test_jenya_antistun_replaces_stun_with_damage(ults):
+    r = ults["jenyaAntistun"]
+    assert r["stunned"] is False
+    assert r["dmg"] == 18          # 3 x Урон 6
+
+
+def test_ruslan_article_fine_ticks_three_turns(ults):
+    r = ults["ruslanFine"]
+    assert r["turns"] == 3
+    assert r["bossHp"] == 850      # 3 x 50 = 5% от 1000, сквозь Щит 100
+    assert r["block"] == 100       # Щит не тронут
+    assert r["heroHp"] == 59       # 50 + 3x3
+    assert r["turnsLeft"] == 0
+    assert r["afterExtra"] is True
+
+
+def test_liza_ally_revives_once(ults):
+    r = ults["lizaRevive"]
+    assert r["armed"] == 1
+    assert r["firstDeath"] is False
+    assert r["hp"] == 50           # 50% HP
+    assert r["used"] is True
+    assert r["secondCharge"] == 0
+    assert r["secondDeath"] is True
+
+
+def test_rita_ally_aoe_and_summon_stun(ults):
+    r = ults["ritaAlly"]
+    assert r["bossHp"] == 988      # -12
+    assert r["s1hp"] == 18
+    assert r["s1stun"] == 1
+    assert r["count"] == 1         # второй суммон вынесен
+    assert r["hpAfterStunnedTurn"] == 100
+    assert r["hpAfterNextTurn"] == 95
+
+
+def test_tanya_ally_pierce_and_shield_split(ults):
+    r = ults["tanyaAlly"]
+    assert r["dmg"] == 22          # сквозь Щит 30
+    assert r["block"] == 15        # Раскол Щита
+    assert r["atk"] == 2           # 5 - 3
+
+
+def test_artem_ally_halves_team_damage(ults):
+    r = ults["artemAlly"]
+    assert r["reduction"] == pytest.approx(0.5)
+    assert r["hp"] == 85           # (20 босс + 10 суммон) / 2
+    assert r["cleared"] == 0       # одноразово
+
+
+def test_jenya_ally_five_team_buffs(ults):
+    r = ults["jenyaAlly"]
+    assert r["crit"] == [pytest.approx(0.25), 2]
+    assert r["rage"] == 20
+    assert r["block"] == 12
+    assert r["energy"] == 4 and r["draw"] == 1
+    assert r["dmg"] == [pytest.approx(0.18), 2]   # 2 хода ГГ
+
+
+def test_ruslan_ally_purges_and_freezes_buffs(ults):
+    r = ults["ruslanAlly"]
+    assert r["block"] == 0 and r["atk"] == 0 and r["temp"] == 0
+    assert r["ban"] == 2
+    assert r["shieldSafe"] == 0 and r["atkSafe"] == 0
+    assert r["poison"] == 4 and r["burn"] == 4    # ДоТы — не баффы
+    assert r["regenBlock"] == 0                    # hm_regen заблокирован
+    assert r["regenAfterBan"] == 5                 # после заморозки снова растёт

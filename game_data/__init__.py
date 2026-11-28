@@ -471,7 +471,8 @@ def get_client_game_config(overrides: dict | None = None) -> dict:
         s0, s1, lu = liza["skills"][0], liza["skills"][1], liza["ult"]
         s0["desc"] = f"+{s0.get('block', 11)} Щита, Отражение 50% урона на 1 ход и {s0.get('dmg', 5)} урона язвой"
         s1["desc"] = f"Снимает Щит и ярость босса, {s1.get('dmg', 7)} урона и -35% атаки врага (2 х.)"
-        lu["desc"] = f"Депрессия Тане (-25% урона от карт на {lu.get('depression_turns', 3)} х.), а врагу — Венерический букет: {lu['poison_instant']} урона ядом сквозь Щит и +{lu['poison_stacks']} стаков Яда!"
+        # волна F: ульта — «Снова дать Кириллу» (воскрешение), старые поля-циферки больше не описывают её
+        lu["desc"] = "Раз в бою возвращает ГГ к жизни с 50% HP. Авторская отсылка — не трогать."
 
     if "rita" in allies_ov:
         rov = allies_ov["rita"]
@@ -497,7 +498,8 @@ def get_client_game_config(overrides: dict | None = None) -> dict:
         s0, s1, ru = rita["skills"][0], rita["skills"][1], rita["ult"]
         s0["desc"] = f"{s0.get('dmg', 15)} урона ({s0.get('dmg_high', 21)} по 8-10/10!) сквозь Щит и -35% атаки врага (2 х.)"
         s1["desc"] = f"Лечит +{s1.get('heal', 14)} HP (спасает от гастрита) и снимает все дебаффы"
-        ru["desc"] = f"+{ru['heal']} HP, +{ru['block']} Щита, +{ru['energy']} ОД, снимает ВСЕ дебаффы (вкл. Депрессию!), {ru['dmg']} ({ru['dmg_high']} по 8-10/10!) ур. сквозь Щит и СТАН!"
+        # волна F: ульта — «БАНКЕТ С БАБУШКИНОЙ БИТОЙ» (АоЕ + стан суммонам)
+        ru["desc"] = "12 урона всем врагам и суммонам, Стан суммонам на 1 ход. Бабушкина бита не знает пощады."
 
     settings_ov = ov.get("settings") or {}
     admin_settings = {
