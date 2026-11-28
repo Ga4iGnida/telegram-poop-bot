@@ -899,6 +899,19 @@ async function init() {
         tgLink.href = `https://t.me/${PLAYER.bot_username}?start=game`;
       }
       if (authModal && guestBtn) {
+        if (tgLink) {
+          // В вебвью Telegram t.me-ссылки открываются только через openTelegramLink —
+          // голый <a target="_blank"> закрывает игру и ничего не открывает.
+          tgLink.onclick = (e) => {
+            e.preventDefault();
+            sfx("click");
+            const url = tgLink.href;
+            const tgApi = window.Telegram && window.Telegram.WebApp;
+            if (tgApi && typeof tgApi.openTelegramLink === "function") tgApi.openTelegramLink(url);
+            else if (typeof window.open === "function") window.open(url, "_blank");
+            else location.href = url;
+          };
+        }
         authModal.classList.remove("hidden");
         guestBtn.onclick = () => {
           sfx("click");
