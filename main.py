@@ -4005,7 +4005,6 @@ def _render_gadmin_by_cb(cb_str: str) -> tuple[str, InlineKeyboardMarkup]:
     return _render_gadmin_home()
 
 
-@dp.message(GameAdminFlow.waiting_for_value, F.text)
 async def _run_broadcast_send(status_msg: types.Message, text_raw: str, bmode: str) -> tuple[int, int, int, int, bool]:
     """Отправляет рассылку, редактируя status_msg прогрессом.
 
@@ -4083,6 +4082,7 @@ async def _run_broadcast_send(status_msg: types.Message, text_raw: str, bmode: s
     return dm_sent, dm_failed, grp_sent, grp_failed, plain_fallback
 
 
+@dp.message(GameAdminFlow.waiting_for_value, F.text)
 async def process_game_admin_value(message: types.Message, state: FSMContext):
     if not is_admin(message.from_user):
         await state.clear()

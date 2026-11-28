@@ -367,6 +367,21 @@ def test_pending_input_hint_for_admin_digits(isolated_db, tmp_path, monkeypatch)
     stranger_msg.reply.assert_not_awaited()
 
 
+def test_dispatcher_registration_structure(isolated_db):
+    """Декоратор FSM-ввода должен висеть на process_game_admin_value, а не на helpers.
+
+    Страховка от сдвига декоратора: раньше _run_broadcast_send оказалась
+    зарегистрированной как обработчик FSM-ввода и падала с TypeError на
+    любом тексте админа (тишина в Telegram), а tests не видели это,
+    потому что звали функции напрямую.
+    """
+    names = [h.callback.__name__ for h in m.dp.message.handlers]
+    assert "process_game_admin_value" in names, "FSM-обработчик ввода не зарегистрирован!"
+    assert "_run_broadcast_send" not in names, "Helper рассылки не должен быть обработчиком сообщений!"
+    assert "handle_incoming_chat_message" in names, "Catch-all не зарегистрирован!"
+    assert "cmd_start" in names
+
+
 def test_reactions_clear_handlers_answer_once(isolated_db, tmp_path, monkeypatch):
     """stk_clear/trg_clear/пресеты отвечают на callback ровно один раз (без двойных answer)."""
     from unittest.mock import AsyncMock
