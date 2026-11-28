@@ -1065,6 +1065,8 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 .ally-btn:disabled {
   opacity: 0.48;
   cursor: not-allowed;
+  filter: grayscale(1);
+  border-color: #4b524d;
 }
 
 .ally-btn img {

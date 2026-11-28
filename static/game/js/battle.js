@@ -3229,9 +3229,10 @@ function renderBattle() {
     }
     if (btn.dataset) btn.dataset.ally = id;
     btn.onclick = () => openAllyModal(id);
-    btn.disabled = state.busy || (cd > 0 && !al.ultReady);
-    btn.classList.toggle("ally-ult-ready", !!(al.ultReady && kit.ultUnlocked));
-    if (al.ultReady && kit.ultUnlocked) {
+    const ultUsable = !!(al.ultReady && kit.ultUnlocked);
+    btn.disabled = state.busy || (cd > 0 && !ultUsable);
+    btn.classList.toggle("ally-ult-ready", ultUsable);
+    if (ultUsable) {
       txt.textContent = cd > 0 ? "УЛЬТА!" : "УЛЬТА + КД!";
     } else {
       txt.textContent = cd > 0 ? `КД:${cd} (${uses}/${req})` : `Готова ${uses}/${req}`;
