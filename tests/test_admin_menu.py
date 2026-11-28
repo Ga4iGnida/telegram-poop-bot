@@ -291,6 +291,82 @@ def test_db_identity_has_no_secrets(isolated_db):
     assert ("PostgreSQL" in ident) or ("SQLite" in ident)
 
 
+def test_pending_input_survives_restart(isolated_db, tmp_path, monkeypatch):
+    """Сценарий ввода 'ed' переживает рестарт: catch-all доигрывает ввод по pending-ключу."""
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setenv("ADMIN_ID", "1")
+    monkeypatch.setenv("ADMIN_USERNAME", "owner")
+    uid = 888002
+    db.submit_game_run(uid, "pending_guy", "Пендинг", 900, 3, False, 11, 120)
+
+    # Симулируем показ промпта ed: pending-ключ записан
+    m.set_setting(f"pending_input:1", __import__("json").dumps(
+        {"spec": f"pl:{uid}:best_score", "back": f"gadmin:pl:{uid}", "ts": int(__import__("time").time())}))
+
+    msg = SimpleNamespace(
+        from_user=SimpleNamespace(id=1, username="owner"),
+        chat=SimpleNamespace(type="private", id=1),
+        text="1234", reply=AsyncMock(), message_id=20,
+    )
+    asyncio.run(m.handle_incoming_chat_message(msg))
+
+    assert db.get_player_game_stats(uid)["best_score"] == 1234
+    reply_txt = str(msg.reply.await_args.args[0])
+    assert "Сохранено в БД" in reply_txt
+    # Ключ потреблён — повторная отправка не сработает как сценарий
+    assert m.get_setting("pending_input:1", "x") in ("", "x")
+
+    # Числа с пробелами («5 200 000») парсятся корректно
+    m.set_setting("pending_input:1", __import__("json").dumps(
+        {"spec": f"pl:{uid}:total_damage", "back": f"gadmin:pl:{uid}", "ts": int(__import__("time").time())}))
+    msg_sp = SimpleNamespace(
+        from_user=SimpleNamespace(id=1, username="owner"),
+        chat=SimpleNamespace(type="private", id=1),
+        text="5 200 000", reply=AsyncMock(), message_id=22,
+    )
+    asyncio.run(m.handle_incoming_chat_message(msg_sp))
+    assert db.get_player_game_stats(uid)["total_damage"] == 5200000
+
+    # Просроченный ключ (>10 мин) игнорируется
+    m.set_setting("pending_input:1", __import__("json").dumps(
+        {"spec": f"pl:{uid}:best_score", "back": f"gadmin:pl:{uid}", "ts": int(__import__("time").time()) - 700}))
+    msg2 = SimpleNamespace(
+        from_user=SimpleNamespace(id=1, username="owner"),
+        chat=SimpleNamespace(type="private", id=1),
+        text="5555", reply=AsyncMock(), message_id=21,
+    )
+    asyncio.run(m.handle_incoming_chat_message(msg2))
+    assert db.get_player_game_stats(uid)["best_score"] == 1234
+    assert "не найден" in str(msg2.reply.await_args.args[0])
+
+
+def test_pending_input_hint_for_admin_digits(isolated_db, tmp_path, monkeypatch):
+    """Осиротевший цифровой ввод админа получает объяснение вместо тишины; чужие — молчат."""
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setenv("ADMIN_ID", "1")
+    monkeypatch.setenv("ADMIN_USERNAME", "owner")
+
+    admin_msg = SimpleNamespace(
+        from_user=SimpleNamespace(id=1, username="owner"),
+        chat=SimpleNamespace(type="private", id=1),
+        text="5 200 000", reply=AsyncMock(), message_id=10,
+    )
+    asyncio.run(m.handle_incoming_chat_message(admin_msg))
+    assert "сценарий ввода" in str(admin_msg.reply.await_args.args[0])
+
+    stranger_msg = SimpleNamespace(
+        from_user=SimpleNamespace(id=999, username="stranger"),
+        chat=SimpleNamespace(type="private", id=1),
+        text="123", reply=AsyncMock(), message_id=11,
+    )
+    asyncio.run(m.handle_incoming_chat_message(stranger_msg))
+    stranger_msg.reply.assert_not_awaited()
+
+
 def test_reactions_clear_handlers_answer_once(isolated_db, tmp_path, monkeypatch):
     """stk_clear/trg_clear/пресеты отвечают на callback ровно один раз (без двойных answer)."""
     from unittest.mock import AsyncMock

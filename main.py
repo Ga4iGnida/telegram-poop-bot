@@ -88,6 +88,8 @@ from database import (
     get_player_game_stats,
     get_game_overrides,
     save_game_overrides,
+    get_setting,
+    set_setting,
     reset_all_game_scores_keep_names,
     reset_all_player_progress_keep_names,
     admin_reset_single_player_keep_name,
@@ -2448,6 +2450,8 @@ def _read_spec_info(spec: str) -> tuple[str, object, str, int | float, int | flo
             "max_stage": ("Макс. этап (0-12)", 0, 12),
             "wins_count": ("Победы", 0, 99999),
             "best_turns": ("Лучшие ходы", 1, 9999),
+            "total_damage": ("Суммарный урон", 0, 9999999),
+            "total_runs": ("Забеги", 0, 99999),
             "endless_best_score": ("Бесконечный · рекорд очков", 0, 9999999),
             "endless_best_wave": ("Бесконечный · лучшая волна", 0, 999),
         }
@@ -2502,13 +2506,19 @@ def _read_spec_info(spec: str) -> tuple[str, object, str, int | float, int | flo
     return spec, "", "str", 0, 120
 
 
+def _parse_admin_number(raw_val) -> float:
+    """Число из ввода админа: терпит пробелы/неразрывные пробелы и запятую («5 200 000», «1,5»)."""
+    s = str(raw_val).replace(" ", "").replace("\u00a0", "").replace(",", ".")
+    return float(s)
+
+
 def _write_spec_value(spec: str, new_val) -> tuple[bool, str]:
     """Применяет новое значение в БД (settings.game_overrides или game_scores) с валидацией."""
     label, _, kind_type, lo, hi = _read_spec_info(spec)
     if kind_type == "int":
-        parsed = max(int(lo), min(int(hi), int(round(float(str(new_val).replace(",", "."))))))
+        parsed = max(int(lo), min(int(hi), int(round(_parse_admin_number(new_val)))))
     elif kind_type == "float":
-        parsed = round(max(float(lo), min(float(hi), float(str(new_val).replace(",", ".")))), 2)
+        parsed = round(max(float(lo), min(float(hi), _parse_admin_number(new_val))), 2)
     else:
         parsed = str(new_val or "").strip()[:int(hi)]
         if lo and len(parsed) < lo:
@@ -3483,6 +3493,8 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
         back = _spec_back_cb(spec)
         await state.set_state(GameAdminFlow.waiting_for_value)
         await state.update_data(spec=spec, back=back)
+        # Сценарий ввода дублируется в БД: переживает рестарт процесса (FSM в памяти теряется).
+        set_setting(f"pending_input:{callback.from_user.id}", json.dumps({"spec": spec, "back": back, "ts": int(time.time())}))
         hint = f"число от {lo} до {hi}" if kind_type in ("int", "float") else f"текст (до {hi} симв.)"
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data=back)]])
         await callback.message.answer(
@@ -4082,6 +4094,7 @@ async def process_game_admin_value(message: types.Message, state: FSMContext):
 
     if raw.lower() in ("/cancel", "отмена", "❌ отмена"):
         await state.clear()
+        set_setting(f"pending_input:{message.from_user.id}", "")
         text, kb = _render_gadmin_by_cb(back)
         await message.reply(f"Отменено.\n\n{text}", reply_markup=kb)
         return
@@ -4212,8 +4225,59 @@ async def process_game_admin_value(message: types.Message, state: FSMContext):
         return
 
     await state.clear()
+    set_setting(f"pending_input:{message.from_user.id}", "")
     text, kb = _render_gadmin_by_cb(back)
     await message.reply(f"✅ <b>Сохранено в БД:</b> {summary}\n\n{text}", reply_markup=kb)
+
+
+async def _process_pending_admin_input(message: types.Message, user: types.User, raw_text: str) -> bool:
+    """Догоняет админский ввод значения, если FSM-состояние потеряно (рестарт процесса).
+
+    Спец-сценарий (`ed`) сохраняется в БД при показе промпта; здесь он доигрывается:
+    валидация, запись, ответ. Возвращает True, если сообщение было частью сценария.
+    """
+    key = f"pending_input:{user.id}"
+    raw = get_setting(key, "")
+    if not raw:
+        return False
+    try:
+        data = json.loads(raw)
+        spec = str(data.get("spec") or "")
+        back = str(data.get("back") or "gadmin:home")
+        ts = int(data.get("ts") or 0)
+    except Exception:
+        set_setting(key, "")
+        return False
+    if not spec or (time.time() - ts) > 600:
+        set_setting(key, "")
+        return False
+    set_setting(key, "")
+
+    if raw_text.lower() in ("/cancel", "отмена", "❌ отмена"):
+        text, kb = _render_gadmin_by_cb(back)
+        await message.reply(f"Отменено.\n\n{text}", reply_markup=kb)
+        return True
+
+    try:
+        ok, summary = _write_spec_value(spec, raw_text)
+    except ValueError:
+        await message.reply("⚠️ Введите корректное число (или /cancel для отмены).")
+        return True
+    except Exception as e:
+        logging.exception(f"Pending admin input write failed for spec {spec}: {e}")
+        await message.reply(
+            f"⚠️ <b>Не удалось сохранить в БД:</b> {html.escape(str(type(e).__name__))}.\n"
+            f"🗄 {admin_panel.db_identity()} · Попробуйте ещё раз; если повторится — проверьте подключение к БД.",
+        )
+        return True
+
+    if not ok:
+        await message.reply(f"⚠️ {summary}")
+        return True
+
+    text, kb = _render_gadmin_by_cb(back)
+    await message.reply(f"✅ <b>Сохранено в БД:</b> {summary}\n\n{text}", reply_markup=kb)
+    return True
 
 
 @dp.message(Command(commands=["debug"]))
@@ -4262,6 +4326,21 @@ async def handle_incoming_chat_message(message: types.Message):
     user = message.from_user
     if not user:
         return
+
+    text = (message.text or "").strip()
+
+    # Админский ввод в ЛС: доигрываем потерянный сценарий или объясняем тишину.
+    if message.chat.type == "private" and text and not text.startswith("/"):
+        compact = text.replace(" ", "")
+        is_digit_input = compact.isdigit() or bool(re.fullmatch(r"-?\d+([.,]\d+)?", compact))
+        if is_digit_input and is_admin(user):
+            if await _process_pending_admin_input(message, user, text):
+                return
+            await message.reply(
+                "ℹ️ <b>Активный сценарий ввода не найден.</b>\n"
+                "Бот, вероятно, перезапускался — нажмите кнопку редактирования заново и отправьте значение."
+            )
+            return
 
     # Логируем входящее сообщение
     msg_preview = message.text or message.caption or f"[{message.content_type}]"
