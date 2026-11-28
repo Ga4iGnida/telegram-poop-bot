@@ -159,3 +159,51 @@ async def test_final_clear_awards_when_damage_already_posted(isolated_db):
         assert r.status == 200
         d = await r.json()
         assert d["meta_rewards"] is None
+
+
+def test_award_ally_battle_xp_helper(isolated_db):
+    from routes.web_api import _award_ally_battle_xp
+
+    uid = 888005
+    res = _award_ally_battle_xp(uid, True, "creep")
+    assert res["xp"] == 5
+    assert res["allies"]["liza"]["xp"] == 5
+    assert res["allies"]["rita"]["xp"] == 5
+    res = _award_ally_battle_xp(uid, True, "boss")
+    assert res["allies"]["liza"]["xp"] == 25
+    assert _award_ally_battle_xp(uid, False, "boss") is None
+    assert _award_ally_battle_xp(uid, True, "unknown") is None
+
+
+@pytest.mark.asyncio
+async def test_final_boss_win_awards_ally_xp_once(isolated_db):
+    uid = 888006
+    tok = game_data.sign_game_token({"uid": uid, "un": "p2finalboss", "fn": "Final Boss"})
+    app = web.Application()
+    register_web_routes(app)
+    payload = {
+        "token": tok,
+        "score": 500,
+        "stage": 12,
+        "won": True,
+        "turns": 10,
+        "damage": 1000,
+        "run_id": "final-boss-test",
+        "mode": "story",
+        "battle_won": True,
+        "enemy_kind": "boss",
+    }
+
+    async with TestClient(TestServer(app)) as client:
+        r = await client.post("/api/game/score", json=payload)
+        assert r.status == 200
+        d = await r.json()
+        assert d["meta_rewards"]["ally_xp"] == 20
+        assert d["meta_rewards"]["allies"]["liza"]["xp"] == 20
+        assert d["meta_rewards"]["gained_tugriki"] > 0
+        assert database.get_or_create_meta_profile(uid)["stats"].get("act2_cleared") == 1
+
+        r = await client.post("/api/game/score", json=payload)
+        assert r.status == 200
+        d = await r.json()
+        assert d["meta_rewards"] is None

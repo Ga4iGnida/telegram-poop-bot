@@ -746,14 +746,14 @@ function startSoloRaidRun(eventId, runData) {
   startRaidEncounter(kentsKilled < kentCount);
 }
 
-async function postSoloCheckpoint({ boss_hp = null, phase_index = null } = {}) {
+async function postSoloCheckpoint({ boss_hp = null, phase_index = null, battleWon = false, enemyKind = "" } = {}) {
   if (!state || !state.raid || !state.raid.isSolo || !TOKEN || typeof fetch !== "function") return;
   const r = state.raid;
   const pi = phase_index != null
     ? phase_index
     : ((state.boss && !state.boss.isKent) ? (state.boss.phaseNum || 1) : (r.phaseIndex || 0));
   try {
-    await fetch("/api/game/raid/solo/progress", {
+    const resp = await fetch("/api/game/raid/solo/progress", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -762,10 +762,18 @@ async function postSoloCheckpoint({ boss_hp = null, phase_index = null } = {}) {
         kents_killed: r.kentsKilled || 0,
         phase_index: pi,
         boss_hp,
+        battle_won: !!battleWon,
+        enemy_kind: enemyKind,
         hero_hp: state.hero ? state.hero.hp : null,
         items: state.items || []
       })
     });
+    const d = await resp.json();
+    if (d && d.ok && d.ally_rewards) {
+      if (META && d.ally_rewards.allies) META.allies = d.ally_rewards.allies;
+      const allyXp = Number(d.ally_rewards.xp) || 0;
+      if (allyXp > 0) logMsg(`Союзники: +${allyXp} XP за победу.`);
+    }
   } catch (_) {}
 }
 

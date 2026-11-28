@@ -586,7 +586,8 @@ async def game_raid_sync_api(request):
     )
     ally_rewards = None
     if res.get("event", {}).get("active", True):
-        ally_rewards = _award_ally_battle_xp(
+        ally_rewards = await asyncio.to_thread(
+            _award_ally_battle_xp,
             uid,
             bool(data.get("battle_won", False)),
             str(data.get("enemy_kind", "")),
@@ -803,7 +804,13 @@ async def game_raid_solo_progress_api(request):
     if err:
         return err
     run = await asyncio.to_thread(save_raid_solo_progress, uid, event_id, _clamp_solo_payload(event_id, data))
-    return web.json_response({"ok": True, "run": run})
+    ally_rewards = await asyncio.to_thread(
+        _award_ally_battle_xp,
+        uid,
+        bool(data.get("battle_won", False)),
+        str(data.get("enemy_kind", "")),
+    )
+    return web.json_response({"ok": True, "run": run, "ally_rewards": ally_rewards})
 
 
 async def game_raid_solo_finish_api(request):

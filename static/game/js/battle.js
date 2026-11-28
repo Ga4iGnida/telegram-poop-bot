@@ -2656,7 +2656,7 @@ function checkBattleOutcome(victoryDelayMs = 700) {
           state.raid.afterRewardTarget = (state.raid.kentsKilled >= kentCount) ? "vlad" : "kent";
           logMsg(`Кент повержен! (${state.raid.kentsKilled}/${kentCount}). Забирай награду.`);
           setTimeout(async () => {
-            await postSoloCheckpoint({ boss_hp: null, phase_index: 0 });
+            await postSoloCheckpoint({ boss_hp: null, phase_index: 0, battleWon: true, enemyKind: "creep" });
             openRewardScreen({ isCreep: true, name: "Кент повержен!", rating: 0 }, 0);
           }, victoryDelayMs);
         } else {
@@ -2694,12 +2694,12 @@ function checkBattleOutcome(victoryDelayMs = 700) {
     state.score += earned;
 
     const progressStage = b.isCreep ? state.stageIndex : state.stageIndex + 1;
-    submitScoreToServer(false, Math.max(1, progressStage), true, b.isCreep ? "creep" : "boss");
-
     const isFinalBoss = state.mode !== "endless" && !b.isCreep && state.stageIndex >= CONFIG.bosses.length - 1;
     if (isFinalBoss) {
+      // Финальный клир отправляем одним запросом: и победа над боссом, и награда за забег.
       setTimeout(() => finishRun(true), victoryDelayMs);
     } else {
+      submitScoreToServer(false, Math.max(1, progressStage), true, b.isCreep ? "creep" : "boss");
       setTimeout(() => openRewardScreen(b, earned, b.isElite ? { minRarity: "rare" } : {}), victoryDelayMs);
     }
     return true;
@@ -3009,7 +3009,7 @@ async function finishRun(won) {
     $("end-desc").textContent = "Таня отдохнёт после смены и вернётся с новой битой от бабушки.";
   }
 
-  await submitScoreToServer(won, Math.max(1, stageReached));
+  await submitScoreToServer(won, Math.max(1, stageReached), !!won && state.mode === "story", won && state.mode === "story" ? "boss" : "");
 
   $("end-stats-grid").innerHTML = `
     <div class="stat-cell"><strong>${state.score}</strong><div class="muted">Очков за забег</div></div>
