@@ -1049,6 +1049,7 @@ function playHandCard(idx) {
   const b = state.boss;
   const h = state.hero;
   const prevRage = h.rage || 0;
+  h.rage = Math.min(100, prevRage + 5);
   h.combo = (h.combo || 0) + 1;
   let msg = "";
   activeAttackLabel = card.name;
@@ -2900,7 +2901,22 @@ async function finishRun(won) {
   }
   if (state.mode === "raid") {
     const prevTodayBest = (RAID_PARTICIPANT && RAID_PARTICIPANT.today_best_damage) || 0;
-    await syncRaidToServer(true, won);
+    const syncRes = await syncRaidToServer(true, won);
+    const rw = (syncRes && syncRes.meta_rewards) || null;
+    if (rw) {
+      state.raid.gainedXp = (state.raid.gainedXp || 0) + (rw.gained_xp || 0);
+      state.raid.gainedTugriki = (state.raid.gainedTugriki || 0) + (rw.gained_tugriki || 0);
+    }
+    if ((state.raid.gainedXp || rw) && TOKEN && typeof fetchWithTimeout === "function") {
+      try {
+        const mr = await fetchWithTimeout(`/api/game/meta/state?token=${encodeURIComponent(TOKEN)}`, {}, 5000);
+        const md = await mr.json();
+        if (md && md.ok) META = { ...META, ...md };
+      } catch (_) {}
+      renderMenuProfile();
+    }
+    const gainedXp = state.raid.gainedXp || 0;
+    const gainedTug = state.raid.gainedTugriki || 0;
     const runDmg = state.raid.runDamage || 0;
     const addedToday = Math.max(0, runDmg - prevTodayBest);
     const bossName = (state.boss && state.boss.name) || (CONFIG.raid_event && CONFIG.raid_event.boss && CONFIG.raid_event.boss.name) || "Босс";
@@ -2908,12 +2924,12 @@ async function finishRun(won) {
     state.runWon = !!won;
     $("end-badge").textContent = won ? `${bossName.toUpperCase()} ПОВЕРЖЕН!` : "РЕЙД ЗАВЕРШЁН";
     $("end-title").textContent = won ? `${bossName} опущен всем чатом!` : `${state.boss.name} дожал героя`;
-    $("end-desc").textContent = `Урон за заход: ${runDmg.toLocaleString("ru-RU")}. В зачёт сегодня (UTC+7): +${addedToday.toLocaleString("ru-RU")} (учитывается 1 лучший заход в день; баффы и прокачка сохранены).`;
+    $("end-desc").textContent = `Урон за заход: ${runDmg.toLocaleString("ru-RU")} · В пул сегодня: +${addedToday.toLocaleString("ru-RU")} · Награда: +${gainedXp} XP, +${gainedTug} Тугр.`;
     $("end-stats-grid").innerHTML = `
       <div class="stat-cell"><strong>${runDmg.toLocaleString("ru-RU")}</strong><div class="muted">Урон за заход</div></div>
       <div class="stat-cell"><strong>+${addedToday.toLocaleString("ru-RU")}</strong><div class="muted">В пул сегодня</div></div>
-      <div class="stat-cell"><strong>${state.raid.kentsKilled || 0}</strong><div class="muted">Кентов убито</div></div>
-      <div class="stat-cell"><strong>${((RAID_PARTICIPANT && RAID_PARTICIPANT.best_run_damage) || runDmg).toLocaleString("ru-RU")}</strong><div class="muted">Личный рекорд</div></div>
+      <div class="stat-cell"><strong>+${gainedXp}</strong><div class="muted">XP</div></div>
+      <div class="stat-cell"><strong>+${gainedTug}</strong><div class="muted">Тугрики</div></div>
     `;
     markEndResult(won);
     showScreen("end");
@@ -3071,10 +3087,19 @@ function renderBattle() {
     $("hero-block-badge").classList.add("hidden");
   }
 
+  const rageNames = {
+    tanya: "Ярость Бийска",
+    rita: "Страсть",
+    liza: "Токсичность",
+    artem: "Похуизм",
+    jenya: "Азарт",
+    ruslan: "Тильт Дона",
+  };
+  const rageLbl = rageNames[state.heroId || "tanya"] || "Ярость";
   $("hero-rage-fill").style.width = `${h.rage}%`;
   $("hero-rage-text").innerHTML = h.rage >= 100
     ? `${ico("rage", "px-ico-sm")} УЛЬТА ГОТОВА (100%)!`
-    : `${ico("rage", "px-ico-sm")} Ярость Бийска: ${h.rage}%`;
+    : `${ico("rage", "px-ico-sm")} ${rageLbl}: ${h.rage}%`;
 
   const dmgPct = Math.round(getHeroDmgMultiplier(true) * 100);
   const critPct = Math.round(getHeroCritChance(0, true) * 100);
@@ -3344,6 +3369,12 @@ if ($("btn-reset-settings")) {
   };
 }
 $("btn-home").onclick = () => {
+  window.GameSFX.click();
+  saveRunProgress();
+  updateContinueButton();
+  showScreen("menu");
+};
+if ($("btn-minimize-battle")) $("btn-minimize-battle").onclick = () => {
   window.GameSFX.click();
   saveRunProgress();
   updateContinueButton();

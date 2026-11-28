@@ -7,8 +7,8 @@
   <title>Таня vs Бывшие · 90s Edition</title>
   <script src="https://telegram.org/js/games.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261128_10" />
-  <link rel="stylesheet" href="/game/style.css?v=20261128_10" />
+  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261128_11" />
+  <link rel="stylesheet" href="/game/style.css?v=20261128_11" />
 </head>
 <body>
   <div id="crt-overlay" aria-hidden="true"></div>
@@ -214,12 +214,18 @@
       </div>
       <div id="db-loadout-box" class="db-loadout-box"></div>
       <div class="db-presets-box">
-        <div class="db-preset-save-row">
-          <input id="db-preset-name" class="db-preset-input" type="text" maxlength="20" placeholder="Название колоды (до 5)..." />
-          <button id="btn-db-save-preset" class="btn-small" type="button">+ Сохранить</button>
+        <div class="loadout-collapse-bar">
+          <span class="loadout-summary-txt">Пресеты колод (до 5)</span>
+          <button id="btn-toggle-presets" class="btn-small" type="button">Пресеты ▼</button>
         </div>
-        <div id="db-presets-list" class="db-presets-list"></div>
-        <div id="db-preset-hint" class="muted db-preset-hint hidden"></div>
+        <div id="db-presets-body" class="hidden">
+          <div class="db-preset-save-row">
+            <input id="db-preset-name" class="db-preset-input" type="text" maxlength="20" placeholder="Название колоды (до 5)..." />
+            <button id="btn-db-save-preset" class="btn-small" type="button">+ Сохранить</button>
+          </div>
+          <div id="db-presets-list" class="db-presets-list"></div>
+          <div id="db-preset-hint" class="muted db-preset-hint hidden"></div>
+        </div>
       </div>
       <div id="db-filters" class="db-filters">
         <button class="db-filter-btn active" data-filter="all">Все</button>
@@ -298,6 +304,7 @@
           <span id="stage-badge" class="stage-badge">БОЙ 1/12</span>
           <span id="score-badge" class="score-badge">Очки: 0</span>
           <span id="rating-badge" class="rating-badge">1/10</span>
+          <button id="btn-minimize-battle" class="btn-small" type="button" title="Свернуть в меню (прогресс сохранится)">Свернуть</button>
         </div>
         <div id="raid-battle-bar" class="raid-battle-bar hidden">
           <button id="btn-raid-bonuses" class="btn-small raid-bonuses-btn" type="button">
@@ -791,15 +798,15 @@
     </div>
   </div>
 
-  <script src="/game/sfx.js?v=20261128_10"></script>
-  <script src="/game/js/state_vfx.js?v=20261128_10"></script>
-  <script src="/game/js/story_dossier.js?v=20261128_10"></script>
-  <script src="/game/js/deck.js?v=20261128_10"></script>
-  <script src="/game/js/raid.js?v=20261128_10"></script>
-  <script src="/game/js/battle.js?v=20261128_10"></script>
-  <script src="/game/js/events_hub.js?v=20261128_10"></script>
-  <script src="/game/js/profile_tree.js?v=20261128_10"></script>
-  <script src="/game/js/shop_cases.js?v=20261128_10"></script>
-  <script src="/game/js/boot.js?v=20261128_10"></script>
+  <script src="/game/sfx.js?v=20261128_11"></script>
+  <script src="/game/js/state_vfx.js?v=20261128_11"></script>
+  <script src="/game/js/story_dossier.js?v=20261128_11"></script>
+  <script src="/game/js/deck.js?v=20261128_11"></script>
+  <script src="/game/js/raid.js?v=20261128_11"></script>
+  <script src="/game/js/battle.js?v=20261128_11"></script>
+  <script src="/game/js/events_hub.js?v=20261128_11"></script>
+  <script src="/game/js/profile_tree.js?v=20261128_11"></script>
+  <script src="/game/js/shop_cases.js?v=20261128_11"></script>
+  <script src="/game/js/boot.js?v=20261128_11"></script>
 </body>
 </html>

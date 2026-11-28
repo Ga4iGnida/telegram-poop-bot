@@ -569,6 +569,16 @@ function renderDeckLoadoutBox() {
 }
 
 function renderDeckPresets() {
+  const tpBtn = $("btn-toggle-presets");
+  const tpBody = $("db-presets-body");
+  if (tpBtn && tpBody && !tpBtn._wired) {
+    tpBtn._wired = true;
+    tpBtn.onclick = () => {
+      sfx("click");
+      const hidden = tpBody.classList.toggle("hidden");
+      tpBtn.textContent = hidden ? "Пресеты ▼" : "Свернуть ▲";
+    };
+  }
   const listEl = $("db-presets-list");
   const saveBtn = $("btn-db-save-preset");
   if (saveBtn) saveBtn.disabled = !workingDeck || workingDeck.cards.length !== 10;

@@ -1999,6 +1999,7 @@ def build_user_game_url(user: types.User, chat_id: int | None = None, message_id
 def build_game_reply_markup() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🎮 Играть: Таня vs Бывшие", callback_game=CallbackGame())],
+        [InlineKeyboardButton(text="🌐 Открыть на сайте", url=f"{get_public_url()}/game/")],
         [InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")],
     ])
 

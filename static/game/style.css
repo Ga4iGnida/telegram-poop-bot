@@ -4599,13 +4599,31 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   100% { opacity: 1; transform: scale(1); }
 }
 #screen-end.end-lose .end-panel {
-  filter: grayscale(0.8) brightness(0.92);
-  animation: end-lose-in 0.7s steps(4);
+  border-color: #9e3d3d;
+  animation: end-lose-in 0.5s steps(4);
 }
 @keyframes end-lose-in {
-  0% { opacity: 0.4; filter: grayscale(0); }
-  100% { opacity: 1; filter: grayscale(0.8) brightness(0.92); }
+  0% { opacity: 0.4; }
+  100% { opacity: 1; }
 }
+
+.ult-overlay.ult-hero-liza .ult-flash-bg { background:radial-gradient(circle, rgba(79,227,120,0.45), rgba(10,35,16,0.9))!important; }
+.ult-overlay.ult-hero-liza .ult-banner { border-color:#4fe378!important; box-shadow:0 0 24px rgba(79,227,120,0.8)!important; }
+.ult-overlay.ult-hero-rita .ult-flash-bg { background:radial-gradient(circle, rgba(255,61,127,0.45), rgba(35,10,24,0.9))!important; }
+.ult-overlay.ult-hero-rita .ult-banner { border-color:#ff3d7f!important; box-shadow:0 0 24px rgba(255,61,127,0.8)!important; }
+.ult-overlay.ult-hero-artem .ult-flash-bg { background:radial-gradient(circle, rgba(124,201,255,0.42), rgba(12,24,36,0.9))!important; }
+.ult-overlay.ult-hero-artem .ult-banner { border-color:#7cc9ff!important; box-shadow:0 0 24px rgba(124,201,255,0.8)!important; }
+.ult-overlay.ult-hero-jenya .ult-flash-bg { background:radial-gradient(circle, rgba(255,210,77,0.48), rgba(36,26,8,0.9))!important; }
+.ult-overlay.ult-hero-jenya .ult-banner { border-color:#ffd24d!important; box-shadow:0 0 24px rgba(255,210,77,0.85)!important; }
+.ult-overlay.ult-hero-ruslan .ult-flash-bg { background:radial-gradient(circle, rgba(255,107,74,0.45), rgba(36,14,8,0.9))!important; }
+.ult-overlay.ult-hero-ruslan .ult-banner { border-color:#ff6b4a!important; box-shadow:0 0 24px rgba(255,107,74,0.8)!important; }
+
+#screen-deckbuilder .db-filters { flex-wrap:nowrap; overflow-x:auto; padding-bottom:4px; gap:5px; }
+#screen-deckbuilder .db-filters .db-filter-btn { flex-shrink:0; padding:4px 8px; font-size:11px; }
+#screen-deckbuilder .db-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; align-content:start; }
+#screen-deckbuilder .db-card { padding:6px; gap:4px; }
+#screen-deckbuilder .db-card img { width:42px; height:42px; }
+#screen-deckbuilder .db-card-desc { font-size:10px; line-height:1.2; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 
 /* Desktop hover: 2px lift + hard shadow */
 @media (hover: hover) and (pointer: fine) {

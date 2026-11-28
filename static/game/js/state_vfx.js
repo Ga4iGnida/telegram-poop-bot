@@ -668,20 +668,36 @@ function markEndResult(won) {
 // Один отличительный штрих на ульту каждого ГГ (≤1 с, не блокирует ход).
 function playUltStyle(hid) {
   const layer = "boss-float-layer";
+  const ov = $("ult-overlay");
+  if (ov) {
+    ov.classList.remove("ult-hero-tanya", "ult-hero-rita", "ult-hero-liza", "ult-hero-artem", "ult-hero-jenya", "ult-hero-ruslan");
+    ov.classList.add(`ult-hero-${hid || "tanya"}`);
+  }
   if (hid === "rita") {
     spawnSticker(layer, "СТРАПОНЕССА!", "rita");
     spawnShockwave($(layer), "#ff77c8");
+    spawnParticles($("app"), 12, "px-spark", { color: "#ff3d7f", spread: true, dist: 80, dur: 650 });
   } else if (hid === "liza") {
-    spawnParticles($(layer), 9, "px-bubble", { rise: true, dur: 700 });
-    spawnSticker(layer, "ЯД!", "toxic");
+    spawnParticles($(layer), 14, "px-poison", { color: "#4fe378", spread: true, dist: 72, dur: 750 });
+    spawnParticles($("app"), 16, "px-poison", { color: "#72ff47", spread: true, dist: 120, dur: 850 });
+    spawnShockwave($(layer), "#4fe378");
+    spawnSticker(layer, "ЯДОВИТЫЙ ВЗРЫВ!", "toxic");
   } else if (hid === "artem") {
     playAnimeFX("barrier", "hero-float-layer");
+    spawnShockwave($("hero-float-layer"), "#7cc9ff");
+    spawnParticles($("hero-float-layer"), 10, "px-bubble", { rise: true, dur: 700 });
     spawnSticker("hero-float-layer", "ПОХУЙ!", "pohui");
   } else if (hid === "jenya") {
     shakeBoss();
-    spawnSticker(layer, "КРИТ!", "crit");
+    flashScreenOverlay("anime-speedlines", 360);
+    spawnParticles($(layer), 14, "px-spark", { color: "#ffd24d", spread: true, dist: 84, dur: 620 });
+    spawnSticker(layer, "ПОБЕДА!", "crit");
   } else if (hid === "ruslan") {
-    spawnSticker(layer, "ШТРАФ!", "fine");
+    spawnParticles($(layer), 12, "px-spark", { color: "#ff6b4a", spread: true, dist: 76, dur: 650 });
+    spawnShockwave($(layer), "#ff6b4a");
+    spawnSticker(layer, "РЕВИЗИЯ И ШТРАФ!", "fine");
+  } else {
+    spawnParticles($(layer), 10, "px-spark", { color: "#ff4733", spread: true, dist: 70, dur: 600 });
   }
 }
 

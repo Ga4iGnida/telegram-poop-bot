@@ -1457,9 +1457,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 kb = bot_main.build_game_reply_markup()
-assert len(kb.inline_keyboard) == 2
+assert len(kb.inline_keyboard) == 3
 assert kb.inline_keyboard[0][0].callback_game is not None, "Row 0 col 0 must be callback_game per Telegram spec"
-assert kb.inline_keyboard[1][0].callback_data == "game_leaderboard"
+assert kb.inline_keyboard[1][0].url is not None
+assert kb.inline_keyboard[2][0].callback_data == "game_leaderboard"
 
 sample_rows = [
     {"rank": 1, "user_id": 10, "display_name": "ОченьДлинноеИмя<script>", "username": "long_user&x", "best_score": 19999, "max_stage": 8, "wins_count": 3, "best_turns": 22},
@@ -1482,8 +1483,9 @@ async def run_inline_and_callback_tests():
     ans_default.assert_awaited_once()
     kw = ans_default.await_args.kwargs
     assert kw["results"][0].type == "game"
-    assert len(kw["results"][0].reply_markup.inline_keyboard) == 2
-    assert kw["results"][0].reply_markup.inline_keyboard[1][0].callback_data == "game_leaderboard"
+    assert len(kw["results"][0].reply_markup.inline_keyboard) == 3
+    assert kw["results"][0].reply_markup.inline_keyboard[1][0].url is not None
+    assert kw["results"][0].reply_markup.inline_keyboard[2][0].callback_data == "game_leaderboard"
     assert kw["results"][1].type == "article"
     assert kw["results"][1].reply_markup.inline_keyboard[0][0].callback_data == "game_leaderboard_tab:global"
     assert kw["results"][1].reply_markup.inline_keyboard[0][1].callback_data == "game_leaderboard_tab:endless"

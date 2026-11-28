@@ -130,9 +130,15 @@ async function refreshRaidStateFromServer() {
       if (d.raid) RAID_STATE = d.raid;
       if (d.participant) RAID_PARTICIPANT = d.participant;
       if (d.leaderboard) RAID_LEADERBOARD = d.leaderboard;
+      if (d.meta_rewards && state && state.raid && !runFinished) {
+        state.raid.gainedXp = (state.raid.gainedXp || 0) + (d.meta_rewards.gained_xp || 0);
+        state.raid.gainedTugriki = (state.raid.gainedTugriki || 0) + (d.meta_rewards.gained_tugriki || 0);
+      }
       renderRaidMenuBanner();
+      return d;
     }
   } catch (_) {}
+  return null;
 }
 
 let raidFeedTimer = null;
@@ -466,9 +472,15 @@ async function _doSyncRaidToServer(runFinished = false, runWon = false) {
       else if (typeof d.best_run_damage === "number") {
         RAID_PARTICIPANT = { ...(RAID_PARTICIPANT || {}), best_run_damage: d.best_run_damage };
       }
+      if (d.meta_rewards && state && state.raid && !runFinished) {
+        state.raid.gainedXp = (state.raid.gainedXp || 0) + (d.meta_rewards.gained_xp || 0);
+        state.raid.gainedTugriki = (state.raid.gainedTugriki || 0) + (d.meta_rewards.gained_tugriki || 0);
+      }
       renderRaidMenuBanner();
+      return d;
     }
   } catch (_) {}
+  return null;
 }
 
 async function startRaidRun() {
