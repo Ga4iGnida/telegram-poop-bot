@@ -4445,7 +4445,9 @@ async def main():
     await site.start()
     logging.info(f"Веб-сервер запущен на порту {port}")
 
-    await bot.delete_webhook(drop_pending_updates=True)
+    # НЕ сбрасываем очередь обновлений: сообщения, пришедшие в окно рестарта
+    # (деплой), должны быть доставлены после старта — иначе админский ввод молча теряется.
+    await bot.delete_webhook(drop_pending_updates=False)
     try:
         await bot.set_my_commands(
             [
