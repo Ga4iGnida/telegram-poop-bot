@@ -163,7 +163,7 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(message)s"
 )
 
-LOG_BUFFER = collections.deque(maxlen=200)
+LOG_BUFFER = collections.deque(maxlen=2000)
 
 class WebLogHandler(logging.Handler):
     def emit(self, record):
@@ -4099,6 +4099,8 @@ async def process_game_admin_value(message: types.Message, state: FSMContext):
         await message.reply(f"Отменено.\n\n{text}", reply_markup=kb)
         return
 
+    logging.info(f"⌨️ FSM gadmin input: spec={spec!r} raw={raw[:40]!r} uid={message.from_user.id}")
+
     if spec == "tester":
         await state.clear()
         token = raw.strip()
@@ -4333,14 +4335,18 @@ async def handle_incoming_chat_message(message: types.Message):
     if message.chat.type == "private" and text and not text.startswith("/"):
         compact = text.replace(" ", "")
         is_digit_input = compact.isdigit() or bool(re.fullmatch(r"-?\d+([.,]\d+)?", compact))
-        if is_digit_input and is_admin(user):
-            if await _process_pending_admin_input(message, user, text):
+        if is_digit_input:
+            admin = is_admin(user)
+            pending = bool(get_setting(f"pending_input:{user.id}", ""))
+            logging.info(f"⌨️ digit input uid={user.id} admin={admin} pending={pending} raw={text[:40]!r}")
+            if admin:
+                if await _process_pending_admin_input(message, user, text):
+                    return
+                await message.reply(
+                    "ℹ️ <b>Активный сценарий ввода не найден.</b>\n"
+                    "Бот, вероятно, перезапускался — нажмите кнопку редактирования заново и отправьте значение."
+                )
                 return
-            await message.reply(
-                "ℹ️ <b>Активный сценарий ввода не найден.</b>\n"
-                "Бот, вероятно, перезапускался — нажмите кнопку редактирования заново и отправьте значение."
-            )
-            return
 
     # Логируем входящее сообщение
     msg_preview = message.text or message.caption or f"[{message.content_type}]"
@@ -4432,6 +4438,7 @@ async def main():
     profiles = get_all_target_profiles()
 
     logging.info(f"Бот запущен: @{bot_info.username} ({bot_info.first_name})")
+    logging.info(f"🚀 Инстанс стартовал: {time.strftime('%Y-%m-%d %H:%M:%S')} · drop_pending=False")
     logging.info(f"Владелец: {admin['username'] or admin['id']}")
     logging.info(f"🗄 БД этого инстанса: {admin_panel.db_identity()}")
     logging.info(f"Загружено целей: {len(profiles)} ({', '.join(profiles.keys())})")
