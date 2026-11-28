@@ -3380,6 +3380,15 @@ if ($("btn-minimize-battle")) $("btn-minimize-battle").onclick = () => {
   updateContinueButton();
   showScreen("menu");
 };
+if ($("btn-collapse-app")) $("btn-collapse-app").onclick = () => {
+  window.GameSFX.click();
+  saveRunProgress();
+  if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.close === "function") {
+    try { window.Telegram.WebApp.close(); return; } catch (_) {}
+  }
+  updateContinueButton();
+  showScreen("menu");
+};
 if ($("btn-continue-run")) $("btn-continue-run").onclick = () => {
   window.GameSFX.click();
   resumeSavedRun();

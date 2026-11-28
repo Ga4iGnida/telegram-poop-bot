@@ -4624,6 +4624,9 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 #screen-deckbuilder .db-card { padding:6px; gap:4px; }
 #screen-deckbuilder .db-card img { width:42px; height:42px; }
 #screen-deckbuilder .db-card-desc { font-size:10px; line-height:1.2; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.fork-media { display:flex; flex-direction:column; align-items:center; gap:2px; flex-shrink:0; width:58px; }
+.fork-media img { width:48px; height:48px; image-rendering:pixelated; object-fit:contain; border:1px solid #4c5951; background:#0d1210; }
+.fork-img-cap { font-size:9px; color:#d8b870; text-align:center; line-height:1.05; max-width:58px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
 /* Desktop hover: 2px lift + hard shadow */
 @media (hover: hover) and (pointer: fine) {

@@ -936,11 +936,14 @@ function renderForkModal(tag, title, desc) {
   }
 }
 
-function addForkChoice(pathTag, label, title, desc, onClick) {
+function addForkChoice(pathTag, label, title, desc, onClick, imgUrl = null, imgCaption = "") {
   const btn = document.createElement("button");
   btn.className = "reward-choice";
   if (pathTag) btn.dataset.fork = pathTag;
-  btn.innerHTML = `<div class="item-tag">${escHtml(label)}</div><div><strong>${escHtml(title)}</strong><div class="muted">${escHtml(desc)}</div></div>`;
+  const media = imgUrl
+    ? `<div class="fork-media"><img src="${escHtml(imgUrl)}" alt="" />${imgCaption ? `<small class="fork-img-cap">${escHtml(imgCaption)}</small>` : ""}</div>`
+    : `<div class="item-tag">${escHtml(label)}</div>`;
+  btn.innerHTML = `${media}<div><strong>${escHtml(title)}</strong><div class="muted">${escHtml(desc)}</div></div>`;
   btn.onclick = onClick;
   $("fork-options").appendChild(btn);
   return btn;
@@ -1168,7 +1171,16 @@ function openEndlessBranchScreen() {
   (e.offers || []).forEach((bid) => {
     const b = branches.find((x) => x.id === bid);
     if (!b) return;
-    const btn = addForkChoice(null, b.name.toUpperCase(), b.name, b.desc, () => chooseEndlessBranch(bid));
+    const imgName = bid === "event" ? "endless_boss" : `endless_${bid}`;
+    const btn = addForkChoice(
+      null,
+      b.name.toUpperCase(),
+      b.name,
+      b.desc,
+      () => chooseEndlessBranch(bid),
+      `/game/assets/endless/${imgName}.png`,
+      b.name
+    );
     btn.dataset.endless = bid;
   });
 }
@@ -1202,11 +1214,28 @@ function openTraderScreen() {
   );
   (endlessCfg().trader || []).forEach((t) => {
     const bought = (e.bought || []).includes(t.id);
-    const btn = addForkChoice(null, bought ? "КУПЛЕНО" : `${t.price} ТАЛОНОВ`, t.name, t.desc, () => buyTrader(t.id));
+    const lbl = bought ? "КУПЛЕНО" : `${t.price} ТАЛ.`;
+    const btn = addForkChoice(
+      null,
+      lbl,
+      t.name,
+      t.desc,
+      () => buyTrader(t.id),
+      "/game/assets/endless/endless_trader.png",
+      lbl
+    );
     btn.dataset.buy = t.id;
     if (bought) btn.disabled = true;
   });
-  addForkChoice(null, "УЙТИ", "Закрыть лавку", "Дальше по кругу.", () => finishEndlessNode());
+  addForkChoice(
+    null,
+    "УЙТИ",
+    "Закрыть лавку",
+    "Дальше по кругу.",
+    () => finishEndlessNode(),
+    "/game/assets/endless/endless_leave.png",
+    "Уйти"
+  );
 }
 
 function buyTrader(id) {
