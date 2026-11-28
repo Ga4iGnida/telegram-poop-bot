@@ -38,6 +38,53 @@ function renderStoryLinesHtml(lines) {
 }
 
 let storyTab = "main";
+let storyRailButtons = [];
+
+// Главы = те же карточки хроники, что рендерит renderStoryChronicle: якорная перемотка + подсветка.
+function jumpToStoryCard(key, btn) {
+  const list = $("story-chronicle-list");
+  if (!list) return;
+  if (typeof sfx === "function") sfx("click");
+  const cards = Array.from(list.children || []);
+  const card = cards.find((c) => c && c.dataset && c.dataset.storyJump === key);
+  storyRailButtons.forEach((b) => b.classList.toggle("active", b === btn));
+  cards.forEach((c) => { if (c.style) c.style.borderColor = ""; });
+  if (!card) return;
+  if (card.style) card.style.borderColor = "#ffd24d";
+  const top = card.getBoundingClientRect().top - list.getBoundingClientRect().top + (list.scrollTop || 0) - 4;
+  if (typeof list.scrollTo === "function") list.scrollTo({ top, behavior: "smooth" });
+  else list.scrollTop = top;
+}
+
+function renderStoryChapterRail() {
+  const rail = $("story-chapter-rail");
+  if (!rail) return;
+  rail.innerHTML = "";
+  storyRailButtons = [];
+  rail.classList.toggle("hidden", storyTab !== "main");
+  if (storyTab !== "main" || !CONFIG || !CONFIG.story) return;
+  const story = CONFIG.story;
+  const entries = [];
+  if (story.prologue && story.prologue.lines) {
+    entries.push({ key: "prologue", label: "Пролог", title: story.prologue.title });
+  }
+  (CONFIG.bosses || []).forEach((b, i) => {
+    const ch = story.chapters && story.chapters[b.id];
+    if (ch) entries.push({ key: `ch:${i}`, label: `Глава ${i + 1}`, title: ch.title });
+  });
+  entries.forEach((e) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "db-filter-btn";
+    btn.textContent = e.label;
+    if (e.title) btn.title = e.title;
+    btn.style.flex = "0 0 auto";
+    btn.dataset.storyJump = e.key;
+    btn.onclick = () => jumpToStoryCard(e.key, btn);
+    rail.appendChild(btn);
+    storyRailButtons.push(btn);
+  });
+}
 
 function renderStoryChronicle() {
   if (!CONFIG || !CONFIG.story) return;
@@ -50,10 +97,11 @@ function renderStoryChronicle() {
   list.innerHTML = "";
   const story = CONFIG.story;
 
-  const addSimpleCard = (sec) => {
+  const addSimpleCard = (sec, jumpKey = null) => {
     if (!sec) return;
     const card = document.createElement("div");
     card.className = "story-chapter-card";
+    if (jumpKey) card.dataset.storyJump = jumpKey;
     card.innerHTML = `
       <div class="story-chapter-head">
         <strong>${escHtml(sec.title)}</strong>
@@ -68,6 +116,7 @@ function renderStoryChronicle() {
     const rStory = (CONFIG.raid_event && CONFIG.raid_event.story) || {};
     const order = [...((CONFIG.raid_event && CONFIG.raid_event.story_order) || []), "epilogue"];
     order.forEach((k) => addSimpleCard(rStory[k]));
+    renderStoryChapterRail();
     return;
   }
 
@@ -79,12 +128,13 @@ function renderStoryChronicle() {
     if (!order.length) {
       list.innerHTML = `<div class="muted">Архивный сюжет пока пуст.</div>`;
     }
+    renderStoryChapterRail();
     return;
   }
 
-  addSimpleCard(story.prologue);
+  addSimpleCard(story.prologue, "prologue");
 
-  CONFIG.bosses.forEach((b) => {
+  CONFIG.bosses.forEach((b, i) => {
     const ch = story.chapters && story.chapters[b.id];
     const creepsHtml = (b.creeps || []).map((c, idx) => {
       const cScene = story.creeps && story.creeps[c.id];
@@ -102,6 +152,7 @@ function renderStoryChronicle() {
 
     const card = document.createElement("div");
     card.className = "story-chapter-card";
+    card.dataset.storyJump = `ch:${i}`;
     card.innerHTML = `
       <div class="story-chapter-head">
         <strong>${escHtml((ch && ch.title) || b.name)}</strong>
@@ -114,6 +165,7 @@ function renderStoryChronicle() {
   });
 
   addSimpleCard(story.epilogue);
+  renderStoryChapterRail();
 }
 
 // --- Хардмод: выбор сложности перед стартом сюжетки (волна D) ---
