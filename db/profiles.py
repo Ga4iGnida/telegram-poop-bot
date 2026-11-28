@@ -288,6 +288,23 @@ def reset_talents(user_id: int) -> dict:
     return {"ok": True, "tugriki": new_bal, "talents": get_talents_state(uid)}
 
 
+def reset_hero_ascendancy(user_id: int, hero_id: str | None = None) -> dict:
+    """Free reset of the active (or specified) hero's Ascendancy tree so player can switch."""
+    uid = int(user_id)
+    prof = get_or_create_meta_profile(uid)
+    target_hero = str(hero_id or prof["active_hero"] or "tanya")
+    st = get_talents_state(uid)
+    asc_map = dict(st["ascendancy_map"])
+    asc_map.pop(target_hero, None)
+    active = asc_map.get(prof["active_hero"] or "tanya") or {"id": "", "nodes": []}
+    _db_run(
+        "UPDATE player_talents SET ascendancy_map=%s, ascendancy_id=%s, ascendancy_nodes=%s, updated_at=CURRENT_TIMESTAMP WHERE user_id=%s;",
+        "UPDATE player_talents SET ascendancy_map=?, ascendancy_id=?, ascendancy_nodes=?, updated_at=CURRENT_TIMESTAMP WHERE user_id=?;",
+        (json.dumps(asc_map, ensure_ascii=False), active["id"], json.dumps(active["nodes"], ensure_ascii=False), uid),
+    )
+    return {"ok": True, "talents": get_talents_state(uid)}
+
+
 def unlock_hero(user_id: int, hero_id: str, *, free: bool = False) -> dict:
     uid = int(user_id)
     if hero_id not in _VALID_HERO_IDS:
@@ -537,4 +554,32 @@ def admin_meta_action(user_id: int, action: str) -> str:
                 (uid, cid, target_lv),
             )
         return f"Все карты выданы на Ур. {target_lv}"
+    if action == "all_cosmetics":
+        from game_data.shop_cases import COSMETICS
+        owned = list(prof["owned_cosmetics"])
+        for slot_items in COSMETICS.values():
+            for item in slot_items:
+                cid = str(item.get("id") or "")
+                if cid and cid not in owned:
+                    owned.append(cid)
+        _save_meta_fields(
+            uid, prof["xp"], prof["level"], prof["tugriki"], prof["unlocked_heroes"], prof["story_cleared_tanya"],
+            prof["selected_cosmetics"], owned, prof["stats"], prof["ascendancy_points_bonus"],
+        )
+        return f"Выдана вся косметика ({len(owned)} шт.)"
     return "Неизвестное действие"
+
+
+def get_meta_aggregate_stats() -> dict:
+    """Сводная статистика по мета-профилям V2.0."""
+    rows = _db_run(
+        "SELECT COUNT(*), COALESCE(SUM(tugriki), 0), COALESCE(MAX(level), 1) FROM player_meta;",
+        "SELECT COUNT(*), COALESCE(SUM(tugriki), 0), COALESCE(MAX(level), 1) FROM player_meta;",
+        fetch=True,
+    ) or []
+    r = rows[0] if rows else (0, 0, 1)
+    return {
+        "meta_players": int(r[0] or 0),
+        "total_tugriki": int(r[1] or 0),
+        "max_level": int(r[2] or 1),
+    }

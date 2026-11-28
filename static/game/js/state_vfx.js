@@ -420,22 +420,28 @@ function playAnimeFX(kind, layerId = "boss-float-layer", opts = {}) {
       flashScreenOverlay("anime-impact-flash", 150);
       triggerAnim($("app"), "heavy-shake");
       break;
-    case "crit":
+    case "crit": {
+      const selVfx = (META && META.profile && META.profile.selected_cosmetics && META.profile.selected_cosmetics.vfx) || "vfx_default";
+      const critColor = selVfx === "vfx_toxic" ? "#4fe378" : selVfx === "vfx_vhs" ? "#ff3df5" : selVfx === "vfx_fine" ? "#ff6b4a" : "#ffd24d";
+      if (selVfx === "vfx_fine") spawnCallout(layer, "ЧЕК: ШТРАФ!", "#ff6b4a");
+      else if (selVfx === "vfx_vhs") triggerAnim($("app"), "anime-vhs-glitch");
       spawnSlash(layer, -34, false);
       setTimeout(() => spawnSlash(layer, 32, false), 45);
-      spawnShockwave(layer, "#ffd24d");
-      spawnParticles(layer, 10, "px-spark", { color: "#ffd24d", spread: true, dist: 46, dur: 420 });
+      spawnShockwave(layer, critColor);
+      spawnParticles(layer, 10, "px-spark", { color: critColor, spread: true, dist: 46, dur: 420 });
       flashScreenOverlay("anime-impact-flash", 140);
       if (!prefersReducedMotion()) {
         if (document.body && typeof document.body.appendChild === "function") {
           const frame = document.createElement("div");
           frame.className = "crit-frame";
+          frame.style.borderColor = critColor;
           document.body.appendChild(frame);
           setTimeout(() => frame.remove(), 260);
         }
         triggerAnim($("app"), "crit-shake");
       }
       break;
+    }
     case "enemy_slash":
       spawnSlash(layer, Math.random() < 0.5 ? 32 : -30, true);
       spawnParticles(layer, 6, "px-spark", { color: "#ff4733", spread: true, dist: 32, dur: 380 });
@@ -835,6 +841,41 @@ async function init() {
   }
 }
 
+let knownReadyAchs = null;
+
+function showAchievementToast(ach) {
+  if (!ach) return;
+  const layer = $("toast-layer");
+  if (!layer || typeof layer.appendChild !== "function") return;
+  const card = document.createElement("div");
+  card.className = "steam-ach-toast";
+  card.innerHTML = `
+    <img class="px-ico-lg steam-ach-ico" src="${escHtml(ach.icon || "/game/assets/icons/icon_trophy.png")}" alt="" />
+    <div class="steam-ach-body">
+      <div class="steam-ach-kicker">ДОСТИЖЕНИЕ ОТКРЫТО!</div>
+      <strong>${escHtml(ach.name || "")}</strong>
+    </div>
+  `;
+  layer.appendChild(card);
+  sfx("achvFanfare");
+  setTimeout(() => card.remove(), 2600);
+}
+
+function checkAchievementToasts(achs) {
+  if (!Array.isArray(achs)) return;
+  const curReady = new Set(achs.filter((a) => a.ready || a.claimed).map((a) => a.id));
+  if (knownReadyAchs === null) {
+    knownReadyAchs = curReady;
+    return;
+  }
+  achs.forEach((a) => {
+    if ((a.ready || a.claimed) && !knownReadyAchs.has(a.id)) {
+      knownReadyAchs.add(a.id);
+      showAchievementToast(a);
+    }
+  });
+}
+
 function renderMenuProfile() {
   const nameTxt = PLAYER.username ? `${PLAYER.display_name} (@${PLAYER.username})` : PLAYER.display_name;
   $("player-name-label").textContent = nameTxt;
@@ -844,6 +885,7 @@ function renderMenuProfile() {
 
   const mbar = $("menu-meta-bar");
   if (mbar && META && META.profile) {
+    checkAchievementToasts(META.achievements);
     const p = META.profile;
     const t = META.talents || {};
     mbar.classList.remove("hidden");
@@ -866,10 +908,11 @@ function renderMenuProfile() {
   const banner = $("admin-event-banner");
   const st = (CONFIG && CONFIG.admin_settings) || {};
   const mult = (CONFIG && CONFIG.multipliers) || {};
-  const maint = !!st.maintenance && !PLAYER.is_admin;
+  const hasMaintBypass = !!(PLAYER.is_admin || PLAYER.is_tester);
+  const maint = !!st.maintenance && !hasMaintBypass;
   const notes = [];
   if (st.maintenance) {
-    notes.push(PLAYER.is_admin ? "РЕЖИМ ТЕХРАБОТ (тест для админа)" : (st.maintenance_msg || "Техработы — скоро вернёмся!"));
+    notes.push(hasMaintBypass ? (PLAYER.is_admin ? "РЕЖИМ ТЕХРАБОТ (тест для админа)" : "РЕЖИМ ТЕХРАБОТ (тест-доступ)") : (st.maintenance_msg || "Техработы — скоро вернёмся!"));
   }
   if (st.freeze_leaderboard) notes.push("Рейтинг заморожен (очки временно не пишутся)");
   if (mult.score && mult.score !== 1) notes.push(`Очки x${mult.score}`);

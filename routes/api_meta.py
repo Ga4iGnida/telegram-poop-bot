@@ -8,6 +8,7 @@ from db.profiles import (
     unlock_talent_node,
     unlock_ascendancy_node,
     reset_talents,
+    reset_hero_ascendancy,
     unlock_hero,
     handle_cosmetic_action,
 )
@@ -109,6 +110,15 @@ async def meta_talent_reset_api(request):
     return web.json_response(res, status=200 if res.get("ok") else 400)
 
 
+async def meta_ascendancy_reset_api(request):
+    uid, body, err = await _auth_json(request)
+    if err:
+        return err
+    hero_id = body.get("hero_id")
+    res = await asyncio.to_thread(reset_hero_ascendancy, uid, str(hero_id) if hero_id else None)
+    return web.json_response(res, status=200 if res.get("ok") else 400)
+
+
 async def meta_achievement_claim_api(request):
     uid, body, err = await _auth_json(request)
     if err:
@@ -133,6 +143,7 @@ def register_meta_routes(app: web.Application):
     app.router.add_post("/api/game/meta/cosmetic", meta_cosmetic_api)
     app.router.add_post("/api/game/meta/talents/unlock", meta_talent_unlock_api)
     app.router.add_post("/api/game/meta/talents/ascendancy", meta_ascendancy_unlock_api)
+    app.router.add_post("/api/game/meta/talents/ascendancy/reset", meta_ascendancy_reset_api)
     app.router.add_post("/api/game/meta/talents/reset", meta_talent_reset_api)
     app.router.add_post("/api/game/meta/achievements/claim", meta_achievement_claim_api)
     app.router.add_post("/api/game/meta/loadout", meta_loadout_api)

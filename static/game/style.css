@@ -3990,6 +3990,47 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 .profile-hero-header { display:flex; gap:12px; align-items:center; background:#161222; border:1px solid #3c3456; border-radius:8px; padding:10px; margin-bottom:10px; }
 .profile-avatar-frame { width:64px; height:64px; border-radius:8px; overflow:hidden; flex-shrink:0; border:3px solid #6b608a; }
 .profile-avatar-frame img { width:100%; height:100%; object-fit:cover; }
+.profile-avatar-col { display:flex; flex-direction:column; align-items:center; gap:4px; }
+.profile-ava-btn { font-size:10px; padding:2px 6px; }
+.buff-badges-grid { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.buff-badge { display:inline-flex; align-items:center; gap:5px; padding:3px 7px; font-size:11px; border:1px solid #3f4b44; background:#151c19; border-radius:3px; }
+.buff-badge.is-pos b { color:#7ae582; }
+.buff-badge.is-neg { border-color:#6b3535; background:#211414; }
+.buff-badge.is-neg b { color:#ff7b7b; }
+.buff-lbl { color:#c7d0c9; }
+
+.asc-topbar { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+.asc-switch-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:6px; }
+.asc-switch-btn { display:flex; flex-direction:column; align-items:flex-start; gap:2px; padding:8px; background:#181e1b; border:2px solid #38433d; color:#e6ece8; cursor:pointer; text-align:left; }
+.asc-switch-btn span { font-size:10px; color:#9da8a0; }
+.asc-switch-btn.is-viewing { border-color:#ffd24d; background:#232920; }
+.asc-switch-btn.is-chosen span { color:#7ae582; font-weight:700; }
+.asc-subtitle { font-size:11px; margin-bottom:6px; }
+.asc-tree-viewport { position:relative; width:100%; height:360px; overflow:auto; background:#0d1210; border:2px solid #2e3832; margin-bottom:8px; display:flex; justify-content:center; align-items:center; }
+.asc-tree-canvas { position:relative; width:420px; height:420px; flex-shrink:0; }
+.asc-edges-svg { position:absolute; inset:0; width:420px; height:420px; pointer-events:none; }
+.asc-nodes-layer { position:absolute; inset:0; }
+.asc-node { position:absolute; transform:translate(-50%,-50%); border-radius:50%; display:flex; align-items:center; justify-content:center; cursor:pointer; border:2px solid #44524a; background:#181f1c; color:#e9efe9; padding:0; }
+.asc-node.tier-small { width:28px; height:28px; font-size:13px; }
+.asc-node.tier-key { width:40px; height:40px; font-size:18px; border-width:3px; border-color:#9e8238; }
+.asc-node.is-unlocked { background:#2b4730; border-color:#7ae582; box-shadow:0 0 8px rgba(122,229,130,0.5); }
+.asc-node.is-available { border-color:#ffd24d; box-shadow:0 0 6px rgba(255,210,77,0.45); }
+.asc-node.is-selected { outline:2px solid #fff; outline-offset:2px; }
+
+.wardrobe-preview-card { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:10px; background:#141a17; border:2px solid #3f4d45; margin-bottom:10px; }
+.wp-left { display:flex; align-items:center; gap:10px; }
+.wp-right { display:flex; flex-direction:column; align-items:flex-end; gap:6px; }
+.wp-card-back-preview { width:72px; height:44px; border:2px solid #6b7466; display:flex; align-items:center; justify-content:center; text-align:center; font-size:9px; padding:3px; color:#f4f0e6; background:#24201c; }
+.cos-head { display:flex; align-items:center; gap:6px; }
+.cos-swatch { width:14px; height:14px; border:2px solid #666; display:inline-block; flex-shrink:0; }
+.back_foil { background:linear-gradient(135deg,#8d99ae,#edf2f4,#6c757d)!important; color:#111!important; border-color:#d8e2dc!important; }
+.back_pajama { background:repeating-linear-gradient(45deg,#3b2d4a,#3b2d4a 6px,#5a3e6b 6px,#5a3e6b 12px)!important; border-color:#c77dff!important; }
+.back_velvet { background:linear-gradient(135deg,#4a0e1e,#7a1632)!important; border-color:#ffd24d!important; box-shadow:0 0 6px rgba(255,210,77,0.45)!important; }
+
+.steam-ach-toast { display:flex; align-items:center; gap:8px; padding:8px 12px; background:#141b17; border:2px solid #ffd24d; box-shadow:4px 4px 0 #000; color:#f4f0e6; pointer-events:none; animation:toast-pop 0.25s steps(4); }
+.steam-ach-ico { font-size:20px; line-height:1; }
+.steam-ach-kicker { font-size:9px; color:#ffd24d; letter-spacing:0.6px; }
+.ach-icon { font-size:15px; margin-right:3px; }
 .profile-avatar-frame.frame-biysk { border-color:#e05252; box-shadow:0 0 10px rgba(224,82,82,0.5); }
 .profile-avatar-frame.frame-neon { border-color:#b967ff; box-shadow:0 0 12px rgba(185,103,255,0.65); }
 .profile-avatar-frame.frame-toxic { border-color:#4fe378; box-shadow:0 0 12px rgba(79,227,120,0.65); }

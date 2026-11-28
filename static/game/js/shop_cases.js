@@ -263,7 +263,7 @@ function renderAchievementsScreen() {
     if (a.reward_cosmetic) rew.push(`Косметика`);
     return `<div class="ach-card ${a.claimed ? "is-claimed" : a.ready ? "is-ready" : ""}">
       <div class="ach-head">
-        <strong>${escHtml(a.name)}</strong>
+        <strong><img class="px-ico ach-icon" src="${escHtml(a.icon || "/game/assets/icons/icon_trophy.png")}" alt="" /> ${escHtml(a.name)}</strong>
         <span class="muted">${rew.join(" · ")}</span>
       </div>
       <div class="muted">${escHtml(a.desc)}</div>

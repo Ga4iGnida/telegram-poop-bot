@@ -1,7 +1,7 @@
 // Module: raid.js
 function startNewRun(forceTut = false, mode = "story") {
   if (!CONFIG) return;
-  if (CONFIG.admin_settings && CONFIG.admin_settings.maintenance && !PLAYER.is_admin) return;
+  if (CONFIG.admin_settings && CONFIG.admin_settings.maintenance && !PLAYER.is_admin && !PLAYER.is_tester) return;
   clearSavedRun();
   window.GameSFX.click();
   const heroId = typeof getActiveHeroId === "function" ? getActiveHeroId(mode) : "tanya";
@@ -464,7 +464,7 @@ async function _doSyncRaidToServer(runFinished = false, runWon = false) {
 
 async function startRaidRun() {
   if (!CONFIG || !CONFIG.raid_event) return;
-  if (CONFIG.admin_settings && CONFIG.admin_settings.maintenance && !PLAYER.is_admin) return;
+  if (CONFIG.admin_settings && CONFIG.admin_settings.maintenance && !PLAYER.is_admin && !PLAYER.is_tester) return;
   await refreshRaidStateFromServer();
   if (RAID_STATE && RAID_STATE.active === false) {
     logMsg("Ивент сейчас отключён.");

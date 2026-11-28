@@ -1,8 +1,56 @@
-// Module: profile_tree.js — Profile, Pan/Zoom PoE Skill Tree, 12 Ascendancies, Wardrobe
+// Module: profile_tree.js — Profile, Pan/Zoom Skill Tree, 16-node Hero Ascendancy Tree, Wardrobe
 
 let profileTab = "stats";
 let selectedTreeNodeId = "origin";
 let treePan = { x: 0, y: 0, zoom: 0.72, dragging: false, sx: 0, sy: 0 };
+let ascPreviewId = "";
+let selectedAscNodeId = "";
+
+function getCustomAvatarKey(uid) {
+  return `tanya_custom_avatar_${uid || 0}`;
+}
+
+function getProfileAvatarSrc(uid, fallbackHeroAvatar) {
+  try {
+    const custom = window.localStorage && window.localStorage.getItem(getCustomAvatarKey(uid));
+    if (custom) return custom;
+  } catch (_) {}
+  const tgPhoto = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe &&
+    window.Telegram.WebApp.initDataUnsafe.user && window.Telegram.WebApp.initDataUnsafe.user.photo_url;
+  if (tgPhoto) return tgPhoto;
+  if (uid && TOKEN) return `/api/game/avatar/${uid}?token=${encodeURIComponent(TOKEN)}`;
+  return fallbackHeroAvatar || "/game/assets/chars/tanya.jpg";
+}
+
+function promptUploadAvatar(uid) {
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = "image/*";
+  inp.onchange = () => {
+    const file = inp.files && inp.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const cv = document.createElement("canvas");
+        cv.width = 128;
+        cv.height = 128;
+        const ctx = cv.getContext("2d");
+        const s = Math.min(img.width, img.height);
+        ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 128, 128);
+        try {
+          window.localStorage.setItem(getCustomAvatarKey(uid), cv.toDataURL("image/jpeg", 0.85));
+        } catch (_) {}
+        sfx("cardSelect");
+        renderProfileScreen();
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  };
+  inp.click();
+}
 
 async function metaApiPost(url, body = {}) {
   try {
@@ -30,12 +78,17 @@ function renderProfileScreen() {
   const selFrame = (cos.frames || []).find((f) => f.id === (p.selected_cosmetics && p.selected_cosmetics.frames)) || { css_class: "frame-default" };
   const selTitle = (cos.titles || []).find((x) => x.id === (p.selected_cosmetics && p.selected_cosmetics.titles)) || { name: "Новичок Дым'Ок" };
   const xpPct = p.xp_next > 0 ? Math.min(100, Math.round((p.xp / p.xp_next) * 100)) : 100;
+  const heroCfg = (mc.hero_roster || []).find((h) => h.id === p.active_hero) || { avatar: "/game/assets/chars/tanya.jpg" };
+  const avaSrc = getProfileAvatarSrc(p.user_id, heroCfg.avatar);
 
   const hdr = $("profile-hero-header");
   if (hdr) {
     hdr.innerHTML = `
-      <div class="profile-avatar-frame ${escHtml(selFrame.css_class || "frame-default")}">
-        <img src="/game/assets/chars/tanya.jpg" alt="" />
+      <div class="profile-avatar-col">
+        <div class="profile-avatar-frame ${escHtml(selFrame.css_class || "frame-default")}">
+          <img id="profile-tg-avatar" src="${escHtml(avaSrc)}" alt="" />
+        </div>
+        <button id="btn-upload-avatar" class="btn-small profile-ava-btn hidden" title="Фото скрыто приватностью TG — загрузить своё">Своё фото</button>
       </div>
       <div class="profile-head-meta">
         <div class="profile-name-row">
@@ -53,6 +106,23 @@ function renderProfileScreen() {
         </div>
       </div>
     `;
+    const avaImg = $("profile-tg-avatar");
+    const upBtn = $("btn-upload-avatar");
+    if (avaImg) {
+      avaImg.onerror = () => {
+        avaImg.onerror = null;
+        avaImg.src = heroCfg.avatar || "/game/assets/chars/tanya.jpg";
+        if (upBtn) upBtn.classList.remove("hidden");
+      };
+    }
+    if (upBtn) {
+      const hasCustom = (() => { try { return !!window.localStorage.getItem(getCustomAvatarKey(p.user_id)); } catch (_) { return false; } })();
+      if (hasCustom) {
+        upBtn.textContent = "Сменить фото";
+        upBtn.classList.remove("hidden");
+      }
+      upBtn.onclick = () => promptUploadAvatar(p.user_id);
+    }
     const cpBtn = $("btn-copy-uid");
     if (cpBtn) {
       cpBtn.onclick = () => {
@@ -80,26 +150,96 @@ function renderProfileScreen() {
   else if (profileTab === "wardrobe") renderProfileWardrobe(body, p, mc);
 }
 
-const STAT_LABELS = {
-  max_hp: "Макс. HP",
-  start_block: "Старт. щит",
-  start_energy: "Старт. ОД",
-  dmg_pct: "Урон %",
-  crit_chance: "Шанс крита",
-  crit_mult: "Множ. крита",
-  heal_pct: "Лечение %",
-  poison_bonus: "Бонус яда",
-  summon_atk: "АТК суммонов",
-  summon_hp: "HP суммонов",
-  tugriki_pct: "Тугрики %",
-  xp_pct: "XP %",
-  item_choices: "Выбор реликвий",
-  every3_energy: "ОД раз в 3 хода",
-  cost2_discount: "Скидка карт 2+ ОД",
-  poison_instant_tick: "Мгновенный тик яда",
-  stunned_bonus_dmg: "Урон по оглушённым",
-  crit_heal: "Хил с крита",
+const STAT_META = {
+  max_hp: { label: "Макс. HP", pct: false },
+  max_hp_pct: { label: "Макс. HP", pct: true },
+  turn_block: { label: "Броня/ход", pct: false },
+  block_pct: { label: "Броня карт", pct: true },
+  block_mult: { label: "Сила защиты", pct: true },
+  atk_pct: { label: "Урон атак", pct: true },
+  crit: { label: "Шанс крита", pct: true },
+  crit_dmg: { label: "Крит. урон", pct: true },
+  rage_mult: { label: "Набор Ярости", pct: true },
+  armor_pen: { label: "Пробив щита", pct: true },
+  combo_atk_pct: { label: "Урон комбо", pct: true },
+  ult_mult: { label: "Сила Ульты", pct: true },
+  debuff_resist: { label: "Сопр. дебаффам", pct: true },
+  first_hit_reduce: { label: "Срез 1-го удара", pct: true },
+  cleanse_block: { label: "Броня за снятие", pct: false },
+  max_debuff_turns: { label: "Макс. ходов дебаффа", pct: false, raw: true },
+  thorns: { label: "Шипы", pct: false },
+  heal_pct: { label: "Лечение", pct: true },
+  poison_pct: { label: "Урон Яда/Ожога", pct: true },
+  bonus_poison: { label: "Доп. стаки Яда", pct: false },
+  poison_start_tick: { label: "Тик Яда в начале", pct: true },
+  poison_instant_tick: { label: "Мгновенный тик Яда", pct: true },
+  poison_no_decay: { label: "Яд не спадает", flag: true },
+  summon_atk_pct: { label: "АТК суммонов", pct: true },
+  summon_hp_pct: { label: "HP суммонов", pct: true },
+  summon_armor: { label: "Броня суммонов", pct: false },
+  summon_poison: { label: "Яд суммонов", pct: false },
+  summon_double_first: { label: "Двойной удар призыва", flag: true },
+  turn1_energy: { label: "ОД на 1-м ходе", pct: false },
+  turn1_energy_chance: { label: "Шанс +1 ОД (1 ход)", pct: true },
+  turn1_draw: { label: "Добор на 1-м ходе", pct: false },
+  start_cd_reduce: { label: "-КД на старте", pct: false },
+  ally_cd_reduce: { label: "-КД напарников", pct: false },
+  card_max_cd_reduce: { label: "-КД карт", pct: false },
+  leg_cd_reduce: { label: "-КД Легендарок", pct: false },
+  item_power_pct: { label: "Сила реликвий", pct: true },
+  item_reroll: { label: "Реролл реликвий", pct: false },
+  item_choices: { label: "Выбор реликвий", pct: false, raw: true },
+  item_weight_crit: { label: "Шанс дропа Крит", pct: true },
+  item_weight_def: { label: "Шанс дропа Защита", pct: true },
+  item_weight_summon: { label: "Шанс дропа Суммоны", pct: true },
+  item_weight_toxic: { label: "Шанс дропа Яд", pct: true },
+  synergy_dmg_pct: { label: "Сила синергий", pct: true },
+  synergy_refund_energy: { label: "+ОД за синергию", pct: false },
+  tugriki_pct: { label: "Тугрики", pct: true },
+  xp_pct: { label: "Опыт (XP)", pct: true },
+  enemy_hp_mult: { label: "HP врагов", pct: true },
+  debuff_duration: { label: "+Ход дебаффов", pct: false },
+  every3_energy: { label: "+ОД каждые 3 хода", pct: false },
+  cost2_discount: { label: "Скидка карт 2+ ОД", pct: false },
+  stunned_bonus_dmg: { label: "Урон по оглушённым", pct: true },
+  stun_bonus: { label: "Шанс Стана", pct: true },
+  vuln_bonus_dmg: { label: "Урон по Уязвимым", pct: true },
+  rage_to_block: { label: "Ярость → Броня", pct: true },
+  ult_debuff_chance: { label: "Шанс эффектов Ульты", pct: true, raw: true },
+  ult_bonus_hit_on_crit: { label: "5-й удар Ульты при Крите", flag: true },
+  ult_pierce_all: { label: "Ульта пробивает щит", flag: true },
+  ult_refund_energy: { label: "Возврат ОД с Ульты", pct: false },
+  lifesteal: { label: "Вампиризм", pct: false },
+  overheal_to_block: { label: "Оверхил → Броня", pct: true },
+  debuff_dmg_pct: { label: "Урон по дебаффу", pct: true },
+  cleanse_on_ult: { label: "Снятие дебаффов Ультой", flag: true },
+  strip_bonus_dmg: { label: "Урон без щита", pct: true },
+  strip_energy: { label: "+ОД за срыв щита", pct: false },
+  shield_bash_pct: { label: "Урон от Брони", pct: true },
+  pohui_burn: { label: "Ожог от Похуизма", pct: false },
+  pohui_guarantee: { label: "100% Похуизм", flag: true },
+  low_hp_atk_pct: { label: "Урон при HP ≤60%", pct: true },
+  crit_heal: { label: "Хил с Крита", pct: false },
+  evade_chance: { label: "Уворот", pct: true },
+  bonus_fine: { label: "Доп. Штрафы", pct: false },
+  fine_atk_reduce: { label: "Штраф режет АТК врага", flag: true },
 };
+
+function formatStatBadge(k, v) {
+  const m = STAT_META[k] || { label: k, pct: false };
+  const num = Number(v);
+  let valStr = String(v);
+  if (m.flag) {
+    valStr = "ВКЛ";
+  } else if (m.pct) {
+    const p = Math.round(num * 100);
+    valStr = m.raw ? `${p}%` : `${p >= 0 ? "+" : ""}${p}%`;
+  } else if (!Number.isNaN(num)) {
+    valStr = m.raw ? `${num}` : `${num >= 0 ? "+" : ""}${num}`;
+  }
+  const neg = !m.flag && ((k === "enemy_hp_mult" && num > 0) || (k !== "enemy_hp_mult" && num < 0));
+  return `<span class="buff-badge ${neg ? "is-neg" : "is-pos"}"><span class="buff-lbl">${escHtml(m.label)}</span><b>${escHtml(valStr)}</b></span>`;
+}
 
 function renderProfileStats(body, p, t) {
   const st = p.stats || {};
@@ -107,6 +247,7 @@ function renderProfileStats(body, p, t) {
   const totalCards = Object.keys((CONFIG && CONFIG.cards) || {}).length;
   const achDone = (META.achievements || []).filter((a) => a.claimed || a.ready).length;
   const achTotal = (META.achievements || []).length;
+  const entries = Object.entries(t.computed_stats || {});
   body.innerHTML = `
     <div class="stats-grid">
       <div class="stat-box"><span>Всего урона</span><strong>${(st.total_damage || 0).toLocaleString("ru-RU")}</strong></div>
@@ -118,7 +259,9 @@ function renderProfileStats(body, p, t) {
     </div>
     <div class="profile-summary-box">
       <strong>Активные бонусы Дерева и Восхождения:</strong>
-      <div class="muted">${Object.keys(t.computed_stats || {}).length ? Object.entries(t.computed_stats).map(([k, v]) => `${STAT_LABELS[k] || k}: ${v}`).join(" · ") : "Пока нет открытых узлов"}</div>
+      ${entries.length
+        ? `<div class="buff-badges-grid">${entries.map(([k, v]) => formatStatBadge(k, v)).join("")}</div>`
+        : `<div class="muted">Пока нет открытых узлов</div>`}
     </div>
   `;
 }
@@ -177,7 +320,7 @@ function renderProfileTree(body, p, t, mc) {
     el.style.left = `${n.x + 650}px`;
     el.style.top = `${n.y + 560}px`;
     el.title = n.name;
-    el.textContent = n.tier === "keystone" ? "K" : n.tier === "notable" ? "N" : n.tier === "origin" ? "S" : "+";
+    el.innerHTML = n.icon ? `<img class="px-ico-sm" src="${escHtml(n.icon)}" alt="" />` : (n.tier === "keystone" ? "K" : n.tier === "notable" ? "N" : n.tier === "origin" ? "S" : "+");
     el.onclick = (e) => {
       e.stopPropagation();
       sfx("click");
@@ -233,7 +376,7 @@ function renderTreeInspector(node, isUnl, isAv, spAvail) {
   if (!box || !node) return;
   box.innerHTML = `
     <div class="tree-insp-text">
-      <strong>${escHtml(node.name)}</strong>
+      <strong>${node.icon ? `<img class="px-ico" src="${escHtml(node.icon)}" alt="" /> ` : ""}${escHtml(node.name)}</strong>
       <div class="muted">${escHtml(node.desc)}</div>
     </div>
     ${isUnl ? `<span class="meta-chip meta-chip-lv">ОТКРЫТО</span>`
@@ -256,49 +399,149 @@ function renderTreeInspector(node, isUnl, isAv, spAvail) {
 function renderProfileAscendancies(body, p, t, mc) {
   const ascs = mc.ascendancies || {};
   const roster = mc.hero_roster || [];
+  const activeHero = p.active_hero || "tanya";
+  const hero = roster.find((h) => h.id === activeHero) || { id: activeHero, name: activeHero, role: "" };
+  const heroAscs = Object.values(ascs).filter((a) => a.hero_id === activeHero);
   const ascMap = t.ascendancy_map || {};
-  let html = `<div class="muted asc-intro">Доступно очков Восхождения (AP): <b>${t.ascendancy_points_avail || 0}</b> из <b>${t.ascendancy_points_total || 0}</b> (выдаются за вехи Сюжета, Бесконечного, Архива и Ур. 35).</div>`;
+  const entry = ascMap[activeHero] || {};
+  const chosenAsc = entry.id || "";
+  const unlSet = new Set(entry.nodes || []);
 
-  roster.forEach((hero) => {
-    const heroAscs = Object.values(ascs).filter((a) => a.hero_id === hero.id);
-    if (!heroAscs.length) return;
-    const entry = ascMap[hero.id] || {};
-    const chosenAsc = entry.id || "";
-    const unlSet = new Set(entry.nodes || []);
-    const activeMark = p.active_hero === hero.id ? ` <span class="meta-chip meta-chip-lv">текущий ГГ</span>` : "";
-    html += `<div class="asc-hero-group"><h4>${escHtml(hero.name)} · <span class="muted">${escHtml(hero.role)}</span>${activeMark}</h4><div class="asc-pair-grid">`;
-    heroAscs.forEach((asc) => {
-      const lockedOther = chosenAsc && chosenAsc !== asc.id;
-      html += `<div class="asc-card ${chosenAsc === asc.id ? "is-active" : ""}">
-        <strong>${escHtml(asc.name)}</strong>
-        <div class="muted">${escHtml(asc.subtitle)}</div>
-        <div class="asc-nodes-list">`;
-      asc.nodes.forEach((n) => {
-        const isUnl = unlSet.has(n.id);
-        const reqOk = !n.requires.length || n.requires.some((r) => unlSet.has(r));
-        const canBuy = !isUnl && !lockedOther && reqOk && (t.ascendancy_points_avail || 0) >= n.cost;
-        html += `<div class="asc-node-row ${isUnl ? "is-unlocked" : ""}">
-          <div><b>${escHtml(n.name)}</b> (${n.cost} AP)<div class="muted">${escHtml(n.desc)}</div></div>
-          ${isUnl ? `<span class="meta-chip meta-chip-lv">ВКЛ</span>` : `<button class="btn-small btn-asc-buy" data-aid="${asc.id}" data-nid="${n.id}" ${canBuy ? "" : "disabled"}>ВЗЯТЬ</button>`}
-        </div>`;
-      });
-      html += `</div></div>`;
+  if (!heroAscs.some((a) => a.id === ascPreviewId)) {
+    ascPreviewId = (chosenAsc && heroAscs.some((a) => a.id === chosenAsc)) ? chosenAsc : (heroAscs[0] ? heroAscs[0].id : "");
+  }
+  const curAsc = heroAscs.find((a) => a.id === ascPreviewId) || heroAscs[0];
+  if (!curAsc) {
+    body.innerHTML = `<div class="muted">Для этого героя нет Восхождений.</div>`;
+    return;
+  }
+
+  const byId = {};
+  (curAsc.nodes || []).forEach((n) => { byId[n.id] = n; });
+  if (!byId[selectedAscNodeId]) {
+    selectedAscNodeId = (curAsc.nodes[0] && curAsc.nodes[0].id) || "";
+  }
+  const lockedOther = !!(chosenAsc && chosenAsc !== curAsc.id && unlSet.size > 0);
+  const smallCnt = (curAsc.nodes || []).filter((n) => n.tier === "small").length;
+  const keyCnt = (curAsc.nodes || []).filter((n) => n.tier === "key").length;
+
+  body.innerHTML = `
+    <div class="asc-topbar">
+      <div class="muted">Герой: <b>${escHtml(hero.name)}</b> · AP: <b>${t.ascendancy_points_avail || 0}/${t.ascendancy_points_total || 0}</b> · Нодов: ${smallCnt} обычн. + ${keyCnt} ключ.</div>
+      ${chosenAsc ? `<button id="btn-asc-reset" class="btn-small btn-danger-sm">Сбросить Восхождение</button>` : ""}
+    </div>
+    <div class="asc-switch-row">
+      ${heroAscs.map((a) => {
+        const isChosen = chosenAsc === a.id;
+        const isViewing = curAsc.id === a.id;
+        return `<button class="asc-switch-btn ${isViewing ? "is-viewing" : ""} ${isChosen ? "is-chosen" : ""}" data-aid="${a.id}">
+          <strong>${escHtml(a.name)}</strong>
+          <span>${isChosen ? "ВЫБРАНО" : chosenAsc ? "ПРЕДПРОСМОТР" : "ДОСТУПНО"}</span>
+        </button>`;
+      }).join("")}
+    </div>
+    <div class="asc-subtitle muted">${escHtml(curAsc.subtitle)}${lockedOther ? " · Предпросмотр (для выбора сбросьте текущее Восхождение)" : ""}</div>
+    <div class="asc-tree-viewport">
+      <div class="asc-tree-canvas">
+        <svg id="asc-edges-svg" class="asc-edges-svg" viewBox="-210 -225 420 420"></svg>
+        <div id="asc-nodes-layer" class="asc-nodes-layer"></div>
+      </div>
+    </div>
+    <div id="asc-inspector" class="tree-inspector"></div>
+  `;
+
+  const svg = $("asc-edges-svg");
+  const layer = $("asc-nodes-layer");
+  (curAsc.nodes || []).forEach((n) => {
+    (n.requires || []).forEach((reqId) => {
+      const o = byId[reqId];
+      if (!o) return;
+      const both = !lockedOther && unlSet.has(n.id) && unlSet.has(o.id);
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      line.setAttribute("x1", String(n.x));
+      line.setAttribute("y1", String(n.y));
+      line.setAttribute("x2", String(o.x));
+      line.setAttribute("y2", String(o.y));
+      line.setAttribute("class", both ? "tree-edge is-active" : "tree-edge");
+      svg.appendChild(line);
     });
-    html += `</div></div>`;
+
+    const isUnl = !lockedOther && unlSet.has(n.id);
+    const reqOk = !n.requires.length || n.requires.some((r) => unlSet.has(r));
+    const isAv = !lockedOther && !isUnl && reqOk;
+    const el = document.createElement("button");
+    el.className = `asc-node tier-${n.tier || "small"} ${isUnl ? "is-unlocked" : isAv ? "is-available" : "is-locked"} ${selectedAscNodeId === n.id ? "is-selected" : ""}`;
+    el.style.left = `${n.x + 210}px`;
+    el.style.top = `${n.y + 225}px`;
+    el.title = n.name;
+    el.innerHTML = n.icon ? `<img class="px-ico-sm" src="${escHtml(n.icon)}" alt="" />` : (n.tier === "key" ? "K" : "+");
+    el.onclick = () => {
+      sfx("click");
+      selectedAscNodeId = n.id;
+      layer.querySelectorAll(".asc-node").forEach((x) => x.classList.remove("is-selected"));
+      el.classList.add("is-selected");
+      renderAscInspector(curAsc, n, isUnl, isAv, lockedOther, t.ascendancy_points_avail || 0);
+    };
+    layer.appendChild(el);
   });
-  body.innerHTML = html;
-  body.querySelectorAll(".btn-asc-buy").forEach((btn) => {
+
+  const selNode = byId[selectedAscNodeId] || curAsc.nodes[0];
+  if (selNode) {
+    const isUnl = !lockedOther && unlSet.has(selNode.id);
+    const reqOk = !selNode.requires.length || selNode.requires.some((r) => unlSet.has(r));
+    renderAscInspector(curAsc, selNode, isUnl, !lockedOther && !isUnl && reqOk, lockedOther, t.ascendancy_points_avail || 0);
+  }
+
+  body.querySelectorAll(".asc-switch-btn").forEach((btn) => {
+    btn.onclick = () => {
+      sfx("click");
+      ascPreviewId = btn.dataset.aid;
+      selectedAscNodeId = "";
+      renderProfileAscendancies(body, p, t, mc);
+    };
+  });
+
+  const resetBtn = $("btn-asc-reset");
+  if (resetBtn) {
+    resetBtn.onclick = async () => {
+      const res = await metaApiPost("/api/game/meta/talents/ascendancy/reset", { hero_id: activeHero });
+      if (!res.ok) return alert(res.error || "Ошибка сброса");
+      META.talents = res.talents;
+      sfx("deal");
+      renderProfileScreen();
+      renderMenuProfile();
+    };
+  }
+}
+
+function renderAscInspector(asc, node, isUnl, isAv, lockedOther, apAvail) {
+  const box = $("asc-inspector");
+  if (!box || !node) return;
+  const tierBadge = node.tier === "key" ? `<span class="meta-chip meta-chip-tug">КЛЮЧЕВОЙ</span>` : `<span class="muted">Обычный</span>`;
+  box.innerHTML = `
+    <div class="tree-insp-text">
+      <strong>${node.icon ? `<img class="px-ico" src="${escHtml(node.icon)}" alt="" /> ` : ""}${escHtml(node.name)}</strong> ${tierBadge}
+      <div class="muted">${escHtml(node.desc)}</div>
+    </div>
+    ${isUnl ? `<span class="meta-chip meta-chip-lv">ОТКРЫТО</span>`
+      : lockedOther ? `<span class="muted">Сбросьте текущее</span>`
+      : isAv && apAvail >= (node.cost || 1) ? `<button id="btn-asc-node-buy" class="btn-play">ВЗЯТЬ (-${node.cost || 1} AP)</button>`
+      : `<span class="muted">${isAv ? "Нет AP" : "Нужен сосед"}</span>`}
+  `;
+  const btn = $("btn-asc-node-buy");
+  if (btn) {
     btn.onclick = async () => {
       const res = await metaApiPost("/api/game/meta/talents/ascendancy", {
-        ascendancy_id: btn.dataset.aid,
-        node_id: btn.dataset.nid,
+        ascendancy_id: asc.id,
+        node_id: node.id,
       });
       if (!res.ok) return alert(res.error || "Ошибка");
       META.talents = res.talents;
       sfx("ult");
       renderProfileScreen();
+      renderMenuProfile();
     };
-  });
+  }
 }
 
 function renderProfileWardrobe(body, p, mc) {
@@ -306,15 +549,44 @@ function renderProfileWardrobe(body, p, mc) {
   const owned = new Set(p.owned_cosmetics || []);
   const selected = p.selected_cosmetics || {};
   const slotLabels = { frames: "Рамки профиля", titles: "Титулы", card_backs: "Рубашки карт", vfx: "Эффекты крита" };
-  let html = "";
+  const selFrame = (cos.frames || []).find((f) => f.id === selected.frames) || { name: "Пластик 90-х", css_class: "frame-default" };
+  const selTitle = (cos.titles || []).find((x) => x.id === selected.titles) || { name: "Новичок Дым'Ок" };
+  const selBack = (cos.card_backs || []).find((x) => x.id === selected.card_backs) || { id: "back_default", name: "Классика Дым'Ок" };
+  const selVfx = (cos.vfx || []).find((x) => x.id === selected.vfx) || { id: "vfx_default", name: "Стандартный удар" };
+  const heroCfg = (mc.hero_roster || []).find((h) => h.id === p.active_hero) || { avatar: "/game/assets/chars/tanya.jpg" };
+  const avaSrc = getProfileAvatarSrc(p.user_id, heroCfg.avatar);
+
+  let html = `
+    <div class="wardrobe-preview-card">
+      <div class="wp-left">
+        <div class="profile-avatar-frame ${escHtml(selFrame.css_class || "frame-default")}">
+          <img src="${escHtml(avaSrc)}" onerror="this.src='${escHtml(heroCfg.avatar || "/game/assets/chars/tanya.jpg")}'" alt="" />
+        </div>
+        <div>
+          <div class="muted">Предпросмотр косметики</div>
+          <strong>${escHtml(PLAYER.display_name || "Игрок")}</strong>
+          <div class="profile-title-txt">${escHtml(selTitle.name)}</div>
+          <div class="muted">Рамка: ${escHtml(selFrame.name)} · Эффект: ${escHtml(selVfx.name)}</div>
+        </div>
+      </div>
+      <div class="wp-right">
+        <div class="wp-card-back-preview ${escHtml(selBack.id)}" title="${escHtml(selBack.name)}">
+          <span>${escHtml(selBack.name)}</span>
+        </div>
+        <button id="btn-preview-vfx" class="btn-small">Тест крита</button>
+      </div>
+    </div>
+  `;
   Object.entries(slotLabels).forEach(([slot, title]) => {
     const items = cos[slot] || [];
     html += `<div class="wardrobe-sec"><h4>${title}</h4><div class="wardrobe-grid">`;
     items.forEach((it) => {
       const isOwned = owned.has(it.id);
       const isSel = selected[slot] === it.id;
+      const swatch = slot === "frames" ? `<span class="cos-swatch ${escHtml(it.css_class || "")}"></span>`
+        : slot === "card_backs" ? `<span class="cos-swatch ${escHtml(it.id)}"></span>` : "";
       html += `<div class="cosmetic-card ${isSel ? "is-selected" : ""}">
-        <strong>${escHtml(it.name)}</strong>
+        <div class="cos-head">${swatch}<strong>${escHtml(it.name)}</strong></div>
         <div class="muted">${escHtml(it.desc)}</div>
         <button class="btn-small btn-cos-act" data-slot="${slot}" data-cid="${it.id}">
           ${isSel ? "НАДЕТО" : isOwned ? "НАДЕТЬ" : `КУПИТЬ (${it.price})`}
@@ -324,6 +596,13 @@ function renderProfileWardrobe(body, p, mc) {
     html += `</div></div>`;
   });
   body.innerHTML = html;
+  const vfxBtn = $("btn-preview-vfx");
+  if (vfxBtn) {
+    vfxBtn.onclick = () => {
+      sfx("crit");
+      if (typeof showToast === "function") showToast(`КРИТ · ${selVfx.name}`, "stamp");
+    };
+  }
   body.querySelectorAll(".btn-cos-act").forEach((btn) => {
     btn.onclick = async () => {
       const res = await metaApiPost("/api/game/meta/cosmetic", { slot: btn.dataset.slot, cosmetic_id: btn.dataset.cid });

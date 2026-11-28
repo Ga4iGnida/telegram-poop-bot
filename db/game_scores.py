@@ -401,6 +401,20 @@ def get_game_aggregate_stats() -> dict:
         "SELECT max_stage, COUNT(*) FROM game_scores GROUP BY max_stage ORDER BY max_stage;",
         fetch=True,
     )
+    endless_rows = _db_run(
+        """
+            SELECT COUNT(*), COALESCE(MAX(endless_best_wave), 0), COALESCE(MAX(endless_best_score), 0)
+            FROM game_scores
+            WHERE COALESCE(endless_best_score, 0) > 0 OR COALESCE(endless_best_wave, 0) > 0;
+        """,
+        """
+            SELECT COUNT(*), COALESCE(MAX(endless_best_wave), 0), COALESCE(MAX(endless_best_score), 0)
+            FROM game_scores
+            WHERE COALESCE(endless_best_score, 0) > 0 OR COALESCE(endless_best_wave, 0) > 0;
+        """,
+        fetch=True,
+    ) or []
+    er = endless_rows[0] if endless_rows else (0, 0, 0)
     return {
         "total_players": int(r[0] or 0),
         "total_runs": int(r[1] or 0),
@@ -408,6 +422,9 @@ def get_game_aggregate_stats() -> dict:
         "total_damage": int(r[3] or 0),
         "top_score": int(r[4] or 0),
         "winners_count": int(r[5] or 0),
+        "endless_players": int(er[0] or 0),
+        "max_endless_wave": int(er[1] or 0),
+        "top_endless_score": int(er[2] or 0),
         "stage_counts": {int(sr[0] or 0): int(sr[1] or 0) for sr in stage_rows},
     }
 

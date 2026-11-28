@@ -2829,6 +2829,13 @@ async function submitScoreToServer(won, stageReached, battleWon = false, enemyKi
       if (data.endless_leaderboard) ENDLESS_LEADERBOARD = data.endless_leaderboard;
       if (data.total_players) TOTAL_PLAYERS = data.total_players;
       if (data.player_rank) PLAYER_RANK = data.player_rank;
+      if (data.meta_rewards && TOKEN && typeof fetchWithTimeout === "function") {
+        try {
+          const mr = await fetchWithTimeout(`/api/game/meta/state?token=${encodeURIComponent(TOKEN)}`, {}, 5000);
+          const md = await mr.json();
+          if (md && md.ok) META = { ...META, ...md };
+        } catch (_) {}
+      }
       renderMenuProfile();
       renderLeaderboard();
     }
@@ -3213,6 +3220,19 @@ function renderBattle() {
   }
 
   $("deck-counts").textContent = `Колода: ${state.drawPile.length} | Сброс: ${state.discardPile.length}`;
+  const deckMini = typeof document.querySelector === "function" ? document.querySelector(".deck-back-mini") : null;
+  if (deckMini) {
+    const backId = (META && META.profile && META.profile.selected_cosmetics && META.profile.selected_cosmetics.card_backs) || "back_default";
+    deckMini.classList.remove("back_default", "back_foil", "back_pajama", "back_velvet");
+    deckMini.classList.add(backId);
+  }
+  const heroBox = $("hero-portrait-box");
+  if (heroBox && META && META.profile && META.profile.selected_cosmetics) {
+    const cosFrames = (CONFIG && CONFIG.meta_config && CONFIG.meta_config.cosmetics && CONFIG.meta_config.cosmetics.frames) || [];
+    const fr = cosFrames.find((f) => f.id === META.profile.selected_cosmetics.frames);
+    heroBox.classList.remove("frame-default", "frame-biysk", "frame-neon", "frame-toxic", "frame-straponessa", "frame-gold");
+    if (fr && fr.css_class) heroBox.classList.add(fr.css_class);
+  }
   if ($("btn-hand-sort")) {
     const sortLabels = {
       none: "Сорт: Порядок",

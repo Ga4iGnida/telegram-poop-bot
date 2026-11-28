@@ -290,6 +290,47 @@ def summarize_game_overrides(overrides: dict | None) -> list[str]:
 _CFG_CACHE: tuple[str, dict] | None = None
 
 
+def normalize_maintenance_testers(raw) -> list[dict]:
+    """Нормализует список тестеров с доступом в режиме техработ."""
+    if not isinstance(raw, list):
+        return []
+    out: list[dict] = []
+    seen_uids: set[int] = set()
+    seen_uns: set[str] = set()
+    for item in raw:
+        uid: int | None = None
+        username = ""
+        label = ""
+        if isinstance(item, dict):
+            raw_uid = item.get("uid")
+            if raw_uid is not None and str(raw_uid).strip().lstrip("-").isdigit():
+                uid = int(raw_uid)
+            username = str(item.get("username") or "").strip().lstrip("@").lower()
+            label = str(item.get("label") or "").strip()
+        elif isinstance(item, int) and not isinstance(item, bool):
+            uid = int(item)
+        elif isinstance(item, str):
+            s = item.strip()
+            if s.lstrip("-").isdigit():
+                uid = int(s)
+            else:
+                username = s.lstrip("@").lower()
+        if uid is None and not username:
+            continue
+        if uid is not None and uid in seen_uids:
+            continue
+        if username and username in seen_uns:
+            continue
+        if uid is not None:
+            seen_uids.add(uid)
+        if username:
+            seen_uns.add(username)
+        if not label:
+            label = f"@{username}" if username else f"id:{uid}"
+        out.append({"uid": uid, "username": username, "label": label})
+    return out
+
+
 def get_admin_settings() -> dict:
     """Быстрый доступ к admin_settings без глубокого копирования всего конфига."""
     ov = _load_db_overrides()
@@ -297,6 +338,7 @@ def get_admin_settings() -> dict:
     return {
         "maintenance": bool(settings_ov.get("maintenance", False)),
         "maintenance_msg": str(settings_ov.get("maintenance_msg") or "Игра на техобслуживании — скоро вернёмся!"),
+        "maintenance_testers": normalize_maintenance_testers(settings_ov.get("maintenance_testers")),
         "freeze_leaderboard": bool(settings_ov.get("freeze_leaderboard", False)),
         "announcement": str(settings_ov.get("announcement") or "").strip(),
         "patch_note_id": str(settings_ov.get("patch_note_id") or "").strip(),
@@ -452,6 +494,7 @@ def get_client_game_config(overrides: dict | None = None) -> dict:
     admin_settings = {
         "maintenance": bool(settings_ov.get("maintenance", False)),
         "maintenance_msg": str(settings_ov.get("maintenance_msg") or "Игра на техобслуживании — скоро вернёмся!"),
+        "maintenance_testers": normalize_maintenance_testers(settings_ov.get("maintenance_testers")),
         "freeze_leaderboard": bool(settings_ov.get("freeze_leaderboard", False)),
         "announcement": str(settings_ov.get("announcement") or "").strip(),
         "patch_note_id": str(settings_ov.get("patch_note_id") or "").strip(),

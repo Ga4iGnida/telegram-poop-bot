@@ -98,6 +98,59 @@ def set_event_status(event_id: str, status: str):
     )
 
 
+def set_active_event(event_id: str) -> bool:
+    """Делает указанный ивент единственным актуальным (active), остальные переводит в archived."""
+    from game_data.events import RAID_EVENTS
+    if event_id not in RAID_EVENTS:
+        return False
+    cfg = RAID_EVENTS[event_id]
+    boss = cfg.get("boss") or {}
+    title = cfg.get("title") or event_id
+    boss_name = boss.get("name") or title
+    default_hp = 600000 if event_id == "sonya_syphilis" else 500000
+    _db_run(
+        "UPDATE raid_events SET status = 'archived', active = 0, updated_at = CURRENT_TIMESTAMP WHERE event_id != %s;",
+        "UPDATE raid_events SET status = 'archived', active = 0, updated_at = CURRENT_TIMESTAMP WHERE event_id != ?;",
+        (event_id,),
+    )
+    _db_run(
+        """
+            INSERT INTO raid_events (event_id, active, status, title, boss_name, max_hp, current_hp, updated_at)
+            VALUES (%s, 1, 'active', %s, %s, %s, %s, CURRENT_TIMESTAMP)
+            ON CONFLICT (event_id) DO UPDATE SET
+                active = 1,
+                status = 'active',
+                updated_at = CURRENT_TIMESTAMP;
+        """,
+        """
+            INSERT INTO raid_events (event_id, active, status, title, boss_name, max_hp, current_hp, updated_at)
+            VALUES (?, 1, 'active', ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT (event_id) DO UPDATE SET
+                active = 1,
+                status = 'active',
+                updated_at = CURRENT_TIMESTAMP;
+        """,
+        (event_id, title, boss_name, default_hp, default_hp),
+    )
+    return True
+
+
+def get_event_solo_stats(event_id: str | None = None) -> dict:
+    """Сводка по соло-прохождениям ивента (raid_solo_runs)."""
+    event_id = event_id or get_active_event_id()
+    rows = _db_run(
+        "SELECT COUNT(*), COALESCE(SUM(completions_count), 0) FROM raid_solo_runs WHERE event_id = %s;",
+        "SELECT COUNT(*), COALESCE(SUM(completions_count), 0) FROM raid_solo_runs WHERE event_id = ?;",
+        (event_id,),
+        fetch=True,
+    ) or []
+    r = rows[0] if rows else (0, 0)
+    return {
+        "players": int(r[0] or 0),
+        "completions": int(r[1] or 0),
+    }
+
+
 def update_raid_event(event_id: str | None = None, active: bool | None = None, max_hp: int | None = None, current_hp: int | None = None):
     event_id = event_id or get_active_event_id()
     cur = get_raid_event(event_id)

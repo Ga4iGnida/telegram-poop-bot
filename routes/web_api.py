@@ -244,6 +244,7 @@ async def game_config_api(request):
                 "display_name": user_payload.get("fn", "Гость") if user_payload else "Гость",
                 "authorized": bool(user_payload),
                 "is_admin": _m()._is_admin_identity(uid, un),
+                "is_tester": _m().is_maintenance_tester(uid, un),
                 "dm_blocked": (uid in get_dm_blocked_uids()) if uid else False,
                 "bot_username": _m()._BOT_USERNAME or "Ga4iGnida_bot",
                 "stats": player_stats,
@@ -283,7 +284,7 @@ async def game_save_api(request):
     if not user_payload or not user_payload.get("uid"):
         return web.json_response({"ok": False, "error": "unauthorized"}, status=403)
     uid = int(user_payload["uid"])
-    if _is_maintenance_active() and not _m()._is_admin_identity(uid, str(user_payload.get("un", ""))):
+    if _is_maintenance_active() and not _m().has_maintenance_access(uid, str(user_payload.get("un", ""))):
         return web.json_response({"ok": False, "error": "maintenance"}, status=503)
     if not _check_rate_limit(uid, "save", max_calls=30, window=10.0):
         return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
@@ -337,7 +338,7 @@ async def game_score_api(request):
     uid = int(user_payload["uid"])
     username = str(user_payload.get("un", ""))
     display_name = str(user_payload.get("fn", "Игрок"))
-    if _is_maintenance_active() and not _m()._is_admin_identity(uid, username):
+    if _is_maintenance_active() and not _m().has_maintenance_access(uid, username):
         return web.json_response({"ok": False, "error": "maintenance"}, status=503)
     if not _check_rate_limit(uid, "score", max_calls=15, window=10.0):
         return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
@@ -473,7 +474,7 @@ async def game_deck_api(request):
     if not user_payload or not user_payload.get("uid"):
         return web.json_response({"ok": False, "error": "unauthorized"}, status=403)
     uid = int(user_payload["uid"])
-    if _is_maintenance_active() and not _m()._is_admin_identity(uid, str(user_payload.get("un", ""))):
+    if _is_maintenance_active() and not _m().has_maintenance_access(uid, str(user_payload.get("un", ""))):
         return web.json_response({"ok": False, "error": "maintenance"}, status=503)
     if not _check_rate_limit(uid, "deck", max_calls=20, window=10.0):
         return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
@@ -523,7 +524,7 @@ async def game_raid_sync_api(request):
     uid = int(user_payload["uid"])
     un = str(user_payload.get("un", ""))
     fn = str(user_payload.get("fn", "Игрок"))
-    if _is_maintenance_active() and not _m()._is_admin_identity(uid, un):
+    if _is_maintenance_active() and not _m().has_maintenance_access(uid, un):
         return web.json_response({"ok": False, "error": "maintenance"}, status=503)
     if not _check_rate_limit(uid, "raid_sync", max_calls=30, window=10.0):
         return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
@@ -604,7 +605,7 @@ async def game_raid_roulette_api(request):
     uid = int(user_payload["uid"])
     un = str(user_payload.get("un", ""))
     fn = str(user_payload.get("fn", "Игрок"))
-    if _is_maintenance_active() and not _m()._is_admin_identity(uid, un):
+    if _is_maintenance_active() and not _m().has_maintenance_access(uid, un):
         return web.json_response({"ok": False, "error": "maintenance"}, status=503)
     if not _check_rate_limit(uid, "raid_roulette", max_calls=20, window=10.0):
         return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
@@ -644,7 +645,7 @@ async def game_raid_hit_api(request):
     if not user_payload or not user_payload.get("uid"):
         return web.json_response({"ok": False, "error": "unauthorized"}, status=403)
     uid = int(user_payload["uid"])
-    if _is_maintenance_active() and not _m()._is_admin_identity(uid, str(user_payload.get("un", ""))):
+    if _is_maintenance_active() and not _m().has_maintenance_access(uid, str(user_payload.get("un", ""))):
         return web.json_response({"ok": False, "error": "maintenance"}, status=503)
     if not _check_rate_limit(uid, "raid_hit", max_calls=60, window=10.0):
         return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
@@ -753,7 +754,7 @@ async def _read_solo_body(request, rate_key: str):
     if not user_payload or not user_payload.get("uid"):
         return None, 0, "", web.json_response({"ok": False, "error": "unauthorized"}, status=403)
     uid = int(user_payload["uid"])
-    if _is_maintenance_active() and not _m()._is_admin_identity(uid, str(user_payload.get("un", ""))):
+    if _is_maintenance_active() and not _m().has_maintenance_access(uid, str(user_payload.get("un", ""))):
         return None, 0, "", web.json_response({"ok": False, "error": "maintenance"}, status=503)
     if not _check_rate_limit(uid, rate_key, max_calls=30, window=10.0):
         return None, 0, "", web.json_response({"ok": False, "error": "rate_limited"}, status=429)

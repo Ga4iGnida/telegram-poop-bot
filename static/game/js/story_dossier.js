@@ -70,6 +70,17 @@ function renderStoryChronicle() {
     return;
   }
 
+  if (storyTab === "archive") {
+    const vlad = (CONFIG.raid_events || []).find((e) => e.id === "vlad_husband");
+    const vStory = (vlad && vlad.story) || {};
+    const order = [...((vlad && vlad.story_order) || []), "epilogue"];
+    order.forEach((k) => addSimpleCard(vStory[k]));
+    if (!order.length) {
+      list.innerHTML = `<div class="muted">Архивный сюжет пока пуст.</div>`;
+    }
+    return;
+  }
+
   addSimpleCard(story.prologue);
 
   CONFIG.bosses.forEach((b) => {

@@ -68,6 +68,7 @@ ACHIEVEMENTS = [
     {
         "id": "ach_dmg_5k",
         "cat": "combat",
+        "icon": "/game/assets/icons/icon_sword.png",
         "name": "Первая кровь подъезда",
         "desc": "Нанести 5 000 чистого урона за всё время.",
         "metric": "total_damage",
@@ -79,6 +80,7 @@ ACHIEVEMENTS = [
     {
         "id": "ach_dmg_50k",
         "cat": "combat",
+        "icon": "/game/assets/icons/icon_rage.png",
         "name": "Гроза Немировича",
         "desc": "Нанести 50 000 чистого урона за всё время.",
         "metric": "total_damage",
@@ -90,6 +92,7 @@ ACHIEVEMENTS = [
     {
         "id": "ach_synergy_25",
         "cat": "combat",
+        "icon": "/game/assets/icons/icon_energy.png",
         "name": "Коротко и по факту",
         "desc": "Активировать 25 парных синергий карт.",
         "metric": "synergies_triggered",
@@ -101,6 +104,7 @@ ACHIEVEMENTS = [
     {
         "id": "ach_summons_30",
         "cat": "combat",
+        "icon": "/game/assets/icons/icon_bonuses.png",
         "name": "Армия на полтора слота",
         "desc": "Призвать 30 суммонов в боях.",
         "metric": "summons_spawned",
@@ -112,6 +116,7 @@ ACHIEVEMENTS = [
     {
         "id": "ach_story_clear",
         "cat": "story",
+        "icon": "/game/assets/icons/icon_trophy.png",
         "name": "Выпускница ПГВГВ",
         "desc": "Впервые пройти Сюжетный режим за Таню.",
         "metric": "story_wins",
@@ -123,6 +128,7 @@ ACHIEVEMENTS = [
     {
         "id": "ach_starter_lv1",
         "cat": "story",
+        "icon": "/game/assets/icons/icon_shield.png",
         "name": "На одних старых нервах",
         "desc": "Пройти Сюжет стартовой колодой 1 уровня.",
         "metric": "starter_lv1_story_win",
@@ -134,6 +140,7 @@ ACHIEVEMENTS = [
     {
         "id": "ach_endless_15",
         "cat": "story",
+        "icon": "/game/assets/icons/icon_rage.png",
         "name": "Ночная смена без сна",
         "desc": "Дойти до 15 волны в Бесконечном режиме.",
         "metric": "max_endless_wave",
@@ -145,6 +152,7 @@ ACHIEVEMENTS = [
     {
         "id": "ach_cases_10",
         "cat": "collection",
+        "icon": "/game/assets/icons/icon_bonuses.png",
         "name": "Крутильщик из КБ",
         "desc": "Открыть 10 кейсов любого типа.",
         "metric": "cases_opened",
@@ -156,6 +164,7 @@ ACHIEVEMENTS = [
     {
         "id": "ach_first_leg",
         "cat": "collection",
+        "icon": "/game/assets/icons/icon_crown.png",
         "name": "Золотой пити",
         "desc": "Открыть первую Легендарную карту в коллекции.",
         "metric": "legendaries_owned",
@@ -167,6 +176,7 @@ ACHIEVEMENTS = [
     {
         "id": "ach_card_max",
         "cat": "collection",
+        "icon": "/game/assets/icons/icon_trophy.png",
         "name": "Аудит коллекции",
         "desc": "Прокачать любую карту до максимального 10 уровня.",
         "metric": "cards_at_max",
@@ -178,6 +188,7 @@ ACHIEVEMENTS = [
     {
         "id": "ach_heroes_all",
         "cat": "collection",
+        "icon": "/game/assets/icons/icon_hp.png",
         "name": "Полный штат Дым'Ок",
         "desc": "Открыть всех 6 Главных Героев.",
         "metric": "heroes_unlocked",
@@ -189,6 +200,7 @@ ACHIEVEMENTS = [
     {
         "id": "ach_event_vlad_solo",
         "cat": "events",
+        "icon": "/game/assets/icons/icon_crown.png",
         "name": "Свобода Марго (Соло)",
         "desc": "Одолеть Владососа в Архиве ивентов.",
         "metric": "vlad_solo_wins",
@@ -200,6 +212,7 @@ ACHIEVEMENTS = [
     {
         "id": "ach_event_sonya",
         "cat": "events",
+        "icon": "/game/assets/icons/icon_poison.png",
         "name": "Иммунитет к Соньке",
         "desc": "Внести урон в мировом ивенте Соня Сифилисная.",
         "metric": "sonya_runs",
@@ -223,7 +236,7 @@ COSMETICS = {
         {"id": "title_default", "name": "Новичок Дым'Ок", "price": 0, "desc": "Стартовый статус на точке."},
         {"id": "title_fury_150", "name": "Полторашка в ярости", "price": 350, "desc": "Легенда Немировича 147."},
         {"id": "title_pohui", "name": "Феноменально похуй", "price": 500, "desc": "Дзен от Артёма Кальянщика."},
-        {"id": "title_don", "name": "Дон Жирлионе", "price": 800, "desc": "25 часов в дотке и ревизии."},
+        {"id": "title_don", "name": "Старший по ККТ", "price": 800, "desc": "Касса сошлась до копейки."},
         {"id": "title_nerves", "name": "Стальные нервы", "price": 900, "desc": "Пройден путь базовой рукой."},
         {"id": "title_auditor", "name": "Архитектор колод", "price": 700, "desc": "Мастер коллекции 10 уровня."},
     ],
