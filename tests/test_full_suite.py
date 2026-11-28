@@ -7,6 +7,9 @@ import sqlite3
 import subprocess
 import sys
 from pathlib import Path
+
+# Native sendfile stalls aiohttp static responses on some Windows hosts.
+os.environ.setdefault("AIOHTTP_NOSENDFILE", "1")
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
@@ -383,6 +386,8 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
     out.bossHpAfterTaunt = state.boss.hp;
     state.enemySummons = [];
     state.hero.block = 0; state.hero.hp = 100;
+    state.hero.evadeTurns = 0;
+    state.boss.atkBonus = 0; state.boss.tempAtkBonus = 0; state.boss.penalty = 0;
     spawnEnemySummon({ id: 'tmp_hitter', name: 'H', atk: 4, hp: 5, tags: [] });
     attackWithEnemySummons();
     out.heroAfterEnemyHit = state.hero.hp;

@@ -417,7 +417,7 @@ BOSSES = [
     {
         "id": "nikita",
         "stage": 8,
-        "name": "НИКИТА",
+        "name": "Никита",
         "rating": 10,
         "subtitle": "10/10 · ТОТАЛЬНЫЙ УЕБОК (финал)",
         "max_hp": 540,
@@ -486,7 +486,7 @@ BOSSES = [
         "subtitle": "10/10 · Бывший-изменщик из Долгов",
         "max_hp": 680,
         "score_reward": 2800,
-        "avatar": "/game/assets/chars/kassa_tayson.png",
+        "avatar": "/game/assets/chars/boss_kidala.png",
         "intro": "«Я же ради нас кредит брал! Ну и что, что билет один, а рейсов два...»",
         "trait": "Долговой налог на ОД и уклон «Отмена рейса». Держит свиту: «Просроченный Кредит» и «Фейк-Билет».",
         "mechanic": {"id": "debt_tax", "val": 1, "label": "Долговой налог +1 ОД", "desc": "Каждый его ход вешает долг: карты дороже на 1 ОД до конца твоего хода."},
@@ -549,7 +549,7 @@ BOSSES = [
         "subtitle": "10/10 · Бывшая Жени и друг из Бийска",
         "max_hp": 820,
         "score_reward": 3200,
-        "avatar": "/game/assets/chars/kvd_secretary.png",
+        "avatar": "/game/assets/chars/boss_alena.png",
         "intro": "«Я не хочу отношений. Но плоскогубцы верни — они мне нужны».",
         "trait": "Крадёт карты и щиты, вешает «ночные лайки» (Депрессия). Свита: «Советчик из Бийска».",
         "mechanic": {"id": "card_thief", "val": 1, "label": "Кража карт и баффов", "desc": "Её приёмы крадут карту из руки и щит, а после ЧС приходят ночные лайки (Депрессия)."},
@@ -612,7 +612,7 @@ BOSSES = [
         "subtitle": "10/10 · Возврат к бывшему",
         "max_hp": 980,
         "score_reward": 3600,
-        "avatar": "/game/assets/chars/rita_straponessa.jpg",
+        "avatar": "/game/assets/chars/boss_arina.png",
         "intro": "«Ты столько вложил в нас, а я такая неблагодарная... Я не к нему, я просто проверить!»",
         "trait": "Пока стоит «Ревнивый Бывший Арины» (Таунт) — Арина лечится и вешает Депрессию. Фаза 2 (≤50%): «Обвал рынка».",
         "mechanic": {"id": "heal_while_taunt", "val": 9, "label": "Лечится за бывшим", "desc": "Пока таунт-суммон жив, Арина восстанавливает 9 HP и вешает Депрессию каждый ход."},
@@ -676,7 +676,7 @@ BOSSES = [
         "subtitle": "10/10 · «Нам надо разъехаться» & Хор Бывших",
         "max_hp": 1150,
         "score_reward": 4200,
-        "avatar": "/game/assets/chars/ten_bivshey.png",
+        "avatar": "/game/assets/chars/boss_pyatiletnyaya.png",
         "intro": "«Пять лет же было хорошо... Нам надо разъехаться. И вещи твои я уже выкинула».",
         "trait": "2 фазы. Фаза 1: 2 тени бывших; фаза 2 (≤50%): «Нам надо разъехаться» — ещё 2 тени и +АТК.",
         "mechanic": {"id": "shadow_chorus", "val": 2, "label": "Хор Бывших 2+2", "desc": "Призывает 2 тени в начале боя и ещё 2 в фазе 2 — система 2+2."},
@@ -687,12 +687,12 @@ BOSSES = [
         "creeps": [
             {
                 "id": "creep_final_1",
-                "name": "Хор Бывших",
-                "subtitle": "Шестёрка 1/2 · Поёт в унисон",
+                "name": "Тень Никиты",
+                "subtitle": "Шестёрка 1/2 · Тень прошлого",
                 "max_hp": 290,
                 "score_reward": 720,
-                "avatar": "/game/assets/chars/ten_bivshey.png",
-                "intro": "«Мы всё видели! Мы все здесь! И мы всё помним, поняла?!»",
+                "avatar": "/game/assets/chars/nikita.jpg",
+                "intro": "«Я всё видел. Я всё помню. И я всё ещё здесь — поняла?!»",
                 "trait": "Поёт хором. Механика: начинает бой с +14 Щита из старых обид.",
                 "mechanic": {"id": "start_shield", "val": 14, "label": "Старт +14 Щита", "desc": "Начинает бой с +14 Щита из старых обид."},
                 "moves": [
@@ -702,11 +702,11 @@ BOSSES = [
             },
             {
                 "id": "creep_final_2",
-                "name": "Выкинутые вещи из окна",
-                "subtitle": "Шестёрка 2/2 · Летят с пятого этажа",
+                "name": "Тень Толи",
+                "subtitle": "Шестёрка 2/2 · Тень прошлого",
                 "max_hp": 320,
                 "score_reward": 800,
-                "avatar": "/game/assets/chars/ten_bivshey.png",
+                "avatar": "/game/assets/chars/tolya.jpg",
                 "intro": "«Твоя зубная щётка? Уже во дворе. Куртка? Тоже. Держи ещё пакет!»",
                 "trait": "Летит с пятого этажа. Механика: в конце хода сбрасывает по 1 стаку Яда и Уязвимости.",
                 "mechanic": {"id": "cleanse_debuff", "val": 1, "label": "Выбросить с балкона", "desc": "В конце хода сбрасывает по 1 стаку Яда и Уязвимости."},
@@ -1386,13 +1386,13 @@ STORY = {
         },
         "creep_final_1": {
             "tag": "АКТ II · ФИНАЛ 12/12 · ШЕСТЁРКА 1/2",
-            "title": "Хор Бывших",
+            "title": "Тень Никиты",
             "lines": [
                 {
-                    "speaker": "Хор Бывших",
+                    "speaker": "Тень Никиты",
                     "role": "Поёт в унисон",
-                    "avatar": "/game/assets/chars/ten_bivshey.png",
-                    "text": "Мы всё видели! Мы все здесь! Каждый из нас что-то помнит, и мы споём это хором!"
+                    "avatar": "/game/assets/chars/nikita.jpg",
+                    "text": "Я всё видел! Я всё помню — и я всё ещё здесь, в этом хоре старых обид!"
                 },
                 {
                     "speaker": "Рита",
@@ -1404,12 +1404,12 @@ STORY = {
         },
         "creep_final_2": {
             "tag": "АКТ II · ФИНАЛ 12/12 · ШЕСТЁРКА 2/2",
-            "title": "Выкинутые вещи из окна",
+            "title": "Тень Толи",
             "lines": [
                 {
-                    "speaker": "Выкинутые вещи из окна",
-                    "role": "Летят с пятого этажа",
-                    "avatar": "/game/assets/chars/ten_bivshey.png",
+                    "speaker": "Тень Толи",
+                    "role": "Летит с пятого этажа",
+                    "avatar": "/game/assets/chars/tolya.jpg",
                     "text": "Зубная щётка уже во дворе. Куртка тоже. Лови ещё пакет — там всё, что осталось от пяти лет!"
                 },
                 {
@@ -1585,7 +1585,7 @@ STORY = {
                 {
                     "speaker": "Кидала с Билетов",
                     "role": "10/10 · Бывший-изменщик из Долгов",
-                    "avatar": "/game/assets/chars/kassa_tayson.png",
+                    "avatar": "/game/assets/chars/boss_kidala.png",
                     "text": "Я же ради нас кредит брал! Ну и что, что билет один, а рейсов два. Ты всё не так поняла, как всегда!"
                 },
                 {
@@ -1603,7 +1603,7 @@ STORY = {
                 {
                     "speaker": "Алёна-Плоскогубцы",
                     "role": "10/10 · Не хочет отношений",
-                    "avatar": "/game/assets/chars/kvd_secretary.png",
+                    "avatar": "/game/assets/chars/boss_alena.png",
                     "text": "Я не хочу отношений. Но плоскогубцы верни, они мне нужны. И не смотри так — я просто мимо проходила!"
                 },
                 {
@@ -1639,7 +1639,7 @@ STORY = {
                 {
                     "speaker": "Пятилетняя Бывшая",
                     "role": "10/10 · «Нам надо разъехаться»",
-                    "avatar": "/game/assets/chars/ten_bivshey.png",
+                    "avatar": "/game/assets/chars/boss_pyatiletnyaya.png",
                     "text": "Пять лет же было хорошо. Нам надо разъехаться. Вещи твои я уже выкинула, а 50 ГБ архива — тоже твои проблемы."
                 },
                 {
@@ -1664,7 +1664,7 @@ STORY = {
             {
                 "speaker": "Пятилетняя Бывшая",
                 "role": "10/10 · Разъехались",
-                "avatar": "/game/assets/chars/ten_bivshey.png",
+                "avatar": "/game/assets/chars/boss_pyatiletnyaya.png",
                 "text": "Ладно, разъехались так разъехались. Тени молчат, архив удалён, вещи... ну, почти все вернулись."
             },
             {

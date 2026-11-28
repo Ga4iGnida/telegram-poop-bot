@@ -58,13 +58,18 @@ function pickNextBossMove() {
   }
 }
 
+function applyCritBuff(h, turns, pct = 0.2) {
+  h.critBuffTurns = Math.max(h.critBuffTurns || 0, turns || 0);
+  h.critBuffPct = Math.max(h.critBuffPct || 0, pct || 0.2);
+}
+
 function getHeroCritChance(extraCrit = 0, isPreview = false) {
   const h = state && state.hero;
   const b = state && state.boss;
   if (!h) return 0.08;
   const comboStacks = isPreview ? (h.combo || 0) : Math.max(0, (h.combo || 0) - 1);
   let chance = 0.08 + comboStacks * 0.04 + (h.critNextBonus || 0);
-  if (h.critBuffTurns > 0) chance += 0.20;
+  if (h.critBuffTurns > 0) chance += (h.critBuffPct || 0.20);
   if (h.berserkReady) chance += 0.20;
   if (b && b.vulnTurns > 0) chance += 0.20;
   if (b && b.phase2 && b.phase2Cfg && b.phase2Cfg.anti_crit && b.block > 0) {
@@ -763,9 +768,9 @@ function dealDamageToBoss(rawDmg, { pierce = false, direct = true, applyDepressi
   triggerAnim($("hero-portrait-box"), "anime-hero-dash");
   shakeBoss();
   if (isCrit || actualDmg >= 18) {
-    playAnimeFX("heavy", "boss-float-layer", { label: isCrit ? `КРИТ x${critMult}!` : "МОЩНО!", color: isCrit ? "#ffcf5c" : "#ff4733" });
+    playAnimeFX(isCrit ? "crit" : "heavy", "boss-float-layer", { label: isCrit ? `КРИТ x${critMult}!` : "МОЩНО!", color: isCrit ? "#ffcf5c" : "#ff4733" });
     if (isCrit) {
-      sfx("heavyHit");
+      sfx("crit");
       haptic("light");
       spawnSticker("boss-float-layer", `КРИТ! x${Math.round(critMult * 10) / 10}`, "crit");
     }
@@ -995,6 +1000,10 @@ function getCardCost(card) {
 
 function playHandCard(idx) {
   if (state.busy) return;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= state.hand.length) {
+    selectedHandIdx = null;
+    return;
+  }
   if (idx === state.lockedCardIdx) {
     logMsg("Карта заблокирована на этот ход!");
     return;
@@ -1121,7 +1130,7 @@ function playHandCard(idx) {
       const blk = st.block ?? 5;
       const rg = st.rage ?? 15;
       const critT = st.crit_turns ?? st.crit_buff ?? 2;
-      h.critBuffTurns = Math.max(h.critBuffTurns || 0, critT);
+      applyCritBuff(h, critT, st.crit_pct ?? 0.2);
       addHeroBlock(blk);
       h.rage = Math.min(100, h.rage + rg);
       playAnimeFX("energy", "hero-float-layer", { label: "+25% КРИТ!", color: "#ffcf5c" });
@@ -1205,7 +1214,7 @@ function playHandCard(idx) {
       const critT = st.crit_turns ?? st.crit_buff ?? 2;
       const rg = st.rage ?? 10;
       addHeroBlock(blk);
-      h.critBuffTurns = Math.max(h.critBuffTurns || 0, critT);
+      applyCritBuff(h, critT, st.crit_pct ?? 0.2);
       h.rage = Math.min(100, h.rage + rg);
       playAnimeFX("energy", "hero-float-layer", { label: "+20% КРИТ!", color: "#ffcf5c" });
       msg = `${card.displayName}: +${blk} Брони, +20% Крита (${critT} х.) и +${rg}% Ярости!`;
@@ -1217,7 +1226,7 @@ function playHandCard(idx) {
       const critT = st.crit_turns ?? st.crit_buff ?? 2;
       const dr = st.draw ?? 1;
       addHeroBlock(blk);
-      h.critBuffTurns = Math.max(h.critBuffTurns || 0, critT);
+      applyCritBuff(h, critT, st.crit_pct ?? 0.2);
       drawCards(dr);
       dealAnimationNeeded = true;
       playAnimeFX("energy", "hero-float-layer", { label: "+20% КРИТ!", color: "#ffcf5c" });
@@ -1296,7 +1305,7 @@ function playHandCard(idx) {
       const dr = st.draw ?? 1;
       const critT = st.crit_turns ?? st.crit_buff ?? 2;
       addHeroBlock(blk);
-      h.critBuffTurns = Math.max(h.critBuffTurns || 0, critT);
+      applyCritBuff(h, critT, st.crit_pct ?? 0.2);
       drawCards(dr);
       dealAnimationNeeded = true;
       msg = `${card.displayName}: +${blk} Брони, +${dr} карта и +20% Крита!`;
@@ -1373,13 +1382,13 @@ function playHandCard(idx) {
       const eGain = st.energy ?? 2;
       const dr = st.draw ?? 3;
       h.energy += eGain;
-      h.critBuffTurns = Math.max(h.critBuffTurns || 0, st.crit_turns ?? 2);
+      applyCritBuff(h, st.crit_turns ?? 2, st.crit_pct ?? 0.4);
       h.rage = Math.min(100, h.rage + (st.rage ?? 20));
       drawCards(dr);
       dealAnimationNeeded = true;
       sfx("ult");
       playAnimeFX("energy", "hero-float-layer", { label: "VHS ГЛИТЧ!", color: "#ffd24d" });
-      msg = `ЛЕГЕНДА «${card.name}»! +${eGain} ОД, +${dr} карты, +20% Крита и +20% Ярости!`;
+      msg = `ЛЕГЕНДА «${card.name}»! +${eGain} ОД, +${dr} карты, +${Math.round((st.crit_pct ?? 0.4) * 100)}% Крита и +20% Ярости!`;
       break;
     }
     case "u_ruslan_exam": {
@@ -1424,7 +1433,7 @@ function playHandCard(idx) {
       if (st.rage) { h.rage = Math.min(100, (h.rage || 0) + st.rage); parts.push(`+${st.rage}% Ярость`); }
       if (st.cleanse) { h.poison = 0; h.burn = 0; h.vulnerableTurns = 0; h.depressionTurns = 0; h.healCut = false; parts.push("чистка"); }
       if (st.cleanse_one) { if (cleanseOneDebuff(h)) parts.push("снят 1 дебафф"); }
-      if (st.crit_turns) { h.critBuffTurns = Math.max(h.critBuffTurns || 0, st.crit_turns); parts.push(`+Крит ${st.crit_turns} х.`); }
+      if (st.crit_turns) { applyCritBuff(h, st.crit_turns, st.crit_pct ?? 0.2); parts.push(`+Крит ${st.crit_turns} х.`); }
       if (st.guaranteed_crit) { h.critNextBonus = Math.max(h.critNextBonus || 0, 1.0); parts.push("100% КРИТ"); }
       if (st.poison) { applyBossPoison(st.poison); parts.push(`+${st.poison} Яд`); }
       if (st.burn) { b.burn = (b.burn || 0) + st.burn; parts.push(`+${st.burn} Ожог`); }
@@ -1963,7 +1972,7 @@ function executeAllySkill(allyId, skillId) {
       if (obj.energy) { h.energy += obj.energy; parts.push(`+${obj.energy} ОД`); }
       if (obj.draw) { drawCards(obj.draw); parts.push(`+${obj.draw} карт`); }
       if (obj.rage) { const rg = Math.round(obj.rage * scale); h.rage = Math.min(100, h.rage + rg); parts.push(`+${rg}% Ярость`); }
-      if (obj.crit_turns) { h.critBuffTurns = Math.max(h.critBuffTurns || 0, obj.crit_turns); parts.push("+Крит"); }
+      if (obj.crit_turns) { applyCritBuff(h, obj.crit_turns, obj.crit_pct ?? 0.2); parts.push("+Крит"); }
       if (obj.reflect) { h.reflectTurns = Math.max(h.reflectTurns || 0, 1); parts.push("Отражение"); }
       if (obj.poison) { const ps = Math.round(obj.poison * scale); applyBossPoison(ps); parts.push(`+${ps} Яд`); }
       if (obj.burn) { const br = Math.round(obj.burn * scale); b.burn = (b.burn || 0) + br; parts.push(`+${br} Ожог`); }
@@ -2005,6 +2014,10 @@ async function endTurn() {
     const b = state.boss;
 
     state.discardPile.push(...state.hand);
+    if (state.hand.length) {
+      sfx("cardDiscard");
+      playHandDiscard();
+    }
     state.hand = [];
     state.costMods = {};
     state.cost2DiscountUsed = false;
@@ -2458,6 +2471,7 @@ async function endTurn() {
     if (h.vulnerableTurns > 0) h.vulnerableTurns--;
     if (h.depressionTurns > 0) h.depressionTurns--;
     if (h.critBuffTurns > 0) h.critBuffTurns--;
+    if (h.critBuffTurns <= 0) h.critBuffPct = 0;
     if (h.debuffImmuneTurns > 0) h.debuffImmuneTurns--;
     if (h.evadeTurns > 0) h.evadeTurns--;
     if (h.pohuism > 0) h.pohuism--;
@@ -2577,7 +2591,6 @@ function checkBattleOutcome(victoryDelayMs = 700) {
     if (state.mode === "raid") {
       state.busy = true;
       $("boss-poop-stamp").classList.remove("hidden");
-      window.GameSFX.win();
       if (state.boss.isKent) {
         state.raid.kentsKilled = (state.raid.kentsKilled || 0) + 1;
         playAnimeFX("ko", "boss-float-layer", { label: "КЕНТ ПОВЕРЖЕН!" });
@@ -2622,7 +2635,6 @@ function checkBattleOutcome(victoryDelayMs = 700) {
     const speedBonus = Math.max(15, 160 - state.battleTurn * 15);
     const earned = b.score_reward + speedBonus + (b.isCreep ? Math.floor(state.hero.hp / 2) : state.hero.hp);
     state.score += earned;
-    window.GameSFX.win();
 
     const progressStage = b.isCreep ? state.stageIndex : state.stageIndex + 1;
     submitScoreToServer(false, Math.max(1, progressStage), true, b.isCreep ? "creep" : "boss");
@@ -2769,7 +2781,9 @@ function openRewardScreen(defeatedEnemy, earned, opts = {}) {
   };
   renderRewardChoices();
 
+  sfx("rewardEnter");
   showScreen("reward");
+  triggerAnim($("reward-stamp"), "stamp-entry");
 }
 
 // Достижение «Стартовый забег»: стоковая колода и все напарницы 1-го уровня.
@@ -2797,6 +2811,7 @@ async function submitScoreToServer(won, stageReached, battleWon = false, enemyKi
         won,
         turns: Math.max(1, state.totalTurns),
         damage: state.totalDamage,
+        run_id: state.runId || null,
         mode: state.mode || "story",
         endless_wave: state.endlessWave || 0,
         battle_won: battleWon,
@@ -2842,6 +2857,7 @@ async function finishSoloRaid(won) {
   const completions = (result && result.completions_count) || 0;
   const bossName = (r.eventCfg && r.eventCfg.boss && r.eventCfg.boss.name) || (state.boss && state.boss.name) || "Босс";
   window.GameSFX[won ? "win" : "lose"]();
+  state.runWon = !!won;
   $("end-badge").textContent = won ? "АРХИВ ПРОЙДЕН!" : "СОЛО-ЗАБЕГ ЗАВЕРШЁН";
   $("end-title").textContent = won ? `${bossName} повержен в соло!` : `${bossName} дожал Артёма`;
   $("end-desc").textContent = won
@@ -2853,6 +2869,7 @@ async function finishSoloRaid(won) {
     <div class="stat-cell"><strong>${rewards ? rewards.xp : 0}</strong><div class="muted">XP</div></div>
     <div class="stat-cell"><strong>${rewards ? rewards.tugriki : 0}</strong><div class="muted">Тугрики</div></div>
   `;
+  markEndResult(won);
   showScreen("end");
 }
 
@@ -2870,6 +2887,7 @@ async function finishRun(won) {
     const addedToday = Math.max(0, runDmg - prevTodayBest);
     const bossName = (state.boss && state.boss.name) || (CONFIG.raid_event && CONFIG.raid_event.boss && CONFIG.raid_event.boss.name) || "Босс";
     window.GameSFX[won ? "win" : "lose"]();
+    state.runWon = !!won;
     $("end-badge").textContent = won ? `${bossName.toUpperCase()} ПОВЕРЖЕН!` : "РЕЙД ЗАВЕРШЁН";
     $("end-title").textContent = won ? `${bossName} опущен всем чатом!` : `${state.boss.name} дожал героя`;
     $("end-desc").textContent = `Урон за заход: ${runDmg.toLocaleString("ru-RU")}. В зачёт сегодня (UTC+7): +${addedToday.toLocaleString("ru-RU")} (учитывается 1 лучший заход в день; баффы и прокачка сохранены).`;
@@ -2879,6 +2897,7 @@ async function finishRun(won) {
       <div class="stat-cell"><strong>${state.raid.kentsKilled || 0}</strong><div class="muted">Кентов убито</div></div>
       <div class="stat-cell"><strong>${((RAID_PARTICIPANT && RAID_PARTICIPANT.best_run_damage) || runDmg).toLocaleString("ru-RU")}</strong><div class="muted">Личный рекорд</div></div>
     `;
+    markEndResult(won);
     showScreen("end");
     if (won || (RAID_STATE && (RAID_STATE.current_hp ?? 1) <= 0)) {
       showRaidVictoryWithEpilogue();
@@ -2890,6 +2909,7 @@ async function finishRun(won) {
     : (state.mode === "endless"
       ? Math.max(1, state.endlessWave || 1)
       : (state.boss && state.boss.isCreep ? state.stageIndex : state.stageIndex + 1));
+  state.runWon = !!won;
   if (won) {
     const scoreMult = (CONFIG.multipliers && CONFIG.multipliers.score != null) ? CONFIG.multipliers.score : 1;
     state.score += Math.round(500 * scoreMult);
@@ -2917,6 +2937,7 @@ async function finishRun(won) {
   `;
 
   showScreen("end");
+  markEndResult(won);
   if (won && CONFIG.story && CONFIG.story.epilogue) {
     openStoryScene(CONFIG.story.epilogue, "К ИТОГАМ!");
   }
@@ -3285,7 +3306,7 @@ if ($("btn-reset-settings")) {
   $("btn-reset-settings").onclick = () => {
     sfx("setSfxVolume", 0.75);
     sfx("setMusicVolume", 0.45);
-    uiPrefs = { fontMode: "pixel", fontScalePct: 100, introEnabled: true };
+    uiPrefs = { fontMode: "pixel", fontScalePct: 100, introEnabled: true, handSort: "none" };
     saveUiPrefs();
     applyUiSettings();
     sfx("click");

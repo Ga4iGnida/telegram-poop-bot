@@ -57,14 +57,20 @@ const quietConsole = {};
   quietConsole[k] = (...args) => { try { process.stderr.write(args.map((a) => String(a)).join(' ') + '\n'); } catch (_) {} };
 });
 
+// Record score submissions (tests-only) to quantify XP/tugriki awarded per run.
+const simScorePosts = [];
+
 const context = {
   console: quietConsole,
   setTimeout: (fn, ms) => { timers.push(ms); if (typeof fn === 'function') fn(); return 1; },
   clearTimeout: () => {},
   URLSearchParams: class { get() { return 'tok'; } },
-  fetch: async (url) => {
+  fetch: async (url, opts) => {
     if (url.includes('/api/game/config')) return { json: async () => ({ ok: true, player: playerJson, game: cfgJson, leaderboard: [] }) };
-    if (url.includes('/api/game/score')) return { json: async () => ({ ok: true, stats: { best_score: 500, wins_count: 1 }, leaderboard: [] }) };
+    if (url.includes('/api/game/score')) {
+      try { simScorePosts.push(JSON.parse((opts && opts.body) || '{}')); } catch (_) {}
+      return { json: async () => ({ ok: true, stats: { best_score: 500, wins_count: 1 }, leaderboard: [] }) };
+    }
     return { json: async () => ({ ok: true, leaderboard: [] }) };
   },
   document: {
@@ -86,9 +92,15 @@ const context = {
 context.window.document = context.document;
 context.globalThis = context;
 context.elements = elements; // let the in-VM sim read screen state
+context.simScorePosts = simScorePosts; // simMain() is re-evaluated inside the VM
 context.simTrace = !!process.env.SIM_TRACE;
 context.simNoDup = !!process.env.SIM_NO_DUP;
 context.simDupCap = Number(process.env.SIM_DUP_CAP) || 0;
+// Progression stress (E6 §2): inject meta state without touching game code.
+// SIM_META = {"computed_stats": {...}, "allies": {"liza":{"level":5}}, "unlocked_heroes": [...]}
+// SIM_CARD_LEVEL = N -> every owned card at level N (1..10).
+context.simMeta = process.env.SIM_META ? JSON.parse(process.env.SIM_META) : {};
+context.simCardLevel = Math.max(0, Number(process.env.SIM_CARD_LEVEL) || 0);
 
 // Deterministic RNG so the balance assertion is reproducible (override with
 // SIM_SEED). The policy order still gets shuffled; only the sample is fixed.
@@ -248,6 +260,11 @@ async function simMain() {
           const title = elements['end-title'] ? elements['end-title'].innerHTML : '';
           out.won = String(badge).includes('ПОЛНАЯ ПОБЕДА') || String(title).includes('ОПУЩЕНЫ');
           out.stage = out.won ? CONFIG.bosses.length : Math.max(1, (state.stageIndex || 0) + 1);
+          out.damage = Math.round((state.totalDamage || 0));
+          out.items = (state.items || []).length;
+          const cnt = {};
+          (state.items || []).forEach((x) => { const k = typeof x === 'string' ? x : (x && x.id); if (k) cnt[k] = (cnt[k] || 0) + 1; });
+          out.topDup = Object.values(cnt).reduce((m, v) => Math.max(m, v), 0);
           if (!out.won) out.death = snap();
           return out;
         }
@@ -345,6 +362,8 @@ async function simMain() {
           if (isActive('screen-end')) continue;
           out.won = false;
           out.stage = Math.max(1, (state.stageIndex || 0) + 1);
+          out.damage = Math.round((state.totalDamage || 0));
+          out.items = (state.items || []).length;
           out.death = snap();
           return out;
         }
@@ -452,14 +471,22 @@ async function simMain() {
   }
 
   const agg = {
-    smart: { wins: 0, stages: [] },
-    spam: { wins: 0, stages: [] }
+    smart: { wins: 0, stages: [], dmg: 0, wi: [], li: [], dup: [], posts: [], xp: 0 },
+    spam: { wins: 0, stages: [], dmg: 0, wi: [], li: [], dup: [], posts: [], xp: 0 }
   };
   const errors = [];
   for (const policy of order) {
+    const p0 = simScorePosts.length;
     const r = await runOnce(policy);
+    const posts = simScorePosts.slice(p0);
+    agg[policy].posts.push(posts.length);
+    // award_run_rewards(story) = 14 * damage^0.72 per score post (db/profiles.py).
+    agg[policy].xp += posts.reduce((s, p) => s + Math.round(14 * Math.pow(Math.max(0, p.damage || 0), 0.72)), 0);
     if (simTrace && policy === 'smart' && r.death) trace.push(r.death);
     agg[policy].stages.push(r.stage);
+    agg[policy].dmg += r.damage || 0;
+    (r.won ? agg[policy].wi : agg[policy].li).push(r.items || 0);
+    if (r.won) agg[policy].dup.push(r.topDup || 0);
     if (r.won) agg[policy].wins += 1;
     if (r.error) errors.push(policy + '#' + agg[policy].stages.length + ': ' + r.error);
   }
@@ -468,10 +495,17 @@ async function simMain() {
     console.log('TRACE_DEATHS:' + JSON.stringify(trace));
   }
 
+  const avg = (a) => (a.length ? Math.round((a.reduce((s, v) => s + v, 0) / a.length) * 100) / 100 : 0);
   const pack = (a) => ({
     wins: a.wins,
     winrate: a.wins / RUNS_PER_POLICY,
-    avgStage: Math.round((a.stages.reduce((s, v) => s + v, 0) / a.stages.length) * 100) / 100
+    avgStage: Math.round((a.stages.reduce((s, v) => s + v, 0) / a.stages.length) * 100) / 100,
+    avgDamage: Math.round(a.dmg / RUNS_PER_POLICY),
+    avgItemsWin: avg(a.wi),
+    avgItemsLoss: avg(a.li),
+    avgTopDupWin: avg(a.dup),
+    avgPosts: avg(a.posts),
+    avgXp: Math.round(a.xp / RUNS_PER_POLICY)
   });
 
   return { runs: RUNS_PER_POLICY, smart: pack(agg.smart), spam: pack(agg.spam), errors };
@@ -480,7 +514,7 @@ async function simMain() {
 (async () => {
   await listeners['DOMContentLoaded']();
   vm.runInNewContext(
-    `META = { profile: { active_hero: 'tanya', active_allies: ['liza','rita'], unlocked_heroes: ['tanya'], story_cleared_tanya: true }, allies: { liza: { level: 1 }, rita: { level: 1 } }, cards: Object.fromEntries(Object.keys(CONFIG.cards).map(id => [id, 1])), talents: { computed_stats: {} } };`,
+    `META = { profile: { active_hero: 'tanya', active_allies: ['liza','rita'], unlocked_heroes: simMeta.unlocked_heroes || ['tanya'], story_cleared_tanya: true }, allies: simMeta.allies || { liza: { level: 1 }, rita: { level: 1 } }, cards: Object.fromEntries(Object.keys(CONFIG.cards).map(id => [id, simCardLevel || 1])), talents: { computed_stats: simMeta.computed_stats || {} } };`,
     context
   );
   const result = await vm.runInNewContext('(' + simMain.toString() + ')()', context);

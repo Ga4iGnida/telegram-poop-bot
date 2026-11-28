@@ -51,17 +51,6 @@ function saveUiPrefs() {
   } catch (_) {}
 }
 
-function getScreenScaleInfo() {
-  const w = (window && window.innerWidth) || 420;
-  const h = (window && window.innerHeight) || 740;
-  let mult = 1;
-  if (w <= 375) mult = 0.9;
-  else if (h <= 660) mult = 0.91;
-  else if (w >= 960 && h >= 820) mult = 1.12;
-  else if (w >= 600 && h >= 760) mult = 1.07;
-  return { w, h, mult };
-}
-
 function applyUiSettings() {
   const body = document.body;
   const root = document.documentElement;
@@ -107,20 +96,23 @@ function syncSettingsUI() {
       }
     });
   }
+}
 
-  const scr = getScreenScaleInfo();
-  if ($("settings-screen-info")) {
-    $("settings-screen-info").textContent = `Экран ${scr.w}x${scr.h} -> авто-масштаб ${Math.round(scr.mult * 100)}% (итог ${Math.round(uiPrefs.fontScalePct * scr.mult)}%)`;
-  }
+function syncScreenInfo() {
+  const info = $("settings-screen-info");
+  if (!info) return;
+  const w = (window && window.innerWidth) || 420;
+  const h = (window && window.innerHeight) || 740;
+  info.textContent = `Экран ${w}x${h}`;
 }
 
 function openSettingsModal() {
   sfx("unlockAudio");
   sfx("click");
   syncSettingsUI();
+  syncScreenInfo();
   if ($("modal-settings")) $("modal-settings").classList.remove("hidden");
 }
-
 function closeSettingsModal() {
   sfx("click");
   if ($("modal-settings")) $("modal-settings").classList.add("hidden");
@@ -295,19 +287,30 @@ const screens = {
 };
 
 function syncMusicMood(screenName = null) {
-  if (screenName === "battle" && state && state.boss) {
-    const isBoss = !state.boss.isCreep && state.boss.rating >= 8;
-    sfx("setMusicMood", isBoss ? "boss" : "battle");
-  } else if (screenName === "battle") {
-    sfx("setMusicMood", "battle");
+  if (screenName === "battle") {
+    if (state && state.mode === "raid") {
+      sfx("setMusicMood", state.raid && state.raid.isSolo ? "archive" : "raid");
+    } else if (state && state.mode === "endless") {
+      sfx("setMusicMood", "endless");
+    } else if (state && state.boss && !state.boss.isCreep && state.boss.rating >= 8) {
+      sfx("setMusicMood", "boss");
+    } else {
+      sfx("setMusicMood", "story");
+    }
+  } else if (screenName === "end") {
+    sfx("setMusicMood", state && state.runWon ? "victory" : "defeat");
+  } else if (screenName === "story") {
+    sfx("setMusicMood", "story");
   } else {
     sfx("setMusicMood", "menu");
   }
 }
 
 function showScreen(name) {
+  sfx("screenTransition");
   closeTutorial(false);
   closeStoryModal(false);
+  if (name !== "battle" && $("modal-fork")) $("modal-fork").classList.add("hidden");
   if (name !== "battle" && name !== "reward") {
     if ($("modal-raid-bonuses")) $("modal-raid-bonuses").classList.add("hidden");
     if (typeof stopRaidFeedPolling === "function") stopRaidFeedPolling();
@@ -315,6 +318,7 @@ function showScreen(name) {
   if ($("modal-enemy")) $("modal-enemy").classList.add("hidden");
   Object.values(screens).forEach((el) => el.classList.remove("active"));
   if (screens[name]) screens[name].classList.add("active");
+  triggerAnim($("app"), "screen-swap");
   syncMusicMood(name);
 }
 
@@ -415,6 +419,22 @@ function playAnimeFX(kind, layerId = "boss-float-layer", opts = {}) {
       flashScreenOverlay("anime-speedlines", 360);
       flashScreenOverlay("anime-impact-flash", 150);
       triggerAnim($("app"), "heavy-shake");
+      break;
+    case "crit":
+      spawnSlash(layer, -34, false);
+      setTimeout(() => spawnSlash(layer, 32, false), 45);
+      spawnShockwave(layer, "#ffd24d");
+      spawnParticles(layer, 10, "px-spark", { color: "#ffd24d", spread: true, dist: 46, dur: 420 });
+      flashScreenOverlay("anime-impact-flash", 140);
+      if (!prefersReducedMotion()) {
+        if (document.body && typeof document.body.appendChild === "function") {
+          const frame = document.createElement("div");
+          frame.className = "crit-frame";
+          document.body.appendChild(frame);
+          setTimeout(() => frame.remove(), 260);
+        }
+        triggerAnim($("app"), "crit-shake");
+      }
       break;
     case "enemy_slash":
       spawnSlash(layer, Math.random() < 0.5 ? 32 : -30, true);
@@ -573,6 +593,49 @@ function playChairFlurry(hits = 4) {
       setTimeout(() => el.remove(), 420);
     }, i * 150);
   }
+}
+
+// Hand discard on End Turn: fixed-position clones fall away; original DOM is re-rendered untouched.
+function playHandDiscard() {
+  if (prefersReducedMotion()) return;
+  const hand = $("hand-cards");
+  if (!hand || !hand.children) return;
+  if (!document.body || typeof document.body.appendChild !== "function") return;
+  Array.from(hand.children).slice(0, 4).forEach((card, i) => {
+    if (typeof card.cloneNode !== "function" || typeof card.getBoundingClientRect !== "function") return;
+    const r = card.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const ghost = card.cloneNode(true);
+    ghost.classList.add("card-discard-ghost");
+    ghost.style.left = `${r.left}px`;
+    ghost.style.top = `${r.top}px`;
+    ghost.style.width = `${r.width}px`;
+    ghost.style.height = `${r.height}px`;
+    ghost.style.animationDelay = `${i * 30}ms`;
+    document.body.appendChild(ghost);
+    setTimeout(() => ghost.remove(), 420);
+  });
+}
+
+// Top-center pixel plate: achievements, notices. Auto-dismiss <=900 ms, non-blocking.
+function showToast(text, variant = "") {
+  if (!text) return;
+  const layer = $("toast-layer");
+  if (!layer || typeof layer.appendChild !== "function") return;
+  const plate = document.createElement("div");
+  plate.className = variant === "stamp" ? "toast-plate is-stamp" : "toast-plate";
+  plate.textContent = text;
+  layer.appendChild(plate);
+  sfx("toast");
+  setTimeout(() => plate.remove(), 900);
+}
+
+// Win/lose styling for the end screen (stamp slam vs desaturated fade).
+function markEndResult(won) {
+  const scr = $("screen-end");
+  if (!scr) return;
+  scr.classList.toggle("end-win", !!won);
+  scr.classList.toggle("end-lose", !won);
 }
 
 // Один отличительный штрих на ульту каждого ГГ (≤1 с, не блокирует ход).

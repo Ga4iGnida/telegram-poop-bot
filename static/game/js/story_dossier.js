@@ -1,4 +1,31 @@
 // Module: story_dossier.js
+let storyTypeTimer = null;
+
+// Line-wipe typing for dialogue, <=480 ms total. Falls back to instant text where timers are stubbed.
+function typeStoryText(el, text) {
+  if (!el) return;
+  if (typeof clearInterval === "function") clearInterval(storyTypeTimer);
+  storyTypeTimer = null;
+  const str = String(text || "");
+  if (!str || typeof setInterval !== "function" || prefersReducedMotion()) {
+    el.textContent = str;
+    return;
+  }
+  const step = Math.max(1, Math.ceil(str.length / 24));
+  let i = 0;
+  el.textContent = "";
+  storyTypeTimer = setInterval(() => {
+    i += step;
+    el.textContent = str.slice(0, i);
+    if (Math.floor(i / step) % 3 === 0) sfx("storyTyping");
+    if (i >= str.length) {
+      clearInterval(storyTypeTimer);
+      storyTypeTimer = null;
+      el.textContent = str;
+    }
+  }, 20);
+}
+
 function renderStoryLinesHtml(lines) {
   return (lines || []).map((ln) => `
     <div class="story-line">
@@ -90,7 +117,7 @@ function renderStoryLine() {
   $("story-speaker-avatar").src = ln.avatar || "/game/assets/chars/tanya.jpg";
   $("story-speaker-name").textContent = ln.speaker || "Таня";
   $("story-speaker-role").textContent = ln.role || "";
-  $("story-dialogue-text").textContent = ln.text || "";
+  typeStoryText($("story-dialogue-text"), ln.text || "");
   const isLast = storyQueue.idx >= total - 1;
   $("btn-story-next").textContent = isLast ? (storyQueue.doneLabel || "В БОЙ!") : "ДАЛЬШЕ →";
 }
@@ -113,6 +140,8 @@ function openStoryScene(scene, doneLabel = "В БОЙ!", onDone = null) {
 }
 
 function closeStoryModal(triggerCallback = true) {
+  if (typeof clearInterval === "function") clearInterval(storyTypeTimer);
+  storyTypeTimer = null;
   const modal = $("modal-story");
   if (modal) modal.classList.add("hidden");
   const cb = storyQueue && storyQueue.onDone;
@@ -135,7 +164,7 @@ function getTutTargetEl(targetKey) {
     const hc = $("hand-cards");
     if (!hc) return null;
     if (state && state.hand && CONFIG) {
-      const idx = state.hand.findIndex((cid, i) => i !== state.lockedCardIdx && getCardCost(CONFIG.cards[cid]) <= state.hero.energy);
+      const idx = state.hand.findIndex((cid, i) => i !== state.lockedCardIdx && getCardCost(findCardDef(cid) || { id: cid, cost: 99 }) <= state.hero.energy);
       if (idx >= 0 && hc.children[idx]) return hc.children[idx];
     }
     return hc.children[0] || hc;

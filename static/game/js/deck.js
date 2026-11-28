@@ -12,7 +12,7 @@ function findCardDef(cardId) {
 
 function getCardView(cardId, explicitLvl = null) {
   const card = findCardDef(cardId);
-  if (!card) return { id: cardId, name: cardId, cost: 1, type: "attack", lvl: 1, stats: {}, short_desc: "", desc: "", displayName: cardId };
+  if (!card) return { id: cardId, name: cardId || "Карта", cost: 1, type: "attack", lvl: 1, stats: {}, art: "/game/assets/card_back.jpg", short_desc: "", desc: "", displayName: cardId || "Карта" };
   const lvl = explicitLvl || getCardLevel(cardId);
   const st = (card.levels && card.levels[Math.max(0, Math.min(card.levels.length - 1, lvl - 1))]) || {};
   return {
@@ -77,6 +77,7 @@ function buildRunSavePayload() {
     score: state.score || 0,
     totalTurns: state.totalTurns || 0,
     totalDamage: state.totalDamage || 0,
+    runId: state.runId || null,
     deck: state.deck || [],
     cardLevels: state.cardLevels || {},
     hero: state.hero,

@@ -30,6 +30,7 @@ function startNewRun(forceTut = false, mode = "story") {
   });
 
   state = {
+    runId: Date.now(),
     mode,
     heroId,
     activeAllies,

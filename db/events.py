@@ -695,6 +695,8 @@ def _clamp_solo_state(state: dict) -> dict:
         "hero_hp": _clamp_solo_int(state.get("hero_hp")),
         "items": items,
         "closed": bool(state.get("closed")),
+        # День последней оплаченной победы (UTC+7). Ставит только сервер в finish.
+        "last_reward_day": str(state.get("last_reward_day") or "")[:10],
     }
 
 
@@ -746,6 +748,9 @@ def start_raid_solo_run(user_id: int, event_id: str | None = None) -> dict:
             return cur
         completions = cur["completions_count"] if cur else 0
         state = _fresh_solo_state()
+        # День последней оплаченной победы переживает новый забег (дневной кап).
+        if cur:
+            state["last_reward_day"] = cur["run_state"].get("last_reward_day", "")
         _upsert_solo_run(user_id, event_id, state, completions)
         return {"run_state": state, "completions_count": completions}
 
@@ -757,20 +762,32 @@ def save_raid_solo_progress(user_id: int, event_id: str | None, state: dict) -> 
         if cur and cur["run_state"].get("closed"):
             return cur  # закрытый забег переоткрывается только через /solo/start
         clean = _clamp_solo_state(state if isinstance(state, dict) else {})
+        # last_reward_day клиенту не доверяем — переносим серверное значение.
+        if cur:
+            clean["last_reward_day"] = cur["run_state"].get("last_reward_day", "")
         completions = cur["completions_count"] if cur else 0
         _upsert_solo_run(user_id, event_id, clean, completions)
         return {"run_state": clean, "completions_count": completions}
 
 
 def finish_raid_solo_run(user_id: int, event_id: str | None = None, won: bool = False) -> dict:
-    """Закрывает забег. Один забег = одна награда: повторный finish идемпотентен."""
+    """Закрывает забег. Один забег = одна награда: повторный finish идемпотентен.
+
+    Дневной кап: полную награду (XP/Тугрики/бонус/метрика) получает только ПЕРВОЕ
+    закрытие забега этого ивента за сутки UTC+7. Последующие победы в тот же день
+    засчитываются в completions_count, но reward_eligible=False (награда нулевая).
+    """
     event_id = event_id or get_active_event_id()
     with _get_raid_user_lock(user_id):
         cur = get_raid_solo_run(user_id, event_id)
         if cur and cur["run_state"].get("closed"):
-            return {"completions_count": cur["completions_count"], "awarded": False}
+            return {"completions_count": cur["completions_count"], "awarded": False, "reward_eligible": False}
         completions = (cur["completions_count"] if cur else 0) + (1 if won else 0)
+        day_key = _raid_today_key()
+        prev_day = (cur["run_state"].get("last_reward_day") if cur else "") or ""
+        reward_eligible = bool(won) and prev_day != day_key
         state = _fresh_solo_state()
         state["closed"] = True
+        state["last_reward_day"] = day_key if reward_eligible else prev_day
         _upsert_solo_run(user_id, event_id, state, completions)
-        return {"completions_count": completions, "awarded": bool(won)}
+        return {"completions_count": completions, "awarded": bool(won), "reward_eligible": reward_eligible}

@@ -80,6 +80,27 @@ function renderProfileScreen() {
   else if (profileTab === "wardrobe") renderProfileWardrobe(body, p, mc);
 }
 
+const STAT_LABELS = {
+  max_hp: "Макс. HP",
+  start_block: "Старт. щит",
+  start_energy: "Старт. ОД",
+  dmg_pct: "Урон %",
+  crit_chance: "Шанс крита",
+  crit_mult: "Множ. крита",
+  heal_pct: "Лечение %",
+  poison_bonus: "Бонус яда",
+  summon_atk: "АТК суммонов",
+  summon_hp: "HP суммонов",
+  tugriki_pct: "Тугрики %",
+  xp_pct: "XP %",
+  item_choices: "Выбор реликвий",
+  every3_energy: "ОД раз в 3 хода",
+  cost2_discount: "Скидка карт 2+ ОД",
+  poison_instant_tick: "Мгновенный тик яда",
+  stunned_bonus_dmg: "Урон по оглушённым",
+  crit_heal: "Хил с крита",
+};
+
 function renderProfileStats(body, p, t) {
   const st = p.stats || {};
   const cardsOwned = Object.keys(META.cards || {}).length;
@@ -97,7 +118,7 @@ function renderProfileStats(body, p, t) {
     </div>
     <div class="profile-summary-box">
       <strong>Активные бонусы Дерева и Восхождения:</strong>
-      <div class="muted">${Object.keys(t.computed_stats || {}).length ? Object.entries(t.computed_stats).map(([k, v]) => `${k}: ${v}`).join(" · ") : "Пока нет открытых узлов"}</div>
+      <div class="muted">${Object.keys(t.computed_stats || {}).length ? Object.entries(t.computed_stats).map(([k, v]) => `${STAT_LABELS[k] || k}: ${v}`).join(" · ") : "Пока нет открытых узлов"}</div>
     </div>
   `;
 }

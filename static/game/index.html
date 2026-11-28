@@ -2,16 +2,18 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="/game/assets/icons/icon_poop.png" />
   <title>Таня vs Бывшие · 90s Edition</title>
   <script src="https://telegram.org/js/games.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261127_9" />
-  <link rel="stylesheet" href="/game/style.css?v=20261128_5" />
+  <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261128_6" />
+  <link rel="stylesheet" href="/game/style.css?v=20261128_6" />
 </head>
 <body>
   <div id="crt-overlay" aria-hidden="true"></div>
   <div id="dmg-vignette" aria-hidden="true"></div>
+  <div id="toast-layer" aria-live="polite"></div>
   <div id="anime-speedlines" class="anime-speedlines hidden" aria-hidden="true"></div>
   <div id="anime-impact-flash" class="anime-impact-flash hidden" aria-hidden="true"></div>
 
@@ -566,7 +568,8 @@
               <button class="seg-btn" data-scale="115">Крупн.</button>
               <button class="seg-btn" data-scale="130">Макс</button>
             </div>
-            <div id="settings-screen-info" class="muted settings-hint">Автомасштаб под экран: 100%</div>
+            <div class="muted settings-hint">Масштаб текста применяется сразу.</div>
+            <div id="settings-screen-info" class="sr-only" aria-hidden="true"></div>
           </div>
 
           <div class="settings-preview-box">
@@ -758,15 +761,15 @@
     </div>
   </div>
 
-  <script src="/game/sfx.js?v=20261128_5"></script>
-  <script src="/game/js/state_vfx.js?v=20261128_5"></script>
-  <script src="/game/js/story_dossier.js?v=20261128_5"></script>
-  <script src="/game/js/deck.js?v=20261128_5"></script>
-  <script src="/game/js/raid.js?v=20261128_5"></script>
-  <script src="/game/js/battle.js?v=20261128_5"></script>
-  <script src="/game/js/events_hub.js?v=20261128_5"></script>
-  <script src="/game/js/profile_tree.js?v=20261128_5"></script>
-  <script src="/game/js/shop_cases.js?v=20261128_5"></script>
-  <script src="/game/js/boot.js?v=20261128_5"></script>
+  <script src="/game/sfx.js?v=20261128_6"></script>
+  <script src="/game/js/state_vfx.js?v=20261128_6"></script>
+  <script src="/game/js/story_dossier.js?v=20261128_6"></script>
+  <script src="/game/js/deck.js?v=20261128_6"></script>
+  <script src="/game/js/raid.js?v=20261128_6"></script>
+  <script src="/game/js/battle.js?v=20261128_6"></script>
+  <script src="/game/js/events_hub.js?v=20261128_6"></script>
+  <script src="/game/js/profile_tree.js?v=20261128_6"></script>
+  <script src="/game/js/shop_cases.js?v=20261128_6"></script>
+  <script src="/game/js/boot.js?v=20261128_6"></script>
 </body>
 </html>

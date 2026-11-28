@@ -28,6 +28,7 @@ from database import (
     get_endless_leaderboard,
     get_game_leaderboard_meta,
     get_player_game_stats,
+    get_or_create_meta_profile,
     save_game_run,
     save_game_deck,
     get_game_deck,
@@ -349,6 +350,21 @@ async def game_score_api(request):
     turns = _safe_int(body.get("turns"), 1, 9999, 1)
     damage = _safe_int(body.get("damage"), 0, 999999, 0)
     endless_wave = _safe_int(body.get("endless_wave"), 0, 9999, 0)
+    # run_id опционален: клиент шлёт накопленный totalDamage забега. Награду платим
+    # только за дельту с прошлого поста этого забега, иначе повторные посты с тем же
+    # total дают XP каждый раз (~168k XP за клир вместо ~10k). Без run_id — легаси-путь.
+    # shortcut: чтение baseline и начисление не атомарны при параллельных постах;
+    # клиент постит последовательно, плюс rate-limit — гонка редка и мала.
+    run_id = str(body.get("run_id") or "").strip()[:64]
+    damage_delta = damage
+    if run_id:
+        prev_stats = get_or_create_meta_profile(uid)["stats"]
+        baseline = (
+            int(prev_stats.get("score_run_damage", 0))
+            if prev_stats.get("score_run_id") == run_id
+            else 0
+        )
+        damage_delta = max(0, damage - baseline)
 
     if _is_leaderboard_frozen():
         lb_meta = get_game_leaderboard_meta(uid)
@@ -400,9 +416,9 @@ async def game_score_api(request):
             logging.debug(f"set_game_score error: {e}")
 
     if mode == "endless":
-        reward_damage = min(damage, max(3000, int(endless_wave or stage) * 4000))
+        reward_damage = min(damage_delta, max(3000, int(endless_wave or stage) * 4000))
     else:
-        reward_damage = min(damage, max(2000, int(stage) * 3000))
+        reward_damage = min(damage_delta, max(2000, int(stage) * 3000))
     if turns > 300:
         reward_damage = 0
 
@@ -411,20 +427,25 @@ async def game_score_api(request):
     except (TypeError, ValueError):
         fork_tug_pct = 0.0
 
-    meta_rewards = award_run_rewards(
-        uid,
-        damage=reward_damage,
-        mode=mode,
-        won=won,
-        stage=stage,
-        endless_wave=endless_wave,
-        battle_won=bool(body.get("battle_won", False)),
-        enemy_kind=str(body.get("enemy_kind", "")),
-        synergies_triggered=_safe_int(body.get("synergies_triggered"), 0, 10000, 0),
-        summons_spawned=_safe_int(body.get("summons_spawned"), 0, 10000, 0),
-        starter_lv1=bool(body.get("starter_lv1", False)),
-        fork_tug_pct=fork_tug_pct,
-    )
+    meta_rewards = None
+    # Дельта 0 = повторный пост того же total: награды нет вовсе.
+    if not run_id or damage_delta > 0:
+        meta_rewards = award_run_rewards(
+            uid,
+            damage=reward_damage,
+            mode=mode,
+            won=won,
+            stage=stage,
+            endless_wave=endless_wave,
+            battle_won=bool(body.get("battle_won", False)),
+            enemy_kind=str(body.get("enemy_kind", "")),
+            synergies_triggered=_safe_int(body.get("synergies_triggered"), 0, 10000, 0),
+            summons_spawned=_safe_int(body.get("summons_spawned"), 0, 10000, 0),
+            starter_lv1=bool(body.get("starter_lv1", False)),
+            fork_tug_pct=fork_tug_pct,
+            run_id=run_id,
+            run_total=damage,
+        )
     lb_meta = get_game_leaderboard_meta(uid)
     return web.json_response({
         "ok": True,
@@ -761,14 +782,20 @@ async def game_raid_solo_finish_api(request):
         return err
     cfg = RAID_EVENTS[event_id]
     solo = cfg.get("solo_config") or {}
-    won = bool(data.get("won", False))
+    # Клиентскому won не верим: победу доказывает только серверный чекпойнт —
+    # фаза 5 и добитый босс. Иначе забег закрывается как проигранный, без наград
+    # (иначе start→finish фармит награду каждые 10 секунд).
+    run = await asyncio.to_thread(get_raid_solo_run, uid, event_id)
+    run_state = (run or {}).get("run_state") or {}
+    proven = run_state.get("phase_index") == 5 and run_state.get("boss_hp") == 0
+    won = bool(data.get("won", False)) and proven
     max_damage = int(solo.get("hp") or 0) + sum(int(k.get("max_hp") or 0) for k in (cfg.get("kents") or []))
     damage = _safe_int(data.get("damage"), 0, max(0, max_damage), 0)
     clear_bonus = max(0, int(solo.get("clear_tugriki") or 0))
     # Сначала атомарно закрываем забег: повторный finish не должен начислять награду ещё раз.
     res = await asyncio.to_thread(finish_raid_solo_run, uid, event_id, won)
     rewards = None
-    if res["awarded"]:
+    if res["awarded"] and res["reward_eligible"]:
         base = await asyncio.to_thread(
             award_run_rewards,
             uid,
@@ -787,6 +814,9 @@ async def game_raid_solo_finish_api(request):
             "level": base["level"],
             "leveled_up": base["leveled_up"],
         }
+    elif res["awarded"]:
+        # Дневной кап: закрытие засчитано, но полная награда уже взята сегодня (UTC+7).
+        rewards = {"xp": 0, "tugriki": 0, "clear_bonus": 0, "leveled_up": 0, "daily_capped": True}
     return web.json_response({"ok": True, "rewards": rewards, "completions_count": res["completions_count"]})
 
 

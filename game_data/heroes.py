@@ -18,7 +18,7 @@ def _u_card(cid, name, cost, ctype, short_desc, desc, flavor, effect, cooldown=0
         "type": ctype,
         "rarity": "unique",
         "cooldown": cooldown,
-        "art": "/game/assets/card_back.jpg",
+        "art": f"/game/assets/cards/card_{cid}.png",
         "short_desc": short_desc,
         "desc": desc,
         "flavor": flavor,
@@ -53,7 +53,7 @@ HEROES = {
         "unique_cards": [
             _u_card(
                 "u_tanya_chair", "Стул ПГВГВ (Коронный)", 2, "attack",
-                "15 ур. · 100% крит по голому", "15 урона. Если у врага 0 Щита — 100% КРИТ!",
+                "15 ур. · 100% крит по голому", "15 урона и +12% Ярости. Если у врага 0 Щита — 100% КРИТ!",
                 "Любимый аргумент с Немировича 147.", {"dmg": 15, "crit_if_no_shield": 1, "rage": 12},
             ),
             _u_card(
@@ -94,7 +94,7 @@ HEROES = {
             _u_card(
                 "u_rita_husky", "Резерв «Хаски» и Карбонара", 1, "support",
                 "+10 HP · Чистка · +25% крит", "+10 HP, снимает все дебаффы и +25% к Криту на 2 хода.",
-                "Главное — не добавлять грибы.", {"heal": 10, "cleanse": 1, "crit_turns": 2}, cooldown=3,
+                "Главное — не добавлять грибы.", {"heal": 10, "cleanse": 1, "crit_turns": 2, "crit_pct": 0.25}, cooldown=3,
             ),
         ],
     },
@@ -194,7 +194,7 @@ HEROES = {
             _u_card(
                 "u_jenya_pajama", "Плюшевая аниме-пижама", 1, "support",
                 "+8 щит · +35% крит · +1к", "+8 Брони, +35% к Криту на 2 хода и +1 карта.",
-                "Заказал на ВБ — тепло и уютно.", {"block": 8, "crit_turns": 2, "draw": 1}, cooldown=2,
+                "Заказал на ВБ — тепло и уютно.", {"block": 8, "crit_turns": 2, "draw": 1, "crit_pct": 0.35}, cooldown=2,
             ),
             _u_card(
                 "u_jenya_discovery", "Разборка у Дискавери", 1, "attack",
@@ -366,7 +366,7 @@ ALLIES = {
         "initial_cd": 1,
         "quote": "Я рыжий Женёк, я обожаю побеждать!",
         "skills": [
-            _sk("jenya_win", "Обожаю побеждать!", "+45% к шансу Крита ГГ на 2 хода и +8 урона", "/game/assets/cards/card_fist.jpg", crit_turns=2, dmg=8),
+            _sk("jenya_win", "Обожаю побеждать!", "+45% к шансу Крита ГГ на 2 хода и +8 урона", "/game/assets/cards/card_fist.jpg", crit_turns=2, dmg=8, crit_pct=0.45),
             _sk("jenya_bus", "Угар в маршрутке", "15 урона с повышенным шансом Крита (+25%)", "/game/assets/cards/card_knife.jpg", dmg=15, crit=0.25),
             _sk("jenya_plush", "Плюшевый плед ПНД", "Лечит +11 HP и даёт +7 Брони", "/game/assets/cards/card_pelmeni.jpg", heal=11, block=7),
             _sk("jenya_thief", "Вор у витрины!", "Снимает броню врага, +1 ОД и добор 1 карты", "/game/assets/cards/card_numbers.jpg", energy=1, draw=1, strip=True),

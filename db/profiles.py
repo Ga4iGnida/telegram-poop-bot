@@ -350,6 +350,8 @@ def award_run_rewards(
     bonus_tugriki: int = 0,
     win_metric: str = "",
     fork_tug_pct: float = 0.0,
+    run_id: str = "",
+    run_total: int = 0,
 ) -> dict:
     damage = min(max(0, int(damage)), 100000)
     uid = int(user_id)
@@ -364,7 +366,9 @@ def award_run_rewards(
     from game_data.skills_tree import MODE_COEFFICIENTS
     coef = float(MODE_COEFFICIENTS.get(mode, 1.0))
     if mode == "story":
-        raw_tug = int(STORY_TUGRIKI_BY_STAGE.get(max(1, int(stage)), 80)) if won else 0
+        # Спека §2.2: платим за каждый выигранный бой (босс этапа), а не только за
+        # финальный full clear — иначе умереть на этапе 11 = 0 Тугриков за весь забег.
+        raw_tug = int(STORY_TUGRIKI_BY_STAGE.get(max(1, int(stage)), 80)) if (won or battle_won) else 0
     elif mode == "endless":
         raw_tug = max(20, int(endless_wave or stage) * 28)
     elif mode in ("event_active", "event_archive"):
@@ -389,6 +393,11 @@ def award_run_rewards(
 
     stats = dict(prof["stats"])
     stats["total_damage"] = int(stats.get("total_damage", 0)) + max(0, int(damage))
+    # Клиент шлёт накопленный урон забега: храним метку забега и уже оплаченный
+    # total, чтобы не платить XP повторно за тот же урон (см. game_score_api).
+    if run_id:
+        stats["score_run_id"] = str(run_id)[:64]
+        stats["score_run_damage"] = max(0, int(run_total))
     if mode == "story" and won:
         stats["story_wins"] = int(stats.get("story_wins", 0)) + 1
     if mode == "endless":

@@ -132,6 +132,10 @@ def test_solo_run_lifecycle(isolated_db, monkeypatch):
     resumed = database.start_raid_solo_run(uid, "vlad_husband")
     assert resumed["run_state"]["kents_killed"] == 5
 
+    # Добиваем босса: серверный чекпойнт подтверждает phase_index=5 и boss_hp=0.
+    asyncio.run(web_api.game_raid_solo_progress_api(_FakeReq({
+        "token": "t", "event_id": "vlad_husband", "kents_killed": 5, "phase_index": 5, "boss_hp": 0, "hero_hp": 40,
+    })))
     resp = asyncio.run(web_api.game_raid_solo_finish_api(_FakeReq({
         "token": "t", "event_id": "vlad_husband", "won": True, "damage": 10 ** 9,
     })))
@@ -151,10 +155,11 @@ def test_solo_run_lifecycle(isolated_db, monkeypatch):
     )
     assert rows and int(rows[0][0]) == 1
 
-    # Второе закрытие: новый забег через start, счётчик и метрика растут.
+    # Второе закрытие: новый забег через start, на следующий день (дневной кап наград не мешает).
+    monkeypatch.setattr("db.events._raid_today_key", lambda: "2099-01-02")
     database.start_raid_solo_run(uid, "vlad_husband")
     asyncio.run(web_api.game_raid_solo_progress_api(_FakeReq({
-        "token": "t", "event_id": "vlad_husband", "kents_killed": 5, "phase_index": 5, "boss_hp": 100, "hero_hp": 50,
+        "token": "t", "event_id": "vlad_husband", "kents_killed": 5, "phase_index": 5, "boss_hp": 0, "hero_hp": 50,
     })))
     resp = asyncio.run(web_api.game_raid_solo_finish_api(_FakeReq({
         "token": "t", "event_id": "vlad_husband", "won": True, "damage": 2895,

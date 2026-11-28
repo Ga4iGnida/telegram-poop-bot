@@ -199,6 +199,7 @@ function playGenshinCaseAnimation(res) {
     });
 
     revAllBtn.onclick = () => {
+      sfx("revealAll");
       cardsStage.querySelectorAll(".case-flip-card").forEach((c) => c.click());
     };
   }, 900);
@@ -279,9 +280,11 @@ function renderAchievementsScreen() {
     btn.onclick = async () => {
       const res = await metaApiPost("/api/game/meta/achievements/claim", { achievement_id: btn.dataset.aid });
       if (!res.ok) return alert(res.error || "Ошибка");
+      const claimed = (META.achievements || []).find((x) => x.id === btn.dataset.aid);
       META.profile = res.profile;
       META.achievements = res.achievements;
-      sfx("win");
+      sfx("achvFanfare");
+      showToast(claimed ? `${claimed.name} — ЗАБРАНО!` : "ДОСТИЖЕНИЕ ПОЛУЧЕНО!", "stamp");
       renderAchievementsScreen();
       renderMenuProfile();
     };

@@ -6,7 +6,7 @@ window.GameSFX = (() => {
   let masterEnabled = true;
   let sfxVolume = 0.75;
   let musicVolume = 0.45;
-  let musicMood = "menu"; // "menu" | "battle" | "boss" | "victory"
+  let musicMood = "menu"; // menu | story | battle | boss | endless | raid | archive | victory | defeat
 
   let sfxGainNode = null;
   let musicGainNode = null;
@@ -19,6 +19,12 @@ window.GameSFX = (() => {
   let hitCombo = 0;
   let unlocked = false;
   let mutedByVideo = false;
+
+  const MENU_TRACK_URL = "/game/assets/music/menu_theme.mp3";
+  let menuTrackBuffer = null;
+  let menuTrackSrc = null;
+  let menuTrackLoading = false;
+  let menuTrackFailed = false;
 
   function loadAudioPrefs() {
     try {
@@ -67,7 +73,7 @@ window.GameSFX = (() => {
       musicGainNode.gain.setTargetAtTime(active ? musicVolume * 0.24 : 0, now, 0.04);
     }
     if (musicFilterNode) {
-      const cutoff = musicMood === "boss" ? 3100 : musicMood === "battle" ? 2600 : 1950;
+      const cutoff = moodCfg().cutoff;
       musicFilterNode.frequency.setTargetAtTime(cutoff, now, 0.08);
     }
   }
@@ -198,16 +204,84 @@ window.GameSFX = (() => {
     72, 71, 69, 64, 69, 0, 0, 0,
   ];
 
+  // Спокойная/тёмная/мажорная/минорная прогрессии для разных режимов (4 такта x 8 шагов)
+  const CHORDS_STORY = [
+    { bass: [45, 45, 52, 45, 45, 52, 45, 52], arp: [57, 60, 64, 69, 64, 60, 57, 60] },
+    { bass: [41, 41, 48, 41, 41, 48, 41, 48], arp: [53, 57, 60, 65, 60, 57, 53, 57] },
+    { bass: [48, 48, 55, 48, 48, 55, 48, 55], arp: [60, 64, 67, 72, 67, 64, 60, 64] },
+    { bass: [43, 43, 50, 43, 43, 50, 43, 50], arp: [55, 59, 62, 67, 62, 59, 55, 59] },
+  ];
+  const CHORDS_RAID = [
+    { bass: [38, 38, 45, 38, 38, 45, 50, 45], arp: [50, 53, 57, 62, 57, 53, 50, 53] },
+    { bass: [36, 36, 43, 36, 36, 43, 48, 43], arp: [48, 52, 55, 60, 55, 52, 48, 52] },
+    { bass: [41, 41, 48, 41, 41, 48, 53, 48], arp: [53, 57, 60, 65, 60, 57, 53, 57] },
+    { bass: [33, 33, 40, 33, 33, 40, 45, 40], arp: [45, 48, 52, 57, 52, 48, 45, 48] },
+  ];
+  const CHORDS_ARCHIVE = [
+    { bass: [45, 45, 45, 52, 45, 45, 44, 43], arp: [57, 60, 64, 60, 57, 55, 52, 55] },
+    { bass: [41, 41, 41, 48, 41, 41, 40, 39], arp: [53, 57, 60, 57, 53, 52, 48, 52] },
+    { bass: [38, 38, 38, 45, 38, 38, 36, 35], arp: [50, 53, 57, 53, 50, 48, 45, 48] },
+    { bass: [40, 40, 40, 47, 40, 40, 39, 38], arp: [52, 56, 59, 56, 52, 50, 47, 50] },
+  ];
+  const CHORDS_VICTORY = [
+    { bass: [48, 48, 55, 48, 48, 55, 60, 55], arp: [60, 64, 67, 72, 67, 64, 60, 64] },
+    { bass: [43, 43, 50, 43, 43, 50, 55, 50], arp: [55, 59, 62, 67, 62, 59, 55, 59] },
+    { bass: [45, 45, 52, 45, 45, 52, 57, 52], arp: [57, 60, 64, 69, 64, 60, 57, 60] },
+    { bass: [41, 41, 48, 41, 41, 48, 53, 48], arp: [53, 57, 60, 65, 60, 57, 53, 57] },
+  ];
+  const CHORDS_DEFEAT = [
+    { bass: [38, 38, 45, 38, 38, 45, 44, 43], arp: [50, 53, 57, 53, 50, 48, 45, 48] },
+    { bass: [34, 34, 41, 34, 34, 41, 40, 39], arp: [46, 50, 53, 50, 46, 45, 41, 45] },
+    { bass: [31, 31, 38, 31, 31, 38, 36, 35], arp: [43, 46, 50, 46, 43, 41, 38, 41] },
+    { bass: [33, 33, 40, 33, 33, 40, 39, 38], arp: [45, 49, 52, 49, 45, 43, 40, 43] },
+  ];
+
+  const LEAD_STORY = [
+    69, 0, 0, 72, 0, 71, 0, 0,
+    65, 0, 0, 69, 0, 67, 0, 0,
+    64, 0, 0, 67, 0, 65, 0, 0,
+    62, 0, 64, 0, 59, 0, 0, 0,
+  ];
+  const LEAD_VICTORY = [
+    72, 0, 76, 79, 76, 0, 72, 0,
+    74, 0, 79, 83, 79, 0, 74, 0,
+    72, 0, 76, 79, 84, 0, 79, 76,
+    77, 0, 76, 74, 72, 0, 0, 0,
+  ];
+  const LEAD_DEFEAT = [
+    62, 0, 0, 60, 0, 0, 57, 0,
+    55, 0, 0, 53, 0, 0, 50, 0,
+    48, 0, 0, 46, 0, 0, 43, 0,
+    45, 0, 0, 0, 0, 0, 0, 0,
+  ];
+
+  // Настроение = набор таблиц + темп/тембр/срез. Один движок, разные данные.
+  const MOODS = {
+    menu:    { bpm: 98,  bars: CHORD_BARS,     lead: LEAD_A,       wave: "square",   cutoff: 3400, leadPeak: 0.11, arpPeak: 0.08, leadDur: 1.4,  arpThin: true },
+    story:   { bpm: 84,  bars: CHORDS_STORY,   lead: LEAD_STORY,   wave: "triangle", cutoff: 1650, leadPeak: 0.1,  arpPeak: 0.07, leadDur: 1.5 },
+    battle:  { bpm: 114, bars: CHORD_BARS,     lead: LEAD_A,       wave: "square",   cutoff: 2600, leadPeak: 0.15, arpPeak: 0.11, leadDur: 1.15, drums: true },
+    boss:    { bpm: 124, bars: CHORD_BARS,     lead: LEAD_BOSS,    wave: "sawtooth", cutoff: 3100, leadPeak: 0.15, arpPeak: 0.11, leadDur: 1.15, drums: true, extraKick: true },
+    endless: { bpm: 136, bars: CHORD_BARS,     lead: LEAD_BOSS,    wave: "sawtooth", cutoff: 3400, leadPeak: 0.15, arpPeak: 0.12, leadDur: 1,    drums: true, extraKick: true },
+    raid:    { bpm: 118, bars: CHORDS_RAID,    lead: LEAD_BOSS,    wave: "sawtooth", cutoff: 2900, leadPeak: 0.14, arpPeak: 0.11, leadDur: 1.1,  drums: true },
+    archive: { bpm: 76,  bars: CHORDS_ARCHIVE, lead: LEAD_DEFEAT,  wave: "triangle", cutoff: 1450, leadPeak: 0.1,  arpPeak: 0.07, leadDur: 1.6 },
+    victory: { bpm: 122, bars: CHORDS_VICTORY, lead: LEAD_VICTORY, wave: "square",   cutoff: 3400, leadPeak: 0.15, arpPeak: 0.11, leadDur: 1.2,  drums: true },
+    defeat:  { bpm: 66,  bars: CHORDS_DEFEAT,  lead: LEAD_DEFEAT,  wave: "triangle", cutoff: 1200, leadPeak: 0.1,  arpPeak: 0.06, leadDur: 1.7 },
+  };
+
+  function moodCfg() {
+    return MOODS[musicMood] || MOODS.menu;
+  }
+
   function stepDurationSec() {
-    const bpm = musicMood === "boss" ? 124 : musicMood === "battle" ? 114 : 98;
-    return 60 / bpm / 2; // восьмая нота
+    return 60 / moodCfg().bpm / 2; // восьмая нота
   }
 
   function scheduleMusicStep(ac, s, when, stepDur) {
     if (!masterEnabled || musicVolume <= 0 || document.hidden || !musicGainNode) return;
-    const barIdx = Math.floor(s / 8) % CHORD_BARS.length;
+    if (menuTrackSrc) return; // меню-трек владеет музыкальным автобусом
+    const cfg = moodCfg();
+    const bar = cfg.bars[Math.floor(s / 8) % cfg.bars.length];
     const sub = s % 8;
-    const bar = CHORD_BARS[barIdx];
 
     // 1. Бас (Triangle)
     const bassNote = bar.bass[sub];
@@ -217,23 +291,19 @@ window.GameSFX = (() => {
 
     // 2. Арпеджио (Soft square)
     const arpNote = bar.arp[sub];
-    if (arpNote && (musicMood !== "menu" || sub % 2 === 0)) {
-      toneAt(ac, musicGainNode, when, midiHz(arpNote), stepDur * 0.55, "square", musicMood === "menu" ? 0.08 : 0.11);
+    if (arpNote && (!cfg.arpThin || sub % 2 === 0)) {
+      toneAt(ac, musicGainNode, when, midiHz(arpNote), stepDur * 0.55, "square", cfg.arpPeak);
     }
 
     // 3. Ведущая мелодия
-    const leadTable = musicMood === "boss" ? LEAD_BOSS : LEAD_A;
-    const leadMidi = leadTable[s % leadTable.length];
+    const leadMidi = cfg.lead[s % cfg.lead.length];
     if (leadMidi > 0) {
-      const wave = musicMood === "boss" ? "sawtooth" : "square";
-      const dur = musicMood === "menu" ? stepDur * 1.4 : stepDur * 1.15;
-      const peak = musicMood === "menu" ? 0.11 : 0.15;
-      toneAt(ac, musicGainNode, when, midiHz(leadMidi), dur, wave, peak);
+      toneAt(ac, musicGainNode, when, midiHz(leadMidi), stepDur * cfg.leadDur, cfg.wave, cfg.leadPeak);
     }
 
-    // 4. Барабаны (в бою полная ритм-секция, в меню лёгкий хэт/пульс)
-    if (musicMood === "battle" || musicMood === "boss") {
-      if (sub === 0 || sub === 4 || (musicMood === "boss" && sub === 6)) {
+    // 4. Барабаны (в бою полная ритм-секция, в спокойных настроениях лёгкий хэт/пульс)
+    if (cfg.drums) {
+      if (sub === 0 || sub === 4 || (cfg.extraKick && sub === 6)) {
         toneAt(ac, musicGainNode, when, 132, 0.08, "sine", 0.36, 40);
       }
       if (sub === 2 || sub === 6) {
@@ -246,6 +316,60 @@ window.GameSFX = (() => {
     }
   }
 
+  // Меню-трек: один буферный источник через musicGainNode (громкость/мьют/видимость бесплатно).
+  function startMenuTrack() {
+    if (menuTrackSrc || !menuTrackBuffer || musicMood !== "menu") return;
+    const ac = ctx;
+    if (!ac || !musicGainNode) return;
+    try {
+      const src = ac.createBufferSource();
+      src.buffer = menuTrackBuffer;
+      src.loop = true;
+      src.connect(musicGainNode);
+      src.start();
+      menuTrackSrc = src;
+    } catch (_) {
+      menuTrackSrc = null;
+    }
+  }
+
+  function stopMenuTrack() {
+    if (!menuTrackSrc) return;
+    try {
+      menuTrackSrc.stop();
+      menuTrackSrc.disconnect();
+    } catch (_) {}
+    menuTrackSrc = null;
+  }
+
+  function ensureMenuTrack() {
+    if (menuTrackBuffer || menuTrackLoading || menuTrackFailed) return;
+    const ac = ctx;
+    if (!ac) return; // ещё не было жеста: unlockAudio() загрузит позже
+    if (typeof ac.decodeAudioData !== "function" || typeof fetch !== "function") {
+      menuTrackFailed = true;
+      return;
+    }
+    menuTrackLoading = true;
+    Promise.resolve()
+      .then(() => fetch(MENU_TRACK_URL))
+      .then((res) => {
+        if (res && res.ok === false) throw new Error("http");
+        if (!res || typeof res.arrayBuffer !== "function") throw new Error("fetch");
+        return res.arrayBuffer();
+      })
+      .then((buf) => ac.decodeAudioData(buf))
+      .then((decoded) => {
+        menuTrackBuffer = decoded;
+        menuTrackLoading = false;
+        if (musicMood === "menu") startMenuTrack();
+      })
+      .catch(() => {
+        menuTrackLoading = false;
+        menuTrackFailed = true; // оффлайн/headless: остаётся старый чиптюн-меню
+      });
+  }
+
   function startMusicLoop() {
     if (schedulerId || !masterEnabled || musicVolume <= 0) return;
     const ac = ensureCtx();
@@ -255,6 +379,8 @@ window.GameSFX = (() => {
       if (!ctx || ctx.state !== "running" || !masterEnabled || musicVolume <= 0 || document.hidden) {
         return;
       }
+      // FIX: после скрытой вкладки nextStepTime устарел — иначе все пропущенные шаги стреляют разом.
+      nextStepTime = Math.max(nextStepTime, ctx.currentTime + 0.05);
       const lookahead = ctx.currentTime + 0.18;
       while (nextStepTime < lookahead) {
         const dur = stepDurationSec();
@@ -268,8 +394,12 @@ window.GameSFX = (() => {
   function unlockAudio() {
     if (!unlocked) unlocked = true;
     const ac = ensureCtx();
-    if (ac && masterEnabled && musicVolume > 0) {
-      startMusicLoop();
+    if (ac) {
+      ensureMenuTrack();
+      if (masterEnabled && musicVolume > 0) {
+        startMusicLoop();
+        startMenuTrack();
+      }
     }
   }
 
@@ -288,7 +418,10 @@ window.GameSFX = (() => {
       masterEnabled = !masterEnabled;
       saveAudioPrefs();
       syncBusGains();
-      if (masterEnabled && unlocked && musicVolume > 0) startMusicLoop();
+      if (masterEnabled && unlocked && musicVolume > 0) {
+        startMusicLoop();
+        startMenuTrack();
+      }
       return masterEnabled;
     },
     isEnabled() {
@@ -307,15 +440,25 @@ window.GameSFX = (() => {
       musicVolume = Math.max(0, Math.min(1, Number(vol) || 0));
       saveAudioPrefs();
       syncBusGains();
-      if (musicVolume > 0 && masterEnabled && unlocked) startMusicLoop();
+      if (musicVolume > 0 && masterEnabled && unlocked) {
+        startMusicLoop();
+        startMenuTrack();
+      }
       return musicVolume;
     },
     getMusicVolume() {
       return musicVolume;
     },
     setMusicMood(mood) {
-      if (mood === musicMood) return;
-      musicMood = mood || "menu";
+      const next = MOODS[mood] ? mood : "menu";
+      if (next === musicMood) return;
+      musicMood = next;
+      if (musicMood === "menu") {
+        ensureMenuTrack();
+        startMenuTrack();
+      } else {
+        stopMenuTrack();
+      }
       syncBusGains();
     },
     setMutedByVideo(flag) {
@@ -432,6 +575,43 @@ window.GameSFX = (() => {
       [262, 233, 196, 147, 110].forEach((f, i) => {
         sfxTone(i * 0.13, f, 0.24, "sawtooth", 0.065);
       });
+    },
+    crit() {
+      sfxNoise(0, 0.06, 0.13, 1700, "lowpass");
+      sfxTone(0, jitter(120, 0.04), 0.2, "sawtooth", 0.14, 34);
+      sfxTone(0.01, jitter(660, 0.05), 0.09, "square", 0.09, 180);
+      sfxTone(0.05, 990, 0.12, "triangle", 0.07, 1320);
+    },
+    cardDiscard() {
+      const f = jitter(380, 0.08);
+      sfxNoise(0, 0.06, 0.04, 2600, "bandpass");
+      sfxTone(0, f, 0.09, "triangle", 0.04, f * 0.45);
+    },
+    rewardEnter() {
+      [523, 659, 880].forEach((f, i) => sfxTone(i * 0.06, f, 0.12, "triangle", 0.055));
+      sfxNoise(0.1, 0.12, 0.03, 4200, "highpass");
+    },
+    screenTransition() {
+      sfxNoise(0, 0.12, 0.045, 1200, "bandpass");
+      sfxTone(0, 260, 0.13, "sine", 0.05, 760);
+    },
+    achvFanfare() {
+      [523, 659, 784, 1047].forEach((f, i) => {
+        sfxTone(i * 0.05, f, 0.12, "triangle", 0.07);
+        sfxTone(i * 0.05, f * 0.5, 0.12, "sine", 0.04);
+      });
+      sfxNoise(0.12, 0.14, 0.04, 3600, "highpass");
+    },
+    revealAll() {
+      [392, 494, 587, 698, 784, 988].forEach((f, i) => sfxTone(i * 0.04, f, 0.09, "square", 0.045));
+      sfxNoise(0.18, 0.1, 0.05, 3000, "bandpass");
+    },
+    storyTyping() {
+      sfxTone(0, jitter(980, 0.12), 0.015, "square", 0.016);
+    },
+    toast() {
+      sfxTone(0, 660, 0.05, "triangle", 0.045, 880);
+      sfxTone(0.05, 990, 0.07, "triangle", 0.04);
     },
   };
 })();
