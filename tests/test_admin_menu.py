@@ -154,3 +154,281 @@ def test_v2_meta_endless_and_renderers(isolated_db):
         assert isinstance(text, str) and len(text) > 10
         for cb in _all_callbacks(kb):
             assert len(cb.encode("utf-8")) <= 64, f"Callback too long: {cb}"
+
+
+def test_endless_fields_editable_and_active_players(isolated_db):
+    db.submit_game_run(202, "endless_kid", "Эндлесс Кид", 100, 0, False, 10, 50, mode="endless", endless_wave=4)
+
+    res = db.admin_update_player_score(202, "endless_best_wave", 7)
+    assert res["endless_best_wave"] == 7
+    res = db.admin_update_player_score(202, "endless_best_score", 7777)
+    assert res["endless_best_score"] == 7777
+
+    # Недопустимое поле по-прежнему отклоняется
+    import pytest
+    with pytest.raises(ValueError):
+        db.admin_update_player_score(202, "username", "hacked")
+
+    agg = db.get_game_aggregate_stats()
+    assert agg["active_players"] >= 0  # новое агрегатное поле присутствует
+
+
+def test_admin_log_roundtrip(isolated_db):
+    db.log_admin_action(1, "OwnerOne", "reset_all_scores", "players reset: 3")
+    db.log_admin_action(2, "", "raid_reset", "event=vlad_husband")
+
+    rows = db.get_recent_admin_actions(10)
+    assert len(rows) >= 2
+    actions = {r["action"] for r in rows}
+    assert "reset_all_scores" in actions and "raid_reset" in actions
+    newest = rows[0]
+    assert newest["action"] == "raid_reset"
+
+
+def test_admin_panel_screens(isolated_db):
+    import admin_panel as ap
+    import collections
+
+    ap._DEPS.update({
+        "bot_username": lambda: "test_bot",
+        "log_buffer": collections.deque(["[ERROR] fake error line", "[INFO] ok"], maxlen=50),
+    })
+
+    db.submit_game_run(303, "screen_kid", "Экран Кид", 900, 5, True, 15, 300)
+    db.get_or_create_meta_profile(303)
+    db.log_admin_action(303, "screen_kid", "reset_player", "user_id=1")
+
+    screens = [
+        ap.render_admin_home(),
+        ap.render_events(),
+        ap.render_tools(),
+        ap.render_db_check(),
+        ap.render_errors(),
+        ap.render_admin_log(),
+        ap.render_config(),
+    ]
+    for text, kb in screens:
+        assert isinstance(text, str) and len(text) > 10
+        assert "BOT_TOKEN" not in text  # секреты не утекают
+        for cb in _all_callbacks(kb):
+            assert len(cb.encode("utf-8")) <= 64, f"Callback too long: {cb}"
+
+    # Дашборд отражает реальные данные
+    home_text, home_kb = ap.render_admin_home()
+    assert "Экран Кид" not in home_text  # дашборд — агрегаты, не карточки
+    assert "ГЛАВНАЯ ПАНЕЛЬ" in home_text
+    cb_data = _all_callbacks(home_kb)
+    assert "adm:events" in cb_data and "gadmin:players:0" in cb_data
+
+
+def test_dashboard_maintenance_alert(isolated_db):
+    import admin_panel as ap
+
+    ov = db.get_game_overrides()
+    ov.setdefault("settings", {})["maintenance"] = True
+    db.save_game_overrides(ov)
+
+    text, kb = ap.render_admin_home()
+    assert "ВНИМАНИЕ: ИГРА НА ТЕХРАБОТАХ" in text
+
+    ov["settings"]["maintenance"] = False
+    db.save_game_overrides(ov)
+    text, kb = ap.render_admin_home()
+    assert "ВНИМАНИЕ" not in text
+
+
+def test_reactions_clear_handlers_answer_once(isolated_db, tmp_path, monkeypatch):
+    """stk_clear/trg_clear/пресеты отвечают на callback ровно один раз (без двойных answer)."""
+    from unittest.mock import AsyncMock
+    import asyncio
+
+    monkeypatch.setenv("ADMIN_ID", "1")
+    monkeypatch.setenv("ADMIN_USERNAME", "owner")
+
+    db.create_target_profile("qa_target", auto_poop=False)
+    db.add_profile_sticker("qa_target", "file_1")
+    db.set_profile_triggers("qa_target", ["фраза"])
+
+    cb = SimpleNamespace(
+        data="stk_clear:qa_target",
+        from_user=SimpleNamespace(id=1, username="owner"),
+        message=SimpleNamespace(chat=SimpleNamespace(type="private", id=1), edit_text=AsyncMock(), answer=AsyncMock()),
+        answer=AsyncMock(),
+    )
+    asyncio.run(m.cb_clear_stickers(cb))
+    assert cb.answer.await_count == 1, cb.answer.await_count
+    assert db.get_target_profile("qa_target")["stickers"] == []
+
+    for data, fn in (("trg_clear:qa_target", m.cb_clear_triggers),
+                     ("trg_preset_liza:qa_target", m.cb_preset_liza),
+                     ("trg_preset_tanya:qa_target", m.cb_preset_tanya)):
+        cb = SimpleNamespace(
+            data=data,
+            from_user=SimpleNamespace(id=1, username="owner"),
+            message=SimpleNamespace(chat=SimpleNamespace(type="private", id=1), edit_text=AsyncMock(), answer=AsyncMock()),
+            answer=AsyncMock(),
+        )
+        asyncio.run(fn(cb))
+        assert cb.answer.await_count == 1, f"{data}: {cb.answer.await_count}"
+
+
+def test_owner_setup_code_claim(isolated_db, tmp_path, monkeypatch):
+    import admin_panel as ap
+
+    # Полностью «чистый» проект: без .env-админа, без admin.json
+    monkeypatch.delenv("ADMIN_ID", raising=False)
+    monkeypatch.delenv("ADMIN_USERNAME", raising=False)
+    monkeypatch.setattr(ap, "DEFAULT_ADMIN_ID", None)
+    monkeypatch.setattr(ap, "DEFAULT_ADMIN_USERNAME", None)
+    monkeypatch.setattr(ap, "ADMIN_FILE", tmp_path / "admin.json")
+
+    assert ap.get_admin_data()["id"] is None and ap.get_admin_data()["username"] is None
+
+    # Код выдаётся и хранится до назначения владельца
+    code = ap.ensure_owner_setup_code()
+    assert code and len(code) == 6
+    assert ap.ensure_owner_setup_code() == code  # стабильный до использования
+
+    user = SimpleNamespace(id=555000, username="new_owner", first_name="Новый Владелец")
+
+    # Неправильный код не даёт права админа
+    assert ap.try_claim_owner("000000", user) is False
+    assert ap.get_admin_data()["id"] is None
+
+    # Правильный код назначает владельца ровно один раз
+    assert ap.try_claim_owner(code, user) is True
+    data = ap.get_admin_data()
+    assert data["id"] == 555000
+    assert data["username"] == "new_owner"
+
+    # После назначения код больше не выдаётся
+    assert ap.ensure_owner_setup_code() == ""
+    assert ap.try_claim_owner(code, SimpleNamespace(id=666000, username="intruder", first_name="X")) is False
+
+    # Новый владелец признаётся is_admin / _is_admin_identity
+    owner = SimpleNamespace(id=555000, username="new_owner")
+    assert ap.is_admin(owner) is True
+    assert ap._is_admin_identity(555000, "new_owner") is True
+    assert ap._is_admin_identity(666000, "intruder") is False
+
+
+def test_owner_claim_bruteforce_protection(isolated_db, tmp_path, monkeypatch):
+    import admin_panel as ap
+
+    monkeypatch.delenv("ADMIN_ID", raising=False)
+    monkeypatch.delenv("ADMIN_USERNAME", raising=False)
+    monkeypatch.setattr(ap, "DEFAULT_ADMIN_ID", None)
+    monkeypatch.setattr(ap, "DEFAULT_ADMIN_USERNAME", None)
+    monkeypatch.setattr(ap, "ADMIN_FILE", tmp_path / "admin.json")
+
+    code = ap.ensure_owner_setup_code()
+    intruder = SimpleNamespace(id=666000, username="intruder", first_name="X")
+
+    # 4 неверных попытки — код ещё жив
+    for _ in range(4):
+        assert ap.try_claim_owner("000000", intruder) is False
+    assert ap.ensure_owner_setup_code() == code
+
+    # 5-я неверная — код отзывается
+    assert ap.try_claim_owner("000000", intruder) is False
+    assert ap.ensure_owner_setup_code() != code, "Old code must be invalidated, new one issued"
+    assert ap.try_claim_owner(code, intruder) is False, "Old code must no longer work"
+
+    # Новый код работает
+    fresh = ap.ensure_owner_setup_code()
+    assert fresh != code
+    assert ap.try_claim_owner(fresh, SimpleNamespace(id=555000, username="new_owner", first_name="N")) is True
+    assert ap.get_admin_data()["id"] == 555000
+
+
+def test_owner_claim_code_ttl(isolated_db, tmp_path, monkeypatch):
+    import admin_panel as ap
+    import json as _json
+    import time as _time
+
+    monkeypatch.delenv("ADMIN_ID", raising=False)
+    monkeypatch.delenv("ADMIN_USERNAME", raising=False)
+    monkeypatch.setattr(ap, "DEFAULT_ADMIN_ID", None)
+    monkeypatch.setattr(ap, "DEFAULT_ADMIN_USERNAME", None)
+    monkeypatch.setattr(ap, "ADMIN_FILE", tmp_path / "admin.json")
+
+    code = ap.ensure_owner_setup_code()
+
+    # Устареваем код искусственно (ts на сутки назад)
+    db.set_setting(ap.SETUP_CODE_KEY, _json.dumps({"code": code, "ts": int(_time.time()) - ap.SETUP_CODE_TTL - 10, "fails": 0}))
+    assert ap.ensure_owner_setup_code() != code, "Expired code must be regenerated"
+    assert ap.try_claim_owner(code, SimpleNamespace(id=666000, username="late", first_name="X")) is False
+
+
+def test_adm_router_error_screen(isolated_db, tmp_path, monkeypatch):
+    """Если рендер экрана упал (например, БД недоступна) — понятная ошибка, а не тишина."""
+    import admin_panel as ap
+    from unittest.mock import AsyncMock
+
+    ap._DEPS.update({"bot_username": lambda: "test_bot", "log_buffer": []})
+    monkeypatch.setattr(ap, "is_admin", lambda user: True)
+
+    def boom():
+        raise RuntimeError("db is down")
+
+    monkeypatch.setattr(ap, "render_db_check", boom)
+
+    cb = SimpleNamespace(
+        data="adm:db",
+        from_user=SimpleNamespace(id=1, username="owner"),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+    state = SimpleNamespace(clear=AsyncMock())
+
+    import asyncio
+    asyncio.run(ap.cb_adm_router(cb, state))
+
+    texts = " ".join(str(c.args[0]) for c in cb.message.edit_text.await_args_list if c.args)
+    assert "временно недоступен" in texts
+    assert "db is down" not in texts, "Техническая ошибка не должна светиться в интерфейсе"
+    cbs = [b.callback_data for row in cb.message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard for b in row if b.callback_data]
+    assert "adm:db" in cbs, "Должна быть кнопка повторить"
+
+
+def test_adm_router_non_admin_blocked(isolated_db, tmp_path, monkeypatch):
+    """Чужой не получает ни экран, ни данные: только отказ."""
+    import admin_panel as ap
+    from unittest.mock import AsyncMock
+    import asyncio
+
+    ap._DEPS.update({"bot_username": lambda: "test_bot", "log_buffer": []})
+    called = {"n": 0}
+
+    def spy_render():
+        called["n"] += 1
+        return ("x" * 50, __import__("aiogram").types.InlineKeyboardMarkup(inline_keyboard=[]))
+
+    monkeypatch.setattr(ap, "is_admin", lambda user: False)
+    monkeypatch.setattr(ap, "render_admin_home", spy_render)
+
+    cb = SimpleNamespace(
+        data="adm",
+        from_user=SimpleNamespace(id=999, username="stranger"),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+    state = SimpleNamespace(clear=AsyncMock())
+    asyncio.run(ap.cb_adm_router(cb, state))
+
+    assert called["n"] == 0, "Рендер не должен выполняться для не-админа"
+    cb.answer.assert_called_once()
+    assert "Доступ" in str(cb.answer.await_args.args[0]) or cb.answer.await_args.kwargs.get("show_alert") is True
+
+
+def test_broadcast_specs_and_preview_helpers(isolated_db):
+    # Предпросмотр рассылки строит корректный текст по режимам
+    from game_data import get_admin_settings
+    st = get_admin_settings()
+    assert "maintenance" in st and "patch_note_text" in st
+
+    # Спеки endless читаются корректно
+    label, cur, kind, lo, hi = m._read_spec_info("pl:202:endless_best_wave")
+    assert kind == "int" and lo == 0 and hi == 999
+    label, cur, kind, lo, hi = m._read_spec_info("pl:202:endless_best_score")
+    assert kind == "int" and hi == 9999999

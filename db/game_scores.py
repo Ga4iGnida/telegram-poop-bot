@@ -355,6 +355,8 @@ _PLAYER_EDITABLE_FIELDS = {
     "best_turns": ("int", 1, 9999),
     "total_runs": ("int", 0, 99999),
     "total_damage": ("int", 0, 9999999),
+    "endless_best_score": ("int", 0, 9999999),
+    "endless_best_wave": ("int", 0, 999),
 }
 
 
@@ -384,18 +386,20 @@ def get_game_aggregate_stats() -> dict:
         """
             SELECT COUNT(*), COALESCE(SUM(total_runs), 0), COALESCE(SUM(wins_count), 0),
                    COALESCE(SUM(total_damage), 0), COALESCE(MAX(best_score), 0),
-                   COALESCE(SUM(CASE WHEN wins_count > 0 THEN 1 ELSE 0 END), 0)
+                   COALESCE(SUM(CASE WHEN wins_count > 0 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN total_runs > 0 THEN 1 ELSE 0 END), 0)
             FROM game_scores;
         """,
         """
             SELECT COUNT(*), COALESCE(SUM(total_runs), 0), COALESCE(SUM(wins_count), 0),
                    COALESCE(SUM(total_damage), 0), COALESCE(MAX(best_score), 0),
-                   COALESCE(SUM(CASE WHEN wins_count > 0 THEN 1 ELSE 0 END), 0)
+                   COALESCE(SUM(CASE WHEN wins_count > 0 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN total_runs > 0 THEN 1 ELSE 0 END), 0)
             FROM game_scores;
         """,
         fetch=True,
     )
-    r = rows[0] if rows else (0, 0, 0, 0, 0, 0)
+    r = rows[0] if rows else (0, 0, 0, 0, 0, 0, 0)
     stage_rows = _db_run(
         "SELECT max_stage, COUNT(*) FROM game_scores GROUP BY max_stage ORDER BY max_stage;",
         "SELECT max_stage, COUNT(*) FROM game_scores GROUP BY max_stage ORDER BY max_stage;",
@@ -422,6 +426,7 @@ def get_game_aggregate_stats() -> dict:
         "total_damage": int(r[3] or 0),
         "top_score": int(r[4] or 0),
         "winners_count": int(r[5] or 0),
+        "active_players": int(r[6] or 0),
         "endless_players": int(er[0] or 0),
         "max_endless_wave": int(er[1] or 0),
         "top_endless_score": int(er[2] or 0),

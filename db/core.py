@@ -470,6 +470,20 @@ def init_db():
                         UPDATE raid_daily SET damage_sum = best_damage, last_run_damage = best_damage
                         WHERE damage_sum = 0 AND best_damage > 0;
                     """)
+                    cur.execute("""
+                        CREATE TABLE IF NOT EXISTS admin_log (
+                            id BIGSERIAL PRIMARY KEY,
+                            ts TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                            admin_id BIGINT,
+                            admin_username VARCHAR(255),
+                            action VARCHAR(64),
+                            detail TEXT
+                        );
+                    """)
+                    cur.execute("""
+                        CREATE INDEX IF NOT EXISTS idx_admin_log_recent
+                        ON admin_log (ts DESC);
+                    """)
                     for ddl in _META_TABLES_DDL:
                         cur.execute(ddl)
                     cur.execute("ALTER TABLE player_talents ADD COLUMN IF NOT EXISTS ascendancy_map TEXT DEFAULT '{}';")
@@ -640,6 +654,20 @@ def init_db():
             conn.execute("""
                 CREATE INDEX IF NOT EXISTS idx_chat_members_chat
                 ON chat_members (chat_id)
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS admin_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    admin_id INTEGER,
+                    admin_username TEXT,
+                    action TEXT,
+                    detail TEXT
+                )
+            """)
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_admin_log_recent
+                ON admin_log (ts DESC)
             """)
             for ddl in _META_TABLES_DDL:
                 conn.execute(ddl)

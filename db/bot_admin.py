@@ -283,6 +283,66 @@ def save_db_admin_data(data: dict):
         logging.error(f"Ошибка сохранения admin_data в settings: {e}")
 
 
+# --- Журнал административных действий ---
+
+def log_admin_action(admin_id: int | None, admin_username: str | None, action: str, detail: str = ""):
+    """Пишет запись в admin_log. Никогда не ломает основной поток из-за ошибки журнала."""
+    try:
+        _db_run(
+            """
+                INSERT INTO admin_log (admin_id, admin_username, action, detail)
+                VALUES (%s, %s, %s, %s);
+            """,
+            """
+                INSERT INTO admin_log (admin_id, admin_username, action, detail)
+                VALUES (?, ?, ?, ?);
+            """,
+            (
+                int(admin_id) if admin_id is not None else None,
+                (admin_username or "").lower(),
+                (action or "")[:64],
+                (detail or "")[:500],
+            ),
+        )
+    except Exception as e:
+        logging.error(f"Ошибка записи в admin_log: {e}")
+
+
+def get_recent_admin_actions(limit: int = 10) -> list[dict]:
+    """Последние административные действия (новые сверху)."""
+    lim = max(1, min(50, int(limit)))
+    try:
+        rows = _db_run(
+            """
+                SELECT ts, admin_id, admin_username, action, detail
+                FROM admin_log
+                ORDER BY ts DESC, id DESC
+                LIMIT %s;
+            """,
+            """
+                SELECT ts, admin_id, admin_username, action, detail
+                FROM admin_log
+                ORDER BY ts DESC, id DESC
+                LIMIT ?;
+            """,
+            (lim,),
+            fetch=True,
+        )
+        return [
+            {
+                "ts": str(r[0]),
+                "admin_id": r[1],
+                "admin_username": r[2] or "",
+                "action": r[3] or "",
+                "detail": r[4] or "",
+            }
+            for r in (rows or [])
+        ]
+    except Exception as e:
+        logging.error(f"Ошибка чтения admin_log: {e}")
+        return []
+
+
 # --- Сообщения и история ---
 
 def save_message(chat_id: int, message_id: int, user_id: int, username: str | None):

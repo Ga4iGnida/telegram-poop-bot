@@ -118,18 +118,39 @@ from database import (
     get_meta_aggregate_stats,
     admin_update_meta,
     admin_meta_action,
+    log_admin_action,
     PRESET_LIZA,
     PRESET_TANYA
 )
 
+# .env должен быть загружен ДО импорта admin_panel: он читает ADMIN_ID/ADMIN_USERNAME
+# при импорте (DEFAULT_ADMIN_ID/USERNAME).
 load_dotenv()
 
-TOKEN = os.getenv("BOT_TOKEN")
-ADMIN_FILE = Path(__file__).parent / "admin.json"
+import admin_panel
+from admin_panel import (  # noqa: E402 — авторизация и дашборд живут в admin_panel.py
+    ADMIN_FILE,
+    DEFAULT_ADMIN_ID,
+    DEFAULT_ADMIN_USERNAME,
+    _env_admin_id,
+    _env_admin_username,
+    get_admin_data,
+    save_admin_data,
+    is_admin,
+    _is_admin_identity,
+    is_maintenance_tester,
+    has_maintenance_access,
+    has_maintenance_user_access,
+    _save_maintenance_testers,
+    _toggle_maintenance_tester,
+    _normalize_target_username,
+    _USERNAME_RE,
+    ensure_owner_setup_code,
+    try_claim_owner,
+    render_admin_home,
+)
 
-_raw_admin_id = os.getenv("ADMIN_ID", "").strip()
-DEFAULT_ADMIN_ID: int | None = int(_raw_admin_id) if _raw_admin_id.isdigit() else None
-DEFAULT_ADMIN_USERNAME: str | None = os.getenv("ADMIN_USERNAME", "").strip().lstrip("@").lower() or None
+TOKEN = os.getenv("BOT_TOKEN")
 
 if not TOKEN:
     raise ValueError("BOT_TOKEN не задан! Проверьте файл .env")
@@ -178,6 +199,12 @@ _AVATAR_MAX_BYTES = 2 * 1024 * 1024
 SYSTEM_USER_IDS = {777000, 1087968824, 136817688}
 EVERYONE_COOLDOWN_SEC = 10
 EVERYONE_CHUNK_SIZE = 5
+
+# Единая админ-панель: дашборд, ивенты, инструменты (callback-префикс adm:).
+admin_panel.register(dp, {
+    "bot_username": lambda: _BOT_USERNAME,
+    "log_buffer": LOG_BUFFER,
+})
 
 
 def _add_non_member_cache(chat_id: int, uid: int):
@@ -311,182 +338,6 @@ async def reply_with_autodelete(message: types.Message, text: str, reply_markup=
     return sent
 
 
-# --- Проверка прав владельца ---
-
-def _env_admin_id() -> int | None:
-    raw = os.getenv("ADMIN_ID", "").strip()
-    if raw.isdigit():
-        return int(raw)
-    return DEFAULT_ADMIN_ID
-
-
-def _env_admin_username() -> str | None:
-    raw = os.getenv("ADMIN_USERNAME", "").strip().lstrip("@").lower()
-    return raw or DEFAULT_ADMIN_USERNAME
-
-
-def get_admin_data() -> dict:
-    data = {
-        "id": None,
-        "username": None,
-        "first_name": "Владелец"
-    }
-
-    # 1. Проверяем БД PostgreSQL / SQLite
-    try:
-        db_admin = get_db_admin_data()
-        if db_admin:
-            if db_admin.get("id"):
-                data["id"] = int(db_admin["id"])
-            if db_admin.get("username"):
-                data["username"] = str(db_admin["username"]).lower()
-            if db_admin.get("first_name"):
-                data["first_name"] = db_admin["first_name"]
-    except Exception as e:
-        logging.debug(f"Ошибка чтения админа из БД: {e}")
-
-    # 2. Проверяем локальный admin.json
-    if ADMIN_FILE.exists():
-        try:
-            with open(ADMIN_FILE, "r", encoding="utf-8") as f:
-                saved = json.load(f)
-                if isinstance(saved, dict):
-                    if saved.get("id"):
-                        data["id"] = int(saved["id"])
-                    if saved.get("username"):
-                        data["username"] = str(saved["username"]).lower()
-                    if saved.get("first_name"):
-                        data["first_name"] = saved.get("first_name")
-        except Exception as e:
-            logging.error(f"Ошибка чтения admin.json: {e}")
-
-    # 3. Переменные окружения (.env) имеют ВЫСШИЙ приоритет
-    env_id = _env_admin_id()
-    env_user = _env_admin_username()
-    if env_id is not None:
-        data["id"] = env_id
-    if env_user:
-        data["username"] = env_user
-
-    return data
-
-
-def save_admin_data(user: types.User):
-    data = {
-        "id": user.id,
-        "username": user.username.lower() if user.username else None,
-        "first_name": user.first_name
-    }
-    try:
-        save_db_admin_data(data)
-    except Exception as e:
-        logging.error(f"Ошибка сохранения админа в БД: {e}")
-
-    try:
-        with open(ADMIN_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        logging.info(f"Назначен владелец: {user.first_name} (ID: {user.id}, @{user.username})")
-    except Exception as e:
-        logging.error(f"Ошибка сохранения admin.json: {e}")
-
-
-def is_admin(user: types.User | None) -> bool:
-    if not user:
-        return False
-    env_id = _env_admin_id()
-    env_user = _env_admin_username()
-    if env_id is not None and user.id == env_id:
-        return True
-    if env_user and user.username and user.username.lower() == env_user:
-        return True
-
-    admin = get_admin_data()
-    if admin.get("id") and user.id == admin["id"]:
-        return True
-    if admin.get("username") and user.username and user.username.lower() == admin["username"]:
-        if not admin.get("id"):
-            save_admin_data(user)
-        return True
-    return False
-
-
-def _is_admin_identity(user_id: int | None, username: str | None = "") -> bool:
-    env_id = _env_admin_id()
-    env_user = _env_admin_username()
-    if env_id is not None and user_id and int(user_id) == env_id:
-        return True
-    uname = (username or "").strip().lstrip("@").lower()
-    if env_user and uname and uname == env_user:
-        return True
-    admin = get_admin_data()
-    if admin.get("id") and user_id and int(user_id) == int(admin["id"]):
-        return True
-    if admin.get("username") and uname and uname == str(admin["username"]).lower():
-        return True
-    return False
-
-
-def is_maintenance_tester(user_id: int | None, username: str | None = "") -> bool:
-    testers = get_admin_settings().get("maintenance_testers") or []
-    uname = (username or "").strip().lstrip("@").lower()
-    uid_int = int(user_id) if user_id is not None and str(user_id).lstrip("-").isdigit() else None
-    for t in testers:
-        if uid_int is not None and t.get("uid") is not None and int(t["uid"]) == uid_int:
-            return True
-        if uname and t.get("username") and str(t["username"]).lower() == uname:
-            return True
-    return False
-
-
-def has_maintenance_access(user_id: int | None, username: str | None = "") -> bool:
-    return _is_admin_identity(user_id, username) or is_maintenance_tester(user_id, username)
-
-
-def has_maintenance_user_access(user: types.User | None) -> bool:
-    if not user:
-        return False
-    return is_admin(user) or is_maintenance_tester(user.id, user.username)
-
-
-def _save_maintenance_testers(testers: list[dict]) -> list[dict]:
-    ov = get_game_overrides()
-    clean = normalize_maintenance_testers(testers)
-    ov.setdefault("settings", {})["maintenance_testers"] = clean
-    save_game_overrides(ov)
-    return clean
-
-
-def _toggle_maintenance_tester(uid: int | None = None, username: str = "", label: str = "") -> tuple[bool, list[dict]]:
-    """Добавляет или удаляет тестера. Возвращает (added, updated_list)."""
-    testers = list(get_admin_settings().get("maintenance_testers") or [])
-    uname = (username or "").strip().lstrip("@").lower()
-    uid_int = int(uid) if uid is not None and str(uid).lstrip("-").isdigit() else None
-    kept = []
-    removed = False
-    for t in testers:
-        match_uid = uid_int is not None and t.get("uid") is not None and int(t["uid"]) == uid_int
-        match_un = bool(uname and t.get("username") and str(t["username"]).lower() == uname)
-        if match_uid or match_un:
-            removed = True
-            continue
-        kept.append(t)
-    if removed:
-        return False, _save_maintenance_testers(kept)
-    entry = {"uid": uid_int, "username": uname, "label": (label or "").strip()}
-    kept.append(entry)
-    return True, _save_maintenance_testers(kept)
-
-
-_USERNAME_RE = re.compile(r"^[a-z0-9_]{1,32}$")
-
-
-def _normalize_target_username(raw: str | None) -> str | None:
-    clean = (raw or "").strip().lstrip("@").lower()
-    if not clean or not _USERNAME_RE.fullmatch(clean):
-        return None
-    return clean
-
-
 # --- Клавиатуры ---
 
 def get_root_reply_keyboard() -> ReplyKeyboardMarkup:
@@ -535,8 +386,11 @@ def get_main_reply_keyboard() -> ReplyKeyboardMarkup:
 
 def get_root_admin_inline_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="💩 Реакции и стикеры", callback_data="menu_mode:reactions")],
-        [InlineKeyboardButton(text="🎮 Игры и админ-панель", callback_data="menu_mode:games")],
+        [InlineKeyboardButton(text="🎛 Главная панель", callback_data="adm")],
+        [
+            InlineKeyboardButton(text="💩 Реакции и стикеры", callback_data="menu_mode:reactions"),
+            InlineKeyboardButton(text="🎮 Игры и админ-панель", callback_data="menu_mode:games"),
+        ],
     ])
 
 
@@ -691,21 +545,46 @@ def _get_reactions_menu_text() -> str:
 @dp.message(CommandStart(), any_state)
 async def cmd_start(message: types.Message, state: FSMContext):
     await state.clear()
-    if message.chat.type == "private" and message.from_user:
-        mark_dm_reachable(message.from_user.id)
-    admin = get_admin_data()
-    # Если владельца ещё нет — первый написавший /start становится админом!
-    if not admin["id"] and not admin["username"]:
-        save_admin_data(message.from_user)
-        admin = get_admin_data()
+    user = message.from_user
+    if not user:
+        return
+    if message.chat.type == "private":
+        mark_dm_reachable(user.id)
 
-    if is_admin(message.from_user):
-        await message.reply(
-            _get_root_menu_text(),
-            reply_markup=get_root_admin_inline_keyboard()
-        )
+    admin = get_admin_data()
+    if not admin["id"] and not admin["username"]:
+        # Безопасный первый запуск: владельцем становится только тот, кто знает
+        # одноразовый код из консоли сервера. Случайный /start права не даёт.
+        payload = (message.text or "").split(maxsplit=1)
+        code = payload[1].strip() if len(payload) > 1 else ""
+        if code and try_claim_owner(code, user):
+            admin = get_admin_data()
+            logging.info(f"Владелец назначен по setup-коду: {user.first_name} (ID: {user.id})")
+        else:
+            ensure_owner_setup_code()
+            if message.chat.type == "private":
+                hint = (
+                    "🔐 <b>Первичная настройка владельца</b>\n\n"
+                    "Владелец ещё не назначен, автоматическая выдача прав отключена.\n\n"
+                    "Как получить доступ:\n"
+                    "1. Откройте консоль сервера с логами бота — там напечатан одноразовый код.\n"
+                    "2. Отправьте сюда: <code>/start КОД</code>\n\n"
+                    "Если вы потеряли доступ — задайте ADMIN_ID или ADMIN_USERNAME "
+                    "в переменных окружения: они имеют высший приоритет."
+                )
+                await message.reply(hint)
+            return
+
+    if is_admin(user):
+        # Единая главная панель администратора; при недоступной БД — старое меню.
+        try:
+            text, kb = render_admin_home()
+        except Exception as e:
+            logging.error(f"Dashboard render failed on /start: {e}")
+            text, kb = _get_root_menu_text(), get_root_admin_inline_keyboard()
+        await message.reply(text, reply_markup=kb)
         if message.chat.type == "private":
-            await message.answer("👇 Выберите режим управления:", reply_markup=get_root_reply_keyboard())
+            await message.answer("👇 Кнопки быстрых разделов:", reply_markup=get_root_reply_keyboard())
     else:
         if message.chat.type == "private" and message.from_user:
             payload = (message.text or "").split(maxsplit=1)
@@ -1301,7 +1180,7 @@ async def _send_profile_media(chat_id: int, item: str, reply_to_message_id: int 
 
 
 @dp.callback_query(F.data.startswith("prof_view:"))
-async def cb_view_profile(callback: CallbackQuery):
+async def cb_view_profile(callback: CallbackQuery, answer_text: str = ""):
     if not is_admin(callback.from_user):
         await callback.answer("⛔ Доступ запрещён", show_alert=True)
         return
@@ -1329,11 +1208,11 @@ async def cb_view_profile(callback: CallbackQuery):
         await callback.message.edit_text(text, reply_markup=get_profile_card_keyboard(username))
     except Exception:
         await callback.message.answer(text, reply_markup=get_profile_card_keyboard(username))
-    await callback.answer()
+    await callback.answer(answer_text)
 
 
 @dp.callback_query(F.data == "btn_show_all_profiles")
-async def cb_show_all(callback: CallbackQuery):
+async def cb_show_all(callback: CallbackQuery, answer_text: str = ""):
     if not is_admin(callback.from_user):
         await callback.answer("⛔ Доступ запрещён", show_alert=True)
         return
@@ -1345,7 +1224,7 @@ async def cb_show_all(callback: CallbackQuery):
         "Выберите человека:"
     )
     await callback.message.edit_text(text, reply_markup=get_all_profiles_inline_keyboard())
-    await callback.answer()
+    await callback.answer(answer_text)
 
 
 @dp.callback_query(F.data == "btn_add_target")
@@ -1373,8 +1252,7 @@ async def cb_toggle_profile_auto(callback: CallbackQuery):
     new_state = toggle_profile_auto_poop(username)
     verb = "ВКЛЮЧЕНО 🟢" if new_state else "ВЫКЛЮЧЕНО 🔴"
 
-    await callback.answer(f"Авто-говно для @{username}: {verb}")
-    await cb_view_profile(callback)
+    await cb_view_profile(callback, answer_text=f"Авто-говно для @{username}: {verb}")
 
 
 @dp.callback_query(F.data.startswith("prof_delete:"))
@@ -1384,9 +1262,31 @@ async def cb_delete_profile(callback: CallbackQuery):
         return
 
     username = callback.data.split(":")[1]
+    prof = get_target_profile(username)
+    stk_count = len(prof.get("stickers", [])) if prof else 0
+    trg_count = len(prof.get("triggers", [])) if prof else 0
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"✅ Да, удалить @{username}", callback_data=f"prof_delete_ok:{username}")],
+        [InlineKeyboardButton(text="❌ Отмена", callback_data=f"prof_view:{username}")],
+    ])
+    await callback.message.edit_text(
+        f"⚠️ <b>Удалить цель @{html.escape(username)}?</b>\n\n"
+        f"Будут стёрты: {stk_count} стикеров и {trg_count} фраз-триггеров. "
+        "Действие необратимо.",
+        reply_markup=kb,
+    )
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("prof_delete_ok:"))
+async def cb_delete_profile_ok(callback: CallbackQuery):
+    if not is_admin(callback.from_user):
+        await callback.answer("⛔ Доступ запрещён", show_alert=True)
+        return
+
+    username = callback.data.split(":")[1]
     delete_target_profile(username)
-    await callback.answer(f"@{username} удалён из целей!")
-    await cb_show_all(callback)
+    await cb_show_all(callback, answer_text=f"@{username} удалён из целей!")
 
 
 @dp.callback_query(F.data.startswith("prof_poop_n:"))
@@ -1414,7 +1314,7 @@ async def cb_prompt_unpoop_n(callback: CallbackQuery):
 # --- Управление стикерами цели ---
 
 @dp.callback_query(F.data.startswith("prof_stickers:"))
-async def cb_profile_stickers(callback: CallbackQuery):
+async def cb_profile_stickers(callback: CallbackQuery, answer_text: str = ""):
     if not is_admin(callback.from_user):
         await callback.answer("⛔ Доступ запрещён", show_alert=True)
         return
@@ -1449,7 +1349,7 @@ async def cb_profile_stickers(callback: CallbackQuery):
             await _send_profile_media(callback.message.chat.id, stickers[-1])
         except Exception:
             pass
-    await callback.answer()
+    await callback.answer(answer_text)
 
 
 @dp.callback_query(F.data.startswith("stk_clear:"))
@@ -1459,14 +1359,13 @@ async def cb_clear_stickers(callback: CallbackQuery):
         return
     username = callback.data.split(":")[1]
     clear_profile_stickers(username)
-    await callback.answer("Стикеры очищены!")
-    await cb_profile_stickers(callback)
+    await cb_profile_stickers(callback, answer_text="Стикеры очищены!")
 
 
 # --- Управление триггерами цели ---
 
 @dp.callback_query(F.data.startswith("prof_triggers:"))
-async def cb_profile_triggers(callback: CallbackQuery):
+async def cb_profile_triggers(callback: CallbackQuery, answer_text: str = ""):
     if not is_admin(callback.from_user):
         await callback.answer("⛔ Доступ запрещён", show_alert=True)
         return
@@ -1489,7 +1388,7 @@ async def cb_profile_triggers(callback: CallbackQuery):
         await callback.message.edit_text(text, reply_markup=get_triggers_menu_keyboard(username))
     except Exception:
         await callback.message.answer(text, reply_markup=get_triggers_menu_keyboard(username))
-    await callback.answer()
+    await callback.answer(answer_text)
 
 
 @dp.callback_query(F.data.startswith("trg_clear:"))
@@ -1499,8 +1398,7 @@ async def cb_clear_triggers(callback: CallbackQuery):
         return
     username = callback.data.split(":")[1]
     set_profile_triggers(username, [])
-    await callback.answer("Фразы-триггеры очищены!")
-    await cb_profile_triggers(callback)
+    await cb_profile_triggers(callback, answer_text="Фразы-триггеры очищены!")
 
 
 @dp.callback_query(F.data.startswith("trg_preset_liza:"))
@@ -1510,8 +1408,7 @@ async def cb_preset_liza(callback: CallbackQuery):
         return
     username = callback.data.split(":")[1]
     set_profile_triggers(username, PRESET_LIZA)
-    await callback.answer("Установлен пресет Лизы!")
-    await cb_profile_triggers(callback)
+    await cb_profile_triggers(callback, answer_text="Установлен пресет Лизы!")
 
 
 @dp.callback_query(F.data.startswith("trg_preset_tanya:"))
@@ -1521,8 +1418,7 @@ async def cb_preset_tanya(callback: CallbackQuery):
         return
     username = callback.data.split(":")[1]
     set_profile_triggers(username, PRESET_TANYA)
-    await callback.answer("Установлен пресет Тани!")
-    await cb_profile_triggers(callback)
+    await cb_profile_triggers(callback, answer_text="Установлен пресет Тани!")
 
 
 @dp.callback_query(F.data.startswith("trg_add:"))
@@ -1944,6 +1840,7 @@ async def cb_cancel_all(callback: CallbackQuery, state: FSMContext):
         pass
 
 
+@dp.message(Command(commands=["help"]), any_state)
 @dp.message(F.text.in_({"ℹ️ Помощь", "Помощь", "help"}), any_state)
 async def cmd_help(message: types.Message, state: FSMContext):
     await state.clear()
@@ -2545,7 +2442,14 @@ def _read_spec_info(spec: str) -> tuple[str, object, str, int | float, int | flo
         st = get_player_game_stats(uid) or {}
         if field == "display_name":
             return f"Игрок #{uid} · Имя", st.get("display_name", ""), "str", 1, 120
-        bounds = {"best_score": ("Очки", 0, 999999), "max_stage": ("Макс. этап (0-12)", 0, 12), "wins_count": ("Победы", 0, 99999), "best_turns": ("Лучшие ходы", 1, 9999)}
+        bounds = {
+            "best_score": ("Очки", 0, 999999),
+            "max_stage": ("Макс. этап (0-12)", 0, 12),
+            "wins_count": ("Победы", 0, 99999),
+            "best_turns": ("Лучшие ходы", 1, 9999),
+            "endless_best_score": ("Бесконечный · рекорд очков", 0, 9999999),
+            "endless_best_wave": ("Бесконечный · лучшая волна", 0, 999),
+        }
         lbl, lo, hi = bounds.get(field, (field, 0, 999999))
         return f"{st.get('display_name', uid)} · {lbl}", st.get(field, 0), "int", lo, hi
 
@@ -2662,6 +2566,9 @@ def _write_spec_value(spec: str, new_val) -> tuple[bool, str]:
         ov.setdefault("multipliers", {})[parts[1]] = parsed
     elif kind == "st":
         ov.setdefault("settings", {})[parts[1]] = parsed
+    else:
+        # Неизвестный/опечатанный спек: ничего не пишем в game_overrides.
+        return False, "Неизвестная настройка."
 
     save_game_overrides(ov)
     return True, f"{label} -> <b>{html.escape(str(parsed))}</b>"
@@ -2713,7 +2620,7 @@ def _render_gadmin_home() -> tuple[str, InlineKeyboardMarkup]:
         ],
         [
             InlineKeyboardButton(text="🎮 Запустить в чат", callback_data="gadmin:launch_here"),
-            InlineKeyboardButton(text="⬅️ Выбор режима", callback_data="menu_mode:root"),
+            InlineKeyboardButton(text="🏠 Главная панель", callback_data="adm"),
         ],
     ])
     return text, kb
@@ -3100,6 +3007,10 @@ def _render_gadmin_player_detail(uid: int) -> tuple[str, InlineKeyboardMarkup]:
             InlineKeyboardButton(text="✏️ Имя в топе", callback_data=f"gadmin:ed:pl:{uid}:display_name"),
         ],
         [
+            InlineKeyboardButton(text=f"✏️ ♾ Очки: {endless_s:,}", callback_data=f"gadmin:ed:pl:{uid}:endless_best_score"),
+            InlineKeyboardButton(text=f"✏️ ♾ Волна: {endless_w}", callback_data=f"gadmin:ed:pl:{uid}:endless_best_wave"),
+        ],
+        [
             InlineKeyboardButton(text="🧹 Обнулить (оставить имя)", callback_data=f"gadmin:plreset:{uid}"),
             InlineKeyboardButton(text="🗑 Удалить", callback_data=f"gadmin:pldel:{uid}"),
         ],
@@ -3282,7 +3193,7 @@ def _render_gadmin_stats() -> tuple[str, InlineKeyboardMarkup]:
     funnel = [f"• {stage_names.get(k, f'Этап {k}')}: <b>{v}</b> чел." for k, v in sorted(agg["stage_counts"].items())]
     text = (
         "📊 <b>СВОДКА ИГРОВОЙ БД</b>\n\n"
-        f"👥 Всего игроков: <b>{agg['total_players']}</b>\n"
+        f"👥 Всего игроков: <b>{agg['total_players']}</b> (с забегами: <b>{agg['active_players']}</b>)\n"
         f"🎮 Всего забегов: <b>{agg['total_runs']}</b>\n"
         f"👑 Дошли до победы: <b>{agg['winners_count']}</b> (всего побед: {agg['total_wins']})\n"
         f"🏆 Абсолютный рекорд: <b>{agg['top_score']} очк.</b>\n"
@@ -3428,7 +3339,7 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
     parts = callback.data.split(":")
     action = parts[1] if len(parts) > 1 else "home"
 
-    if action not in ("ed", "broadcast", "bcast"):
+    if action not in ("ed", "broadcast", "bcast", "bcast_go", "bcast_cancel"):
         await state.clear()
 
     if action == "home":
@@ -3478,6 +3389,7 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
             ov = get_game_overrides()
             kept_settings = ov.get("settings")
             save_game_overrides({"settings": kept_settings} if kept_settings else {})
+            log_admin_action(callback.from_user.id, callback.from_user.username, "balance_reset", "все правки баланса сброшены к базовым значениям")
             text, kb = _render_gadmin_balance()
             await _edit_callback_screen(callback, f"✅ Баланс сброшен к стандартному!\n\n{text}", kb)
             await callback.answer("Баланс сброшен!")
@@ -3603,10 +3515,29 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
 
     if action == "plreset":
         uid = int(parts[2])
+        p = get_player_game_stats(uid) or {}
+        nm = p.get("display_name") or f"id:{uid}"
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="✅ Да, обнулить прогресс", callback_data=f"gadmin:plreset_ok:{uid}")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data=f"gadmin:pl:{uid}")],
+        ])
+        await _edit_callback_screen(
+            callback,
+            f"⚠️ <b>Обнулить все показатели игрока {html.escape(str(nm))}</b> (<code>{uid}</code>)?\n\n"
+            "Будут стёрты: очки, макс. этап, победы, забеги, урон, рекорды бесконечного режима.\n"
+            "✅ Имя и @username останутся в таблице лидеров.",
+            kb,
+        )
+        await callback.answer()
+        return
+
+    if action == "plreset_ok":
+        uid = int(parts[2])
         admin_reset_single_player_keep_name(uid)
+        log_admin_action(callback.from_user.id, callback.from_user.username, "reset_player", f"user_id={uid}")
         text, kb = _render_gadmin_player_detail(uid)
         await _edit_callback_screen(callback, text, kb)
-        await callback.answer("Очки игрока обнулены, имя оставлено!")
+        await callback.answer("Прогресс обнулён, имя оставлено!")
         return
 
     if action == "pldel":
@@ -3622,6 +3553,7 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
     if action == "pldelok":
         uid = int(parts[2])
         admin_delete_game_player(uid)
+        log_admin_action(callback.from_user.id, callback.from_user.username, "delete_player", f"user_id={uid}")
         text, kb = _render_gadmin_players(0)
         await _edit_callback_screen(callback, text, kb)
         await callback.answer("Игрок удалён из БД!")
@@ -3635,6 +3567,7 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
 
     if action == "reset_confirm":
         count = reset_all_game_scores_keep_names()
+        log_admin_action(callback.from_user.id, callback.from_user.username, "reset_all_scores", f"players reset: {count}")
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🏆 Посмотреть таблицу лидеров", callback_data="gadmin:players:0")],
             [InlineKeyboardButton(text="⬅️ Админ-панель игры", callback_data="gadmin:home")],
@@ -3687,7 +3620,23 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
         return
 
     if action == "tester_clr":
+        st = get_admin_settings()
+        n = len(st.get("maintenance_testers") or [])
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=f"✅ Да, убрать всех ({n})", callback_data="gadmin:tester_clr_ok")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="gadmin:testers:0")],
+        ])
+        await _edit_callback_screen(
+            callback,
+            f"⚠️ <b>Убрать ВСЕХ тестеров ({n})?</b>\n\nВо время техработ запускать игру смогут только вы.",
+            kb,
+        )
+        await callback.answer()
+        return
+
+    if action == "tester_clr_ok":
         _save_maintenance_testers([])
+        log_admin_action(callback.from_user.id, callback.from_user.username, "testers_clear", "список тестеров очищен")
         text, kb = _render_gadmin_testers(0)
         await _edit_callback_screen(callback, text, kb)
         await callback.answer("Список тестеров очищен!")
@@ -3720,6 +3669,11 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
         elif flag == "freeze":
             st["freeze_leaderboard"] = not bool(st.get("freeze_leaderboard", False))
         save_game_overrides(ov)
+        log_admin_action(
+            callback.from_user.id, callback.from_user.username,
+            "maintenance" if flag == "maint" else "freeze",
+            f"{flag}: {'on' if (flag == 'maint' and st.get('maintenance') or flag == 'freeze' and st.get('freeze_leaderboard')) else 'off'}",
+        )
         text, kb = _render_gadmin_settings()
         await _edit_callback_screen(callback, text, kb)
         await callback.answer("Настройка переключена!")
@@ -3770,6 +3724,7 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
     if action == "raid_reset_ok":
         eid = parts[2] if len(parts) > 2 and parts[2] in RAID_EVENTS else get_active_event_id()
         reset_raid_event(eid)
+        log_admin_action(callback.from_user.id, callback.from_user.username, "raid_reset", f"event={eid}")
         text, kb = _render_gadmin_raid(eid)
         await _edit_callback_screen(callback, text, kb)
         await callback.answer("Ивент сброшен в БД!")
@@ -3783,6 +3738,7 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
             [InlineKeyboardButton(text=f"📣 В ЛС ({dm_cnt}) + Попап в игре", callback_data="gadmin:bcast:dm")],
             [InlineKeyboardButton(text=f"💬 В ЛС + Группы ({grp_cnt}) + Попап", callback_data="gadmin:bcast:all")],
             [InlineKeyboardButton(text=f"📢 Только в группы ({grp_cnt}) + Попап", callback_data="gadmin:bcast:grp")],
+            [InlineKeyboardButton(text="🎮 Только попап в игре (без сообщений)", callback_data="gadmin:bcast:note")],
             [InlineKeyboardButton(text="⬅️ Назад", callback_data="gadmin:home")],
         ])
         await _edit_callback_screen(
@@ -3790,7 +3746,8 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
             "📣 <b>Рассылка об обновлении</b>\n\n"
             f"Игроков в БД: <b>{dm_cnt}</b> (без ЛС с ботом: <b>{blocked_cnt}</b>)\n"
             f"Групповых чатов: <b>{grp_cnt}</b>\n\n"
-            "💡 Текст рассылки <b>автоматически</b> покажется в окне «Что нового» внутри самой игры — его увидят даже те, у кого закрыта личка!",
+            "💡 Текст рассылки <b>автоматически</b> покажется в окне «Что нового» внутри самой игры — его увидят даже те, у кого закрыта личка!\n"
+            "🔒 Сначала будет показан предпросмотр и запрошено подтверждение.",
             kb,
         )
         await callback.answer()
@@ -3798,16 +3755,77 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
 
     if action == "bcast":
         bmode = parts[2] if len(parts) > 2 else "all"
+        if bmode not in ("dm", "grp", "all", "note"):
+            bmode = "all"
         await state.set_state(GameAdminFlow.waiting_for_value)
         await state.update_data(spec=f"broadcast:{bmode}", back="gadmin:home")
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="gadmin:home")]])
-        mode_lbl = {"dm": "в ЛС + попап в игре", "grp": "в группы + попап в игре", "all": "в ЛС, группы + попап в игре"}.get(bmode, bmode)
+        mode_lbl = {
+            "dm": "в ЛС + попап в игре",
+            "grp": "в группы + попап в игре",
+            "all": "в ЛС, группы + попап в игре",
+            "note": "только попап в игре, без сообщений",
+        }.get(bmode, bmode)
         await callback.message.answer(
             f"📣 <b>Рассылка ({mode_lbl})</b>\n\n"
             "Отправьте текст сообщения об обновлении (можно с HTML-тегами, или <code>отмена</code>):",
             reply_markup=kb,
         )
         await callback.answer()
+        return
+
+    if action == "bcast_cancel":
+        await state.clear()
+        text, kb = _render_gadmin_by_cb("gadmin:home")
+        await _edit_callback_screen(callback, "Рассылка отменена.\n\n" + text, kb)
+        await callback.answer("Рассылка отменена")
+        return
+
+    if action == "bcast_go":
+        fdata = await state.get_data()
+        raw_text = fdata.get("bcast_text") or ""
+        bmode = fdata.get("bcast_mode") or "dm"
+        await state.clear()
+        if not raw_text:
+            await callback.answer("Текст рассылки не найден — начните заново", show_alert=True)
+            return
+
+        # Сохраняем текст как патч-ноут в игру, чтобы 100% игроков увидели попап при входе
+        ov = get_game_overrides()
+        clean_note = re.sub(r"<[^>]+>", "", raw_text).strip()
+        ov.setdefault("settings", {})["patch_note_id"] = str(int(time.time()))
+        ov["settings"]["patch_note_text"] = clean_note
+        save_game_overrides(ov)
+
+        if bmode == "note":
+            log_admin_action(callback.from_user.id, callback.from_user.username, "broadcast_note", f"len={len(clean_note)}")
+            text, kb = _render_gadmin_by_cb("gadmin:home")
+            await _edit_callback_screen(
+                callback,
+                "🎮 <b>Попап «Что нового» обновлён!</b>\nСообщения никому не отправлялись.\n\n" + text,
+                kb,
+            )
+            await callback.answer("Попап обновлён!")
+            return
+
+        # Сначала освобождаем callback (Telegram ограничивает время ответа),
+        # прогресс и итог показываем редактированием сообщения.
+        await callback.answer("Рассылка запущена!")
+        dm_sent, dm_failed, grp_sent, grp_failed, plain_fallback = await _run_broadcast_send(callback.message, raw_text, bmode)
+        log_admin_action(
+            callback.from_user.id, callback.from_user.username, "broadcast",
+            f"mode={bmode} dm_ok={dm_sent} dm_fail={dm_failed} grp_ok={grp_sent} grp_fail={grp_failed}",
+        )
+        note = " (без HTML-разметки)" if plain_fallback else ""
+        text, kb = _render_gadmin_by_cb("gadmin:home")
+        await _edit_callback_screen(
+            callback,
+            f"📣 <b>Рассылка завершена!</b>{note}\n"
+            f"• ЛС: доставлено <b>{dm_sent}</b> · не дошло (закрыта ЛС/блок) <b>{dm_failed}</b>\n"
+            f"• Группы: отправлено <b>{grp_sent}</b> · ошибок <b>{grp_failed}</b>\n"
+            f"• Попап «Что нового» внутри игры: <b>включён для всех!</b>\n\n{text}",
+            kb,
+        )
         return
 
     if action == "raid_reset":
@@ -3868,7 +3886,10 @@ def _render_gadmin_raid(event_id: str | None = None) -> tuple[str, InlineKeyboar
             lines.append(f"{p['rank']}. {html.escape(p['display_name'])} — <b>{p['best_run_damage']:,}</b> (кентов: {p['kents_killed']})")
             rows_kb.append([InlineKeyboardButton(text=f"✏️ Урон {p['display_name'][:14]} ({p['best_run_damage']})", callback_data=f"gadmin:ed:raiddmg:{eid}:{p['user_id']}")])
     rows_kb.append([InlineKeyboardButton(text=f"🧹 Сбросить «{ev['boss_name']}» в БД", callback_data=f"gadmin:raid_reset:{eid}")])
-    rows_kb.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="gadmin:home")])
+    rows_kb.append([
+        InlineKeyboardButton(text="⚔️ Все ивенты", callback_data="adm:events"),
+        InlineKeyboardButton(text="⬅️ Админ-панель", callback_data="gadmin:home"),
+    ])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows_kb)
 
 
@@ -3906,6 +3927,83 @@ def _render_gadmin_by_cb(cb_str: str) -> tuple[str, InlineKeyboardMarkup]:
 
 
 @dp.message(GameAdminFlow.waiting_for_value, F.text)
+async def _run_broadcast_send(status_msg: types.Message, text_raw: str, bmode: str) -> tuple[int, int, int, int, bool]:
+    """Отправляет рассылку, редактируя status_msg прогрессом.
+
+    Возвращает (dm_ok, dm_fail, grp_ok, grp_fail, plain_fallback).
+    Учитывает TelegramRetryAfter, недоступные ЛС (заносит в чёрный список) и
+    сообщения, которые не прошли HTML-валидацию (повторяет без разметки).
+    """
+    dm_sent, dm_failed, grp_sent, grp_failed = 0, 0, 0, 0
+    plain_fallback = False
+
+    async def _send_one(chat_target: int, with_markup: bool = False) -> tuple[bool, bool]:
+        """Возвращает (ok, is_dm_unreachable)."""
+        nonlocal plain_fallback
+        for attempt in range(2):
+            kwargs = {"parse_mode": None} if plain_fallback else {}
+            if with_markup:
+                kwargs["reply_markup"] = build_game_reply_markup()
+            try:
+                await bot.send_message(chat_target, text_raw, **kwargs)
+                return True, False
+            except TelegramRetryAfter as e:
+                if attempt == 0:
+                    await asyncio.sleep(float(getattr(e, "retry_after", 1)) + 0.5)
+                    continue
+                return False, False
+            except TelegramBadRequest as e:
+                err_l = str(e).lower()
+                if not plain_fallback and "parse entities" in err_l:
+                    plain_fallback = True
+                    continue
+                return False, ("chat not found" in err_l)
+            except Exception as e:
+                err_l = str(e).lower()
+                unreach = any(k in err_l for k in ("can't initiate", "forbidden", "blocked", "deactivated"))
+                return False, unreach
+        return False, False
+
+    async def _progress(done_txt: str):
+        try:
+            await status_msg.edit_text(done_txt)
+        except Exception:
+            pass
+
+    uids = get_all_game_player_ids() if bmode in ("dm", "all") else []
+    if uids:
+        blocked_set = get_dm_blocked_uids()
+        total_dm = len(uids)
+        for idx, uid in enumerate(uids, 1):
+            ok_s, unreach = await _send_one(uid, with_markup=False)
+            if ok_s:
+                dm_sent += 1
+                blocked_set.discard(uid)
+            else:
+                dm_failed += 1
+                if unreach:
+                    blocked_set.add(uid)
+            await asyncio.sleep(0.05)
+            if idx % 25 == 0:
+                await _progress(f"📣 Рассылка… ЛС {idx}/{total_dm} (✅ {dm_sent} · ⚠️ {dm_failed})")
+        set_dm_blocked_uids(blocked_set)
+
+    gids = get_all_group_chat_ids() if bmode in ("grp", "all") else []
+    if gids:
+        total_grp = len(gids)
+        for idx, gid in enumerate(gids, 1):
+            ok_g, _ = await _send_one(gid, with_markup=True)
+            if ok_g:
+                grp_sent += 1
+            else:
+                grp_failed += 1
+            await asyncio.sleep(0.05)
+            if idx % 10 == 0:
+                await _progress(f"📣 Рассылка… группы {idx}/{total_grp} (✅ {grp_sent} · ⚠️ {grp_failed})")
+
+    return dm_sent, dm_failed, grp_sent, grp_failed, plain_fallback
+
+
 async def process_game_admin_value(message: types.Message, state: FSMContext):
     if not is_admin(message.from_user):
         await state.clear()
@@ -3982,81 +4080,48 @@ async def process_game_admin_value(message: types.Message, state: FSMContext):
         return
 
     if spec == "broadcast" or spec.startswith("broadcast:"):
-        await state.clear()
         if not raw:
+            await state.clear()
             text, kb = _render_gadmin_by_cb(back)
             await message.reply(f"Пустой текст.\n\n{text}", reply_markup=kb)
             return
         bmode = spec.split(":", 1)[1] if ":" in spec else "dm"
+        if bmode not in ("dm", "grp", "all", "note"):
+            bmode = "dm"
 
-        # Сохраняем текст как патч-ноут в игру, чтобы 100% игроков увидели попап при входе
-        ov = get_game_overrides()
-        clean_note = re.sub(r"<[^>]+>", "", raw).strip()
-        ov.setdefault("settings", {})["patch_note_id"] = str(int(time.time()))
-        ov["settings"]["patch_note_text"] = clean_note
-        save_game_overrides(ov)
-
-        dm_sent, dm_failed, grp_sent, grp_failed = 0, 0, 0, 0
-        plain_fallback = False
-
-        async def _send_one(chat_target: int, with_markup: bool = False) -> tuple[bool, bool]:
-            """Возвращает (ok, is_dm_unreachable)."""
-            nonlocal plain_fallback
-            for attempt in range(2):
-                kwargs = {"parse_mode": None} if plain_fallback else {}
-                if with_markup:
-                    kwargs["reply_markup"] = build_game_reply_markup()
-                try:
-                    await bot.send_message(chat_target, raw, **kwargs)
-                    return True, False
-                except TelegramRetryAfter as e:
-                    if attempt == 0:
-                        await asyncio.sleep(float(getattr(e, "retry_after", 1)) + 0.5)
-                        continue
-                    return False, False
-                except TelegramBadRequest as e:
-                    err_l = str(e).lower()
-                    if not plain_fallback and "parse entities" in err_l:
-                        plain_fallback = True
-                        continue
-                    return False, ("chat not found" in err_l)
-                except Exception as e:
-                    err_l = str(e).lower()
-                    unreach = any(k in err_l for k in ("can't initiate", "forbidden", "blocked", "deactivated"))
-                    return False, unreach
-            return False, False
-
-        uids = get_all_game_player_ids() if bmode in ("dm", "all") else []
-        if uids:
-            blocked_set = get_dm_blocked_uids()
-            for uid in uids:
-                ok_s, unreach = await _send_one(uid, with_markup=False)
-                if ok_s:
-                    dm_sent += 1
-                    blocked_set.discard(uid)
-                else:
-                    dm_failed += 1
-                    if unreach:
-                        blocked_set.add(uid)
-                await asyncio.sleep(0.05)
-            set_dm_blocked_uids(blocked_set)
-
-        gids = get_all_group_chat_ids() if bmode in ("grp", "all") else []
-        for gid in gids:
-            ok_g, _ = await _send_one(gid, with_markup=True)
-            if ok_g:
-                grp_sent += 1
-            else:
-                grp_failed += 1
-            await asyncio.sleep(0.05)
-
-        note = " (без HTML-разметки)" if plain_fallback else ""
-        text, kb = _render_gadmin_by_cb(back)
+        # НЕ отправляем сразу: показываем предпросмотр и ждём подтверждения.
+        # FSM остаётся активным — текст и режим лежат в bcast_text / bcast_mode.
+        await state.update_data(bcast_text=raw, bcast_mode=bmode)
+        mode_lbl = {
+            "dm": "в ЛС + попап в игре",
+            "grp": "в группы + попап в игре",
+            "all": "в ЛС, группы + попап в игре",
+            "note": "только попап в игре, без сообщений",
+        }.get(bmode, bmode)
+        dm_cnt = len(get_all_game_player_ids()) if bmode in ("dm", "all") else 0
+        grp_cnt = len(get_all_group_chat_ids()) if bmode in ("grp", "all") else 0
+        blocked_cnt = len(get_dm_blocked_uids()) if dm_cnt else 0
+        recipients = {
+            "dm": f"ЛС: <b>{dm_cnt}</b>",
+            "grp": f"группы: <b>{grp_cnt}</b>",
+            "all": f"ЛС: <b>{dm_cnt}</b> · группы: <b>{grp_cnt}</b>",
+            "note": "сообщения никому не отправляются",
+        }.get(bmode, bmode)
+        blocked_note = f" (недоступных ЛС: <b>{blocked_cnt}</b>)" if dm_cnt else ""
+        preview_plain = html.escape(re.sub(r"<[^>]+>", "", raw))[:600]
+        if len(raw) > 600:
+            preview_plain += "…"
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=f"✅ Отправить ({'попап' if bmode == 'note' else mode_lbl.split(' +')[0]})", callback_data="gadmin:bcast_go")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="gadmin:bcast_cancel")],
+        ])
         await message.reply(
-            f"📣 <b>Рассылка завершена!</b>{note}\n"
-            f"• ЛС: доставлено <b>{dm_sent}</b> · не дошло (закрыта ЛС/блок) <b>{dm_failed}</b>\n"
-            f"• Группы: отправлено <b>{grp_sent}</b> · ошибок <b>{grp_failed}</b>\n"
-            f"• Попап «Что нового» внутри игры: <b>включён для всех!</b>\n\n{text}",
+            "📣 <b>ПРЕДПРОСМОТР РАССЫЛКИ</b>\n"
+            f"Режим: <b>{mode_lbl}</b>\n"
+            f"Получатели: {recipients}{blocked_note}\n"
+            "🎮 Попап «Что нового» внутри игры будет обновлён для всех игроков.\n\n"
+            f"📝 Текст (HTML-теги убраны из превью):\n<i>{preview_plain}</i>\n\n"
+            "Отправить?",
             reply_markup=kb,
         )
         return

@@ -392,7 +392,11 @@ for (const mf of ['state_vfx.js', 'story_dossier.js', 'deck.js', 'raid.js', 'bat
     state.enemySummons = [];
     state.hero.block = 0; state.hero.hp = 100;
     state.hero.evadeTurns = 0;
+    state.hero.vulnerableTurns = 0;
     state.boss.atkBonus = 0; state.boss.tempAtkBonus = 0; state.boss.penalty = 0;
+    state.boss.weakTurns = 0; state.boss.frostTurns = 0;
+    // Deteministic hit: kill evade talent and debuff leftovers from earlier stages
+    META.talents.computed_stats = { atk_pct: 0, evade_chance: 0 };
     spawnEnemySummon({ id: 'tmp_hitter', name: 'H', atk: 4, hp: 5, tags: [] });
     attackWithEnemySummons();
     out.heroAfterEnemyHit = state.hero.hp;
@@ -1730,10 +1734,36 @@ try:
     orig_send = bot_main.bot.send_message
     bot_main.bot.send_message = mock_send
     try:
-        bcast_state = SimpleNamespace(get_data=AsyncMock(return_value={"spec": "broadcast:all", "back": "gadmin:home"}), clear=AsyncMock())
+        # Шаг 1: текст рассылки показывает ПРЕДПРОСМОТР и ждёт подтверждения (никто не получает сообщения)
+        bcast_state = SimpleNamespace(
+            get_data=AsyncMock(return_value={"spec": "broadcast:all", "back": "gadmin:home"}),
+            update_data=AsyncMock(),
+            clear=AsyncMock(),
+        )
         bcast_msg = SimpleNamespace(from_user=admin_user, text="Обнова v2: урон <bad> всех!", reply=AsyncMock())
         asyncio.run(bot_main.process_game_admin_value(bcast_msg, bcast_state))
-        reply_txt = bcast_msg.reply.await_args.args[0]
+        preview_txt = bcast_msg.reply.await_args.args[0]
+        assert "ПРЕДПРОСМОТР" in preview_txt, f"Expected broadcast preview, got: {preview_txt}"
+        assert not sent_calls, "Broadcast must not send anything before confirmation"
+        bcast_state.update_data.assert_awaited_once()
+        upd_kwargs = bcast_state.update_data.await_args.kwargs
+        assert upd_kwargs.get("bcast_mode") == "all" and "Обнова v2" in upd_kwargs.get("bcast_text", "")
+
+        # Шаг 2: подтверждение (gadmin:bcast_go) запускает отправку с прогрессом
+        bcast_cb = SimpleNamespace(
+            data="gadmin:bcast_go",
+            from_user=admin_user,
+            message=SimpleNamespace(edit_text=AsyncMock()),
+            answer=AsyncMock(),
+        )
+        bcast_state2 = SimpleNamespace(
+            get_data=AsyncMock(return_value={"bcast_text": "Обнова v2: урон <bad> всех!", "bcast_mode": "all"}),
+            clear=AsyncMock(),
+        )
+        asyncio.run(bot_main.cb_game_admin(bcast_cb, bcast_state2))
+        reply_txt = "".join(
+            str(c.args[0]) for c in bcast_cb.message.edit_text.await_args_list if c.args
+        )
         assert "доставлено <b>3</b>" in reply_txt and "<b>1</b>" in reply_txt, f"Unexpected broadcast report: {reply_txt}"
         assert "Группы: отправлено <b>1</b>" in reply_txt, f"Expected group send count in report: {reply_txt}"
         assert any(c[0] == -100999111 and c[3] is True for c in sent_calls), "Expected group broadcast with game reply markup"
