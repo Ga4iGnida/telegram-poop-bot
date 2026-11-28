@@ -328,9 +328,26 @@ def _fmt(n) -> str:
     return f"{int(n or 0):,}"
 
 
+def db_identity() -> str:
+    """Короткий идентификатор целевой БД без секретов: диалект + хост/файл.
+
+    Нужен, чтобы отличать инстансы (локальный SQLite от продового Neon):
+    если сброс ушёл в одну БД, а экран смотрится из другой — это видно сразу.
+    """
+    if is_postgres():
+        m = re.search(r"@([^/:?]+)", os.getenv("DATABASE_URL", ""))
+        return f"PostgreSQL · {m.group(1) if m else 'postgres'}"
+    try:
+        from database import DB_PATH as _dbp
+        name = os.path.basename(str(_dbp)) or "history.db"
+    except Exception:
+        name = "history.db"
+    return f"SQLite · {name}"
+
+
 def _db_status() -> tuple[str, bool]:
-    """Тип и живость подключения к БД. Никаких секретов."""
-    dialect = "PostgreSQL" if is_postgres() else "SQLite"
+    """Тип, идентификатор и живость подключения к БД. Никаких секретов."""
+    dialect = db_identity()
     try:
         _db_run("SELECT 1;", "SELECT 1;", fetch=True)
         return f"{dialect} · 🟢 отвечает", True
@@ -520,6 +537,7 @@ def render_errors() -> tuple[str, InlineKeyboardMarkup]:
 _ACTION_RU = {
     "owner_claim": "назначен владелец",
     "reset_all_scores": "обнуление рейтинга всех игроков",
+    "wipe_all_players": "ПОЛНЫЙ сброс прогресса игроков (очки + мета)",
     "reset_player": "обнуление прогресса игрока",
     "delete_player": "удаление игрока",
     "balance_reset": "сброс баланса к базовым значениям",

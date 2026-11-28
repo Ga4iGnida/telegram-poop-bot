@@ -89,6 +89,7 @@ from database import (
     get_game_overrides,
     save_game_overrides,
     reset_all_game_scores_keep_names,
+    reset_all_player_progress_keep_names,
     admin_reset_single_player_keep_name,
     admin_delete_game_player,
     admin_update_player_score,
@@ -2631,6 +2632,7 @@ def _render_gadmin_balance() -> tuple[str, InlineKeyboardMarkup]:
     diffs = summarize_game_overrides(ov)
     text = (
         "⚙️ <b>РЕДАКТОР БАЛАНСА ИГРЫ В БД</b>\n\n"
+        f"🗄 БД: <b>{admin_panel.db_identity()}</b>\n"
         f"Активных правок: <b>{len(diffs)}</b>.\n"
         "Все изменения сохраняются в БД (<code>settings</code>) и <b>сразу действуют</b> в игре при следующем входе!"
     )
@@ -3212,8 +3214,10 @@ def _render_gadmin_stats() -> tuple[str, InlineKeyboardMarkup]:
 
 def _render_gadmin_reset_scores_prompt() -> tuple[str, InlineKeyboardMarkup]:
     agg = get_game_aggregate_stats()
+    meta_agg = get_meta_aggregate_stats()
     text = (
         "🧹 <b>ОБНУЛЕНИЕ РЕЙТИНГА (С СОХРАНЕНИЕМ ИМЁН)</b>\n\n"
+        f"🗄 БД: <b>{admin_panel.db_identity()}</b>\n"
         f"Сейчас в таблице лидеров: <b>{agg['total_players']}</b> игроков.\n\n"
         "При подтверждении у ВСЕХ игроков обнулятся:\n"
         "• очки (<code>best_score = 0</code>)\n"
@@ -3223,7 +3227,31 @@ def _render_gadmin_reset_scores_prompt() -> tuple[str, InlineKeyboardMarkup]:
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="✅ Да, обнулить всем (имена оставить)", callback_data="gadmin:reset_confirm")],
+        [InlineKeyboardButton(text="💣 Полный сброс: очки + мета (уровни, Тугрики)", callback_data="gadmin:wipe_prompt")],
         [InlineKeyboardButton(text="❌ Отмена", callback_data="gadmin:home")],
+    ])
+    return text, kb
+
+
+def _render_gadmin_wipe_prompt() -> tuple[str, InlineKeyboardMarkup]:
+    agg = get_game_aggregate_stats()
+    meta_agg = get_meta_aggregate_stats()
+    text = (
+        "💣 <b>ПОЛНЫЙ СБРОС ПРОГРЕССА ВСЕХ ИГРОКОВ</b>\n\n"
+        f"🗄 БД: <b>{admin_panel.db_identity()}</b>\n"
+        f"Игроков в БД: <b>{agg['total_players']}</b> · мета-профилей: <b>{meta_agg['meta_players']}</b> · "
+        f"Тугриков в экономике: <b>{meta_agg['total_tugriki']:,}</b>\n\n"
+        "Будет стёрто у <b>ВСЕХ</b> игроков:\n"
+        "• очки, этапы, победы, забеги, урон, рекорды бесконечного\n"
+        "• 💎 уровень и XP, 🪙 все Тугрики, SP/AP и бонусы\n"
+        "• 🦸 открытые герои, 🃏 карты и их уровни, 👯 подруги\n"
+        "• 🎨 косметика, 🏆 достижения, пити, кейсы, колоды, сейвы\n\n"
+        "✅ Останутся только имена и Telegram ID с нулями в топе.\n"
+        "⚠️ <b>Действие необратимо. Тугрики и прогресс не восстановить!</b>"
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="💣 Да, стереть прогресс ВСЕМ игрокам", callback_data="gadmin:wipe_ok")],
+        [InlineKeyboardButton(text="❌ Отмена", callback_data="gadmin:players:0")],
     ])
     return text, kb
 
@@ -3568,17 +3596,48 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
     if action == "reset_confirm":
         count = reset_all_game_scores_keep_names()
         log_admin_action(callback.from_user.id, callback.from_user.username, "reset_all_scores", f"players reset: {count}")
+        agg_after = get_game_aggregate_stats()
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🏆 Посмотреть таблицу лидеров", callback_data="gadmin:players:0")],
             [InlineKeyboardButton(text="⬅️ Админ-панель игры", callback_data="gadmin:home")],
         ])
         await _edit_callback_screen(
             callback,
-            f"✅ <b>Рейтинг обнулён у {count} игроков!</b>\n\n"
-            "Все имена и <code>@username</code> сохранены в таблице с результатом <b>0 очк.</b>",
+            f"✅ <b>Рейтинг обнулён у {count} игроков!</b> · 🗄 {admin_panel.db_identity()}\n\n"
+            f"Проверка: макс. счёт в БД сейчас <b>{agg_after['top_score']}</b>, забегов <b>{agg_after['total_runs']}</b>.\n"
+            "Все имена и <code>@username</code> сохранены в таблице с результатом <b>0 очк.</b>\n\n"
+            "💡 Если в игре/топе всё ещё старые цифры — вы смотрите в другую БД (сравните хост в 🧰 Инструменты).",
             kb,
         )
         await callback.answer(f"Обнулено игроков: {count}", show_alert=True)
+        return
+
+    if action == "wipe_prompt":
+        text, kb = _render_gadmin_wipe_prompt()
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer()
+        return
+
+    if action == "wipe_ok":
+        count = reset_all_player_progress_keep_names()
+        log_admin_action(callback.from_user.id, callback.from_user.username, "wipe_all_players", f"players fully wiped: {count}")
+        agg_after = get_game_aggregate_stats()
+        meta_after = get_meta_aggregate_stats()
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🏆 Посмотреть таблицу лидеров", callback_data="gadmin:players:0")],
+            [InlineKeyboardButton(text="⬅️ Админ-панель игры", callback_data="gadmin:home")],
+        ])
+        await _edit_callback_screen(
+            callback,
+            f"💣 <b>Полный сброс выполнен!</b> · 🗄 {admin_panel.db_identity()}\n\n"
+            f"Затронуто игроков: <b>{count}</b>\n"
+            f"Проверка: макс. счёт <b>{agg_after['top_score']}</b> · мета-профилей <b>{meta_after['meta_players']}</b> · "
+            f"Тугриков в экономике <b>{meta_after['total_tugriki']:,}</b>\n\n"
+            "Имена и Telegram ID сохранены с нулями. Мета-профили пересоздадутся при первом входе игроков.\n"
+            "💡 Если в игре всё ещё старый прогресс — вы смотрите в другую БД (см. 🧰 Инструменты).",
+            kb,
+        )
+        await callback.answer(f"Стерто игроков: {count}", show_alert=True)
         return
 
     if action == "settings":
@@ -3725,8 +3784,16 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
         eid = parts[2] if len(parts) > 2 and parts[2] in RAID_EVENTS else get_active_event_id()
         reset_raid_event(eid)
         log_admin_action(callback.from_user.id, callback.from_user.username, "raid_reset", f"event={eid}")
+        ev_after = get_raid_event(eid)
+        solo_after = get_event_solo_stats(eid)
         text, kb = _render_gadmin_raid(eid)
-        await _edit_callback_screen(callback, text, kb)
+        await _edit_callback_screen(
+            callback,
+            f"✅ <b>Ивент сброшен в БД!</b> · 🗄 {admin_panel.db_identity()}\n\n"
+            f"Проверка: HP «{html.escape(ev_after['boss_name'])}» сейчас <b>{ev_after['current_hp']:,}/{ev_after['max_hp']:,}</b>, "
+            f"участников <b>{solo_after['players']}</b>.\n\n{text}",
+            kb,
+        )
         await callback.answer("Ивент сброшен в БД!")
         return
 
@@ -3851,7 +3918,7 @@ def _render_gadmin_raid(event_id: str | None = None) -> tuple[str, InlineKeyboar
     pct = round((ev["current_hp"] / max(1, ev["max_hp"])) * 100, 1)
     is_current = (eid == active_eid)
     lines = [
-        f"⚔️ <b>УПРАВЛЕНИЕ ИВЕНТАМИ</b>",
+        f"⚔️ <b>УПРАВЛЕНИЕ ИВЕНТАМИ</b> · 🗄 {admin_panel.db_identity()}",
         f"🎯 <b>Сейчас актуальный:</b> {html.escape(active_ev['title'])} (<code>{active_eid}</code>)\n",
         f"📌 <b>Выбран:</b> «{html.escape(ev['title'])}» {'✅ (актуален)' if is_current else ''}",
         f"Босс: <b>{html.escape(ev['boss_name'])}</b> · Статус: <b>{st_lbl}</b>",
@@ -4131,6 +4198,14 @@ async def process_game_admin_value(message: types.Message, state: FSMContext):
     except ValueError:
         await message.reply("⚠️ Введите корректное число (или /cancel для отмены).")
         return
+    except Exception as e:
+        # Ошибка БД не должна исчезать в тишину: показываем её админу и пишем в лог.
+        logging.exception(f"FSM write failed for spec {spec}: {e}")
+        await message.reply(
+            f"⚠️ <b>Не удалось сохранить в БД:</b> {html.escape(str(type(e).__name__))}.\n"
+            f"🗄 {admin_panel.db_identity()} · Попробуйте ещё раз; если повторится — проверьте подключение к БД.",
+        )
+        return
 
     if not ok:
         await message.reply(f"⚠️ {summary}")
@@ -4279,6 +4354,7 @@ async def main():
 
     logging.info(f"Бот запущен: @{bot_info.username} ({bot_info.first_name})")
     logging.info(f"Владелец: {admin['username'] or admin['id']}")
+    logging.info(f"🗄 БД этого инстанса: {admin_panel.db_identity()}")
     logging.info(f"Загружено целей: {len(profiles)} ({', '.join(profiles.keys())})")
 
     port = int(os.getenv("PORT", 8080))

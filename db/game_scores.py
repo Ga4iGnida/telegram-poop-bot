@@ -310,6 +310,31 @@ def reset_all_game_scores_keep_names() -> int:
     return total
 
 
+# Мета-таблицы полного сброса (фиксированный whitelist, без пользовательского ввода).
+# Рейд-таблицы сюда НЕ входят: их чистит reset_raid_event, чтобы соло-награды
+# не выдавались повторно (completions_count — барьер повторной выплаты).
+_PLAYER_META_WIPE_TABLES = (
+    "player_meta", "player_talents", "player_cards", "player_allies",
+    "player_achievements", "player_gacha_pity", "player_daily_shop",
+    "player_decks", "game_saves",
+)
+
+
+def reset_all_player_progress_keep_names() -> int:
+    """Полный сброс прогресса ВСЕХ игроков с сохранением имён в таблице лидеров.
+
+    Обнуляет: очки, этапы, победы, забеги, урон, рекорды бесконечного режима
+    (game_scores) и удаляет мета-прогресс: уровень, XP, Тугрики, SP/AP,
+    открытых героев, карты, подруг, косметику, достижения, пити, ежедневный
+    магазин, колоды и внутриигровые сейвы. Мета-профили пересоздаются с нуля
+    при следующем входе игрока. Возвращает число затронутых игроков.
+    """
+    total = reset_all_game_scores_keep_names()
+    for tbl in _PLAYER_META_WIPE_TABLES:
+        _db_run(f"DELETE FROM {tbl};", f"DELETE FROM {tbl};")
+    return total
+
+
 def admin_reset_single_player_keep_name(user_id: int) -> dict | None:
     """Обнуляет показатели одного игрока, сохраняя его имя в таблице лидеров."""
     _db_run(

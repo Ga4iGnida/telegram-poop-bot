@@ -8,6 +8,8 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
+from game_data.cards import CARDS
+
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -235,6 +237,58 @@ def test_dashboard_maintenance_alert(isolated_db):
     db.save_game_overrides(ov)
     text, kb = ap.render_admin_home()
     assert "ВНИМАНИЕ" not in text
+
+
+def test_wipe_all_players_full_progress(isolated_db):
+    """Полный сброс: очки + мета (уровень, Тугрики, SP, герои, карты, подруги, ачивки)."""
+    uid = 888001
+    db.submit_game_run(uid, "wiper", "Вайпер", 2500, 9, True, 22, 700, mode="endless", endless_wave=11)
+    db.get_or_create_meta_profile(uid)
+    db.admin_update_meta(uid, "tugriki", 5400)
+    db.admin_update_meta(uid, "level", 17)
+    db.admin_meta_action(uid, "all_heroes")
+    db.admin_meta_action(uid, "cards_10")
+
+    mp_before = db.get_or_create_meta_profile(uid)
+    assert int(mp_before["tugriki"]) == 5400 and int(mp_before["level"]) == 17
+    assert len(db.get_player_cards(uid)) > 0
+
+    wiped = db.reset_all_player_progress_keep_names()
+    assert wiped >= 1
+
+    st = db.get_player_game_stats(uid)
+    assert st is not None and st["display_name"] == "Вайпер"  # имя осталось
+    assert st["best_score"] == 0 and st["total_runs"] == 0 and st["endless_best_wave"] == 0
+
+    mp_after = db.get_or_create_meta_profile(uid)
+    assert int(mp_after["tugriki"]) == 0 and int(mp_after["level"]) == 1
+    assert list(mp_after["unlocked_heroes"]) == ["tanya"]  # стартовый герой остаётся
+    # после вайпа get_player_cards лениво выдаёт стартовую колоду Lv1 — пустой она быть не может
+    cards_after = db.get_player_cards(uid)
+    assert cards_after and all(lv == 1 for lv in cards_after.values())
+    assert all(CARDS[cid].get("starter") for cid in cards_after)
+    # союзники после вайпа тоже лениво выдаются заново на Lv1 — пустым набор быть не может
+    allies_after = db.get_player_allies(uid)
+    assert allies_after and all(a["level"] == 1 and a["xp"] == 0 for a in allies_after.values())
+
+    # Экран подтверждения полного сброса + обычный сброс показывает identity
+    text, kb = m._render_gadmin_wipe_prompt()
+    assert "ПОЛНЫЙ СБРОС" in text and "БД:" in text
+    for cb in _all_callbacks(kb):
+        assert len(cb.encode("utf-8")) <= 64
+    assert "gadmin:wipe_ok" in _all_callbacks(kb)
+
+    rtext, rkb = m._render_gadmin_reset_scores_prompt()
+    assert "БД:" in rtext
+    assert "gadmin:wipe_prompt" in _all_callbacks(rkb)
+
+
+def test_db_identity_has_no_secrets(isolated_db):
+    import admin_panel as ap
+    ident = ap.db_identity()
+    assert "@" not in ident, "Учётные данные не должны попадать в идентификатор БД"
+    assert "postgresql" not in ident and "postgres://" not in ident
+    assert ("PostgreSQL" in ident) or ("SQLite" in ident)
 
 
 def test_reactions_clear_handlers_answer_once(isolated_db, tmp_path, monkeypatch):
