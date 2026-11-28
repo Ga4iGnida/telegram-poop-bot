@@ -1778,55 +1778,88 @@ function getAllyEffectiveKit(allyId) {
   return { lv, unlockedCount, skillLv, ultUnlocked, ultLv, cdRed };
 }
 
-function openAllyModal(allyId) {
-  if (state.busy) return;
-  const al = state.allies[allyId];
+function openAllyModal(allyId, previewOnly = false) {
+  if (!previewOnly && state && state.busy) return;
+  const al = (!previewOnly && state && state.allies) ? state.allies[allyId] : { cd: 0, uses: 0, ultReady: false };
   if (!al) return;
-  if (al.cd > 0 && !al.ultReady) return;
   const ally = CONFIG.allies[allyId];
+  if (!ally) return;
   const kit = getAllyEffectiveKit(allyId);
-  const usesTxt = al.ultReady ? "УЛЬТА ГОТОВА!" : `Ур.${kit.lv} · Заряд: ${al.uses || 0}/3`;
+  const usesTxt = previewOnly
+    ? `Ур.${kit.lv} · Скиллы и условия`
+    : (al.ultReady ? "УЛЬТА ГОТОВА!" : `Ур.${kit.lv} · Заряд: ${al.uses || 0}/3`);
   $("modal-ally-title").textContent = `${ally.name} · ${usesTxt}`;
   $("modal-ally-quote").textContent = ally.quote;
 
   const container = $("modal-ally-skills");
   container.innerHTML = "";
+  let lockedBox = $("modal-ally-locked");
+  if (!lockedBox && container.parentNode && typeof document.createElement === "function") {
+    lockedBox = document.createElement("div");
+    lockedBox.id = "modal-ally-locked";
+    lockedBox.className = "ally-skills-list";
+    lockedBox.style.marginTop = "6px";
+    container.parentNode.insertBefore(lockedBox, container.nextSibling);
+  }
+  if (lockedBox) lockedBox.innerHTML = "";
 
-  if (al.ultReady && ally.ult && kit.ultUnlocked) {
+  const appendUlt = (targetEl) => {
+    if (!ally.ult || !targetEl) return;
     const u = ally.ult;
+    const uLocked = !kit.ultUnlocked;
+    const uCanUse = !previewOnly && al.ultReady && kit.ultUnlocked;
     const ubtn = document.createElement("button");
-    ubtn.className = "ally-skill-choice ally-ult-choice";
+    ubtn.className = `ally-skill-choice ally-ult-choice ${uLocked ? "is-locked" : ""}`;
+    ubtn.disabled = !uCanUse;
+    const uTag = uLocked
+      ? `УЛЬТА (ЗАКРЫТО · Откроется на Ур. 5 напарника)`
+      : uCanUse
+        ? `УЛЬТА НАПАРНИКА (Ур.${kit.ultLv}) · 1 РАЗ`
+        : `УЛЬТА (Ур.${kit.ultLv} · Заряд ${al.uses || 0}/3 применений в бою)`;
     ubtn.innerHTML = `
       <img class="ally-skill-art" src="${u.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="${escHtml(u.name)}" />
       <div class="ally-skill-text">
-        <div class="ally-ult-tag">УЛЬТА НАПАРНИКА (Ур.${kit.ultLv}) · 1 РАЗ</div>
+        <div class="ally-ult-tag">${escHtml(uTag)}</div>
         <strong>${escHtml(u.name)}</strong>
         <span>${escHtml(u.desc)}</span>
       </div>
     `;
-    ubtn.onclick = () => executeAllySkill(allyId, u.id);
-    container.appendChild(ubtn);
-  }
+    if (uCanUse) ubtn.onclick = () => executeAllySkill(allyId, u.id);
+    targetEl.appendChild(ubtn);
+  };
 
-  (ally.skills || []).slice(0, kit.unlockedCount).forEach((sk, idx) => {
+  const ultReadyNow = !previewOnly && al.ultReady && kit.ultUnlocked;
+  if (ultReadyNow) appendUlt(container);
+
+  (ally.skills || []).forEach((sk, idx) => {
+    const isUnlocked = idx < kit.unlockedCount;
+    const reqLv = idx + 1;
     const slv = kit.skillLv(idx);
     const btn = document.createElement("button");
-    btn.className = "ally-skill-choice";
-    btn.disabled = al.cd > 0;
-    const cdSuffix = al.cd > 0 ? ` (КД: ${al.cd} х.)` : "";
+    btn.className = `ally-skill-choice ${!isUnlocked ? "is-locked" : ""}`;
+    btn.disabled = previewOnly || !isUnlocked || al.cd > 0;
+    const suffix = !isUnlocked
+      ? ` [ЗАКРЫТО · Ур. ${reqLv} напарника]`
+      : ` [Ур.${slv}]${!previewOnly && al.cd > 0 ? ` (КД: ${al.cd} х.)` : ""}`;
     btn.innerHTML = `
       <img class="ally-skill-art" src="${sk.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="${escHtml(sk.name)}" />
       <div class="ally-skill-text">
-        <strong>${escHtml(sk.name)} [Ур.${slv}]${cdSuffix}</strong>
+        <strong>${escHtml(sk.name)}${suffix}</strong>
         <span>${escHtml(sk.desc)}</span>
       </div>
     `;
-    btn.onclick = () => executeAllySkill(allyId, sk.id);
-    container.appendChild(btn);
+    const canClick = !previewOnly && isUnlocked && al.cd <= 0;
+    if (canClick) {
+      btn.onclick = () => executeAllySkill(allyId, sk.id);
+    }
+    if (canClick || (previewOnly && isUnlocked)) container.appendChild(btn);
+    else if (lockedBox) lockedBox.appendChild(btn);
   });
 
+  if (!ultReadyNow && lockedBox) appendUlt(lockedBox);
+
   $("modal-ally").classList.remove("hidden");
-  positionTutorialUI();
+  if (!previewOnly) positionTutorialUI();
 }
 
 function executeAllySkill(allyId, skillId) {

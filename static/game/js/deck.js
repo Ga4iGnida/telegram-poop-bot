@@ -518,6 +518,7 @@ function renderDeckLoadoutBox() {
           <strong>${escHtml(al.name)}</strong>
           <span>Ур.${alLv}${isSel ? " · В отряде" : ""}</span>
         </div>
+        <span class="loadout-ally-info" data-ally-info="${al.id}" title="Скиллы и условия">?</span>
       </button>`;
     });
     html += `</div></div><div class="muted loadout-uniques">Уник. карты ГГ: <b>${escHtml(uNames || "—")}</b> · Пассивка: ${escHtml((heroObj.passive && heroObj.passive.desc) || "")}</div>`;
@@ -548,6 +549,13 @@ function renderDeckLoadoutBox() {
         const nh = b.dataset.lhero;
         const na = getActiveAllies(nh);
         saveLoadout(nh, na);
+      };
+    });
+    box.querySelectorAll("[data-ally-info]").forEach((infoEl) => {
+      infoEl.onclick = (ev) => {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        sfx("click");
+        if (typeof openAllyModal === "function") openAllyModal(infoEl.dataset.allyInfo, true);
       };
     });
     box.querySelectorAll("[data-lally]").forEach((b) => {

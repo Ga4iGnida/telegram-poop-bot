@@ -4627,6 +4627,8 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 .fork-media { display:flex; flex-direction:column; align-items:center; gap:2px; flex-shrink:0; width:58px; }
 .fork-media img { width:48px; height:48px; image-rendering:pixelated; object-fit:contain; border:1px solid #4c5951; background:#0d1210; }
 .fork-img-cap { font-size:9px; color:#d8b870; text-align:center; line-height:1.05; max-width:58px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ally-skill-choice.is-locked { opacity:0.55; border-style:dashed; cursor:not-allowed; }
+.loadout-ally-info { margin-left:auto; width:18px; height:18px; border:1px solid #6b7466; background:#232c27; color:#ffd24d; font-size:11px; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; }
 
 /* Desktop hover: 2px lift + hard shadow */
 @media (hover: hover) and (pointer: fine) {
