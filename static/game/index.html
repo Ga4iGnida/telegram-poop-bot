@@ -8,7 +8,7 @@
   <script src="https://telegram.org/js/games.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261128_13" />
-  <link rel="stylesheet" href="/game/style.css?v=20261128_15" />
+  <link rel="stylesheet" href="/game/style.css?v=20261128_16" />
 </head>
 <body>
   <div id="crt-overlay" aria-hidden="true"></div>
@@ -198,6 +198,42 @@
             <button id="btn-menu-settings" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_settings.png" class="px-ico-md" alt="" /></span><span>НАСТРОЙКИ</span></button>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 1T: TUTORIAL HUB -->
+    <section id="screen-tutorial-hub" class="screen">
+      <div class="panel-header">
+        <h2><img src="/game/assets/icons/icon_bonuses.png" class="px-ico-lg" alt="" /> БАЗА ЗНАНИЙ</h2>
+        <button class="btn-small" data-goto="menu">← В МЕНЮ</button>
+      </div>
+
+      <div class="tut-hub-hero">
+        <div class="tut-hub-hero-copy">
+          <span class="tut-hub-kicker">VHS · ШКОЛА ВЫЖИВАНИЯ</span>
+          <h1>ОБУЧЕНИЕ</h1>
+          <p>Всё, что нужно знать о Тане, картах и токсичных подругах. Выбери модуль — и в бой.</p>
+          <div class="tut-hub-progress-line">
+            <div class="tut-hub-progress"><div id="tut-hub-progress-fill" class="tut-hub-progress-fill"></div></div>
+            <span id="tut-hub-progress-label" class="tut-hub-progress-label">0 / 12</span>
+          </div>
+        </div>
+        <div class="tut-hub-hero-stamp">100%<br/>ГАЙД</div>
+      </div>
+
+      <div id="tut-hub-tabs" class="tut-hub-tabs">
+        <button class="tut-hub-tab active" data-tut-cat="all" type="button">ВСЁ</button>
+        <button class="tut-hub-tab" data-tut-cat="basics" type="button">ОСНОВЫ</button>
+        <button class="tut-hub-tab" data-tut-cat="battle" type="button">БОЙ</button>
+        <button class="tut-hub-tab" data-tut-cat="content" type="button">КОНТЕНТ</button>
+        <button class="tut-hub-tab" data-tut-cat="progress" type="button">ПРОГРЕСС</button>
+      </div>
+
+      <div id="tut-hub-grid" class="tut-hub-grid"></div>
+
+      <div class="tut-hub-footer">
+        <span class="muted">Изучено: <span id="tut-hub-seen-count">0</span> из 12</span>
+        <button id="btn-tut-hub-reset" class="btn-small" type="button">СБРОСИТЬ</button>
       </div>
     </section>
 
@@ -798,15 +834,26 @@
     </div>
   </div>
 
-  <script src="/game/sfx.js?v=20261128_15"></script>
-  <script src="/game/js/state_vfx.js?v=20261128_15"></script>
-  <script src="/game/js/story_dossier.js?v=20261128_15"></script>
-  <script src="/game/js/deck.js?v=20261128_15"></script>
-  <script src="/game/js/raid.js?v=20261128_15"></script>
-  <script src="/game/js/battle.js?v=20261128_15"></script>
-  <script src="/game/js/events_hub.js?v=20261128_15"></script>
-  <script src="/game/js/profile_tree.js?v=20261128_15"></script>
-  <script src="/game/js/shop_cases.js?v=20261128_15"></script>
-  <script src="/game/js/boot.js?v=20261128_15"></script>
+  <div id="modal-tut-hub" class="modal hidden">
+    <div class="modal-box tut-hub-modal-box">
+      <div class="modal-head">
+        <h3 id="tut-hub-modal-title">ОБУЧЕНИЕ</h3>
+        <button id="btn-close-tut-hub" class="btn-small" type="button" aria-label="Закрыть">X</button>
+      </div>
+      <div id="tut-hub-modal-body" class="tut-hub-modal-body"></div>
+    </div>
+  </div>
+
+  <script src="/game/sfx.js?v=20261128_16"></script>
+  <script src="/game/js/state_vfx.js?v=20261128_16"></script>
+  <script src="/game/js/story_dossier.js?v=20261128_16"></script>
+  <script src="/game/js/deck.js?v=20261128_16"></script>
+  <script src="/game/js/raid.js?v=20261128_16"></script>
+  <script src="/game/js/battle.js?v=20261128_16"></script>
+  <script src="/game/js/events_hub.js?v=20261128_16"></script>
+  <script src="/game/js/profile_tree.js?v=20261128_16"></script>
+  <script src="/game/js/shop_cases.js?v=20261128_16"></script>
+  <script src="/game/js/tutorial_hub.js?v=20261128_16"></script>
+  <script src="/game/js/boot.js?v=20261128_16"></script>
 </body>
 </html>

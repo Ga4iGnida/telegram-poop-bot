@@ -5,8 +5,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") saveRunProgress();
 });
 $("btn-tutorial").onclick = () => {
-  window.GameSFX.click();
-  startNewRun(true);
+  openTutorialHub();
 };
 $("btn-story").onclick = () => {
   window.GameSFX.click();

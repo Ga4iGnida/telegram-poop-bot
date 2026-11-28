@@ -284,7 +284,8 @@ const screens = {
   profile: $("screen-profile"),
   shop: $("screen-shop"),
   achievements: $("screen-achievements"),
-  events: $("screen-events")
+  events: $("screen-events"),
+  tutorial: $("screen-tutorial-hub")
 };
 
 function syncMusicMood(screenName = null) {
