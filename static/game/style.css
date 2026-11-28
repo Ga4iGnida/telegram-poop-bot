@@ -5135,3 +5135,336 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   .tut-hub-hero-stamp { display: none; }
 }
 
+
+/* ===== Женя «Я ОБОЖАЮ ПОБЕЖДАТЬ!» — сцена слот-автомата (пилот) ===== */
+.slot-scene {
+  position: fixed;
+  inset: 0;
+  z-index: 88;
+  pointer-events: auto; /* busy-гейт: тапы не проходят в бой, пока идёт сцена */
+  overflow: hidden;
+}
+.slot-scene.hidden { display: none; }
+
+.slot-dim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 30%, rgba(5, 8, 14, 0.32) 0%, rgba(4, 6, 10, 0.74) 78%);
+  animation: slot-dim-in 0.3s ease-out both;
+}
+@keyframes slot-dim-in { from { opacity: 0; } to { opacity: 1; } }
+
+.slot-stage {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  width: var(--slot-w, 340px);
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.slot-scene.is-closing .slot-stage { animation: slot-stage-out 0.3s ease-in both; }
+@keyframes slot-stage-out { to { opacity: 0; transform: translate(-50%, -50%) scale(0.94); } }
+
+.slot-machine {
+  position: relative;
+  width: var(--slot-w, 340px);
+  height: var(--slot-w, 340px);
+  filter: drop-shadow(0 6px 0 rgba(0, 0, 0, 0.45));
+}
+.slot-machine.slot-drop { animation: slot-drop 0.4s cubic-bezier(0.22, 1.4, 0.4, 1) both; }
+@keyframes slot-drop {
+  0% { opacity: 0; transform: translateY(-140%) scale(0.92); }
+  62% { opacity: 1; transform: translateY(6px) scale(1.01); }
+  82% { transform: translateY(-4px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+.slot-machine.is-shake { animation: slot-machine-shake 0.16s steps(2) 6; }
+@keyframes slot-machine-shake {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(-4px, 3px); }
+}
+
+.slot-body {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Лампы на арке: бегущая волна, на джекпоте — стробоскоп */
+.slot-lamps {
+  position: absolute;
+  left: 32%;
+  right: 32%;
+  top: 17.5%;
+  display: flex;
+  justify-content: space-between;
+  z-index: 3;
+}
+.slot-lamp {
+  width: 6px;
+  height: 6px;
+  background: #3a2a16;
+  border: 1px solid #0d0906;
+}
+.slot-machine.is-lamps .slot-lamp {
+  animation: slot-lamp-wave 1.05s steps(3) infinite;
+  animation-delay: calc(var(--i) * 110ms);
+}
+@keyframes slot-lamp-wave {
+  0%, 100% { background: #3a2a16; box-shadow: none; }
+  30% { background: #ffd24d; box-shadow: 0 0 6px #ffd24d; }
+  60% { background: #8a6a2a; box-shadow: none; }
+}
+.slot-machine.is-jackpot .slot-lamp {
+  animation: slot-lamp-strobe 0.24s steps(2) infinite;
+  animation-delay: calc(var(--i) * 24ms);
+}
+@keyframes slot-lamp-strobe {
+  0% { background: #fff4cf; box-shadow: 0 0 8px #ffd24d; }
+  100% { background: #3a2a16; box-shadow: none; }
+}
+
+/* Барабаны в тёмной зоне арта (координаты = тёмный прямоугольник корпуса) */
+.slot-reels {
+  position: absolute;
+  left: 31.8%;
+  top: 23.8%;
+  width: 34.3%;
+  height: 36.1%;
+  display: flex;
+  gap: 3px;
+  padding: 1px;
+  background: #241b16;
+  border: 2px solid #120d0a;
+  box-shadow: inset 0 0 0 2px #000;
+  z-index: 2;
+}
+.slot-reel {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  background: #0b0a12;
+  box-shadow: inset 0 0 6px rgba(0, 0, 0, 0.95), inset 0 0 0 1px #2b2420;
+}
+.slot-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: calc(var(--cells, 14) * 100%);
+  display: flex;
+  flex-direction: column;
+}
+.slot-cell {
+  height: calc(100% / var(--cells, 14));
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.slot-cell img { width: 100%; height: 100%; object-fit: contain; transform: scale(1.1); }
+.slot-reel.is-spinning .slot-strip {
+  animation: slot-spin var(--spin, 1200ms) steps(40) forwards;
+}
+.slot-reel.is-stopped .slot-strip {
+  transform: translateY(calc(-100% + 100% / var(--cells, 14)));
+}
+@keyframes slot-spin {
+  from { transform: translateY(0); }
+  to { transform: translateY(calc(-100% + 100% / var(--cells, 14))); }
+}
+.slot-reel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0 2px, rgba(0, 0, 0, 0) 2px 7px);
+  opacity: 0;
+}
+.slot-reel.is-spinning::after {
+  opacity: 1;
+  animation: slot-streak 0.14s steps(2) infinite;
+}
+@keyframes slot-streak {
+  from { background-position: 0 0; }
+  to { background-position: 0 14px; }
+}
+.slot-reel.slot-reel-hit { animation: slot-reel-hit 0.14s steps(2); }
+@keyframes slot-reel-hit { 50% { transform: translateY(-2px); } }
+
+/* Рычаг запечён в арт; сам автомат «дёргается» вокруг крепления рычага.
+   (Отдельного спрайта рычага нет — артикуляция возможна только с ним.) */
+.slot-machine.is-lever { transform-origin: 78% 63%; animation: slot-pull 0.5s cubic-bezier(0.3, 1.5, 0.4, 1) both; }
+@keyframes slot-pull {
+  0% { transform: rotate(0deg); }
+  22% { transform: rotate(1.8deg) translateX(2px); }
+  55% { transform: rotate(-0.7deg); }
+  100% { transform: rotate(0deg); }
+}
+
+/* Цифры сцены: по колонке барабана, без стопки */
+.slot-floats {
+  position: absolute;
+  left: 31.8%;
+  width: 34.3%;
+  top: 23.8%;
+  height: 36.1%;
+  z-index: 7;
+  pointer-events: none;
+}
+.slot-float { font-size: calc(10px * var(--fs) * var(--pixel-adjust)); }
+.slot-float.float-stun { color: #ffd24d; }
+
+/* Плашки результатов: по одной на барабан, живут до конца сцены */
+.slot-plates {
+  display: flex;
+  gap: 4px;
+  width: 100%;
+  margin-top: 6px;
+  z-index: 4;
+}
+.slot-plate {
+  flex: 1;
+  min-height: 21px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 1px;
+  font-family: var(--font-pixel);
+  font-size: calc(7px * var(--fs) * var(--pixel-adjust));
+  line-height: 1.2;
+  color: #161411;
+  background: #d8b870;
+  border: 2px solid #000;
+  box-shadow: 2px 2px 0 #000;
+  text-align: center;
+  opacity: 0;
+}
+.slot-plate.is-on { animation: slot-plate-in 0.24s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+@keyframes slot-plate-in {
+  0% { opacity: 0; transform: translateY(6px) scale(0.9); }
+  100% { opacity: 1; transform: none; }
+}
+.slot-plate.k-poison { background: #a4ff54; }
+.slot-plate.k-burn { background: #ff7a2b; color: #1a0d05; }
+.slot-plate.k-frost { background: #9fd8ff; }
+.slot-plate.k-shield { background: #7cc9ff; }
+.slot-plate.k-damage { background: #ff584d; color: #fff; }
+.slot-plate.k-stun { background: #ffd24d; }
+
+/* Джекпот */
+.slot-jackpot {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  margin-top: 8px;
+  padding: 8px 14px;
+  font-family: var(--font-pixel);
+  font-size: calc(16px * var(--fs) * var(--pixel-adjust));
+  color: #2a1c05;
+  background: #ffd24d;
+  border: 3px solid #000;
+  box-shadow: 5px 5px 0 #000, 0 0 22px rgba(255, 210, 77, 0.9);
+  white-space: nowrap;
+  z-index: 8;
+  animation: slot-jackpot-in 0.32s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+.slot-jackpot.hidden { display: none; }
+@keyframes slot-jackpot-in {
+  0% { opacity: 0; transform: translate(-50%, 0) scale(2.2); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+/* Дым из вентиля на джекпоте */
+.slot-smoke {
+  background: #b9b3a6;
+  border-color: #3a352d;
+  animation: slot-smoke-rise 0.95s steps(6) forwards;
+}
+@keyframes slot-smoke-rise {
+  0% { opacity: 0.9; transform: translate(-50%, 0) scale(0.8); }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 6px)), -46px) scale(1.5); }
+}
+
+/* Золотой дождь и вспышка обычного результата */
+.slot-rain {
+  top: -6% !important;
+  animation: slot-rain-fall 0.95s steps(7) forwards;
+}
+@keyframes slot-rain-fall {
+  0% { opacity: 1; transform: translate(-50%, 0) scale(1.1); }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), 430px) scale(0.55); }
+}
+.slot-accent {
+  position: absolute;
+  inset: -6px;
+  background: #fff;
+  opacity: 0.55;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  z-index: 7;
+  animation: slot-accent-flash 0.36s steps(3) forwards;
+}
+@keyframes slot-accent-flash {
+  0% { opacity: 0.6; }
+  40% { opacity: 0.12; }
+  100% { opacity: 0; }
+}
+
+/* Компактный кат-ин Жени (≤1.1с) */
+.slot-cutin {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 78%;
+  padding: 5px 8px;
+  background: rgba(20, 14, 10, 0.96);
+  border: 3px solid #ffd24d;
+  box-shadow: 4px 4px 0 #000;
+  opacity: 0;
+  pointer-events: none;
+}
+.slot-cutin.is-on { animation: slot-cutin-seq 1.05s cubic-bezier(0.2, 1.3, 0.4, 1) both; }
+@keyframes slot-cutin-seq {
+  0% { opacity: 0; transform: translate(-130%, 0) skewX(-8deg); }
+  14% { opacity: 1; transform: translate(-50%, 0) skewX(0deg); }
+  82% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -10px) scale(0.96); }
+}
+.slot-cutin img {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border: 2px solid #ffd24d;
+  flex-shrink: 0;
+}
+.slot-cutin-tag {
+  display: block;
+  width: fit-content;
+  font-family: var(--font-pixel);
+  font-size: calc(6.5px * var(--fs) * var(--pixel-adjust));
+  color: #161411;
+  background: #ffd24d;
+  padding: 2px 4px;
+  margin-bottom: 3px;
+}
+.slot-cutin strong {
+  display: block;
+  font-family: var(--font-pixel);
+  font-size: calc(8px * var(--fs) * var(--pixel-adjust));
+  line-height: 1.25;
+  color: #fff4cf;
+  text-shadow: 2px 2px 0 #8a1d14, 3px 3px 0 #000;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slot-scene, .slot-scene * { animation: none !important; }
+}

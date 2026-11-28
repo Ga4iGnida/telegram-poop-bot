@@ -310,6 +310,7 @@ function syncMusicMood(screenName = null) {
 
 function showScreen(name) {
   sfx("screenTransition");
+  cancelJenyaSlot();
   closeTutorial(false);
   closeStoryModal(false);
   if (name !== "battle" && $("modal-fork")) $("modal-fork").classList.add("hidden");
@@ -734,6 +735,236 @@ function playUltStyle(hid) {
 }
 
 
+// --- Женя «Я ОБОЖАЮ ПОБЕЖДАТЬ!»: постановочная сцена слот-автомата (пилот) ---
+// Механика уже применена в battle.js: сцена показывает ФАКТИЧЕСКИ выпавшие барабаны.
+const SLOT_JENYA_ART = "/game/assets/cards/ult_jenya_slot_machine.png";
+const SLOT_JENYA_SYMBOLS = ["damage", "shield", "poison", "burn", "frost", "stun"];
+const SLOT_JENYA_CELLS = 14;
+let slotJenyaEls = null;
+let slotJenyaRun = null;
+
+function slotJenyaSymSrc(id) {
+  return `/game/assets/skills/slot_sym_${id}.png`;
+}
+
+// Один раз собираем сцену; корпус — арт, барабаны/лампы/кат-ин — DOM поверх тёмной зоны.
+function slotJenyaBuild() {
+  if (slotJenyaEls) return slotJenyaEls;
+  if (!document.body) return null;
+  const avatar = (CONFIG && CONFIG.heroes && CONFIG.heroes.jenya && CONFIG.heroes.jenya.avatar) || "/game/assets/chars/jenya_hero.jpg";
+  const lamps = Array.from({ length: 7 }, (_, i) => `<span class="slot-lamp" style="--i:${i}"></span>`).join("");
+  const reels = [0, 1, 2].map((i) => `<div class="slot-reel" data-i="${i}"><div class="slot-strip"></div></div>`).join("");
+  const plates = [0, 1, 2].map((i) => `<div class="slot-plate" data-i="${i}"></div>`).join("");
+  const root = document.createElement("div");
+  root.id = "slot-scene";
+  root.className = "slot-scene hidden";
+  root.innerHTML = `
+    <div class="slot-dim"></div>
+    <div class="slot-stage">
+      <div class="slot-machine">
+        <img class="slot-body" src="${SLOT_JENYA_ART}" alt="" />
+        <div class="slot-lamps">${lamps}</div>
+        <div class="slot-reels">${reels}</div>
+        <div class="slot-floats"></div>
+        <div class="slot-cutin">
+          <img src="${avatar}" alt="Женя" />
+          <div>
+            <span class="slot-cutin-tag">УЛЬТА · ЖЕНЯ</span>
+            <strong>Я ОБОЖАЮ ПОБЕЖДАТЬ!</strong>
+          </div>
+        </div>
+      </div>
+      <div class="slot-plates">${plates}</div>
+      <div class="slot-jackpot hidden">ДЖЕКПОТ!</div>
+    </div>`;
+  document.body.appendChild(root);
+  slotJenyaEls = {
+    root,
+    stage: root.querySelector(".slot-stage"),
+    machine: root.querySelector(".slot-machine"),
+    reels: Array.from(root.querySelectorAll(".slot-reel")),
+    plates: Array.from(root.querySelectorAll(".slot-plate")),
+    floats: root.querySelector(".slot-floats"),
+    cutin: root.querySelector(".slot-cutin"),
+    jackpot: root.querySelector(".slot-jackpot")
+  };
+  return slotJenyaEls;
+}
+
+function slotJenyaFloat(els, col, text, kind) {
+  const span = document.createElement("span");
+  span.className = `float-num float-${kind} slot-float`;
+  span.textContent = text;
+  span.style.left = `${17 + col * 33}%`;
+  span.style.top = `${42 + (col === 1 ? 0 : 5)}%`;
+  els.floats.appendChild(span);
+  setTimeout(() => span.remove(), 1250);
+}
+
+function slotJenyaStop(els, i, outcome) {
+  const reel = els.reels[i];
+  reel.classList.remove("is-spinning");
+  reel.classList.add("is-stopped");
+  triggerAnim(reel, "slot-reel-hit");
+  const plate = els.plates[i];
+  if (plate && outcome) {
+    plate.className = `slot-plate k-${outcome.sym} is-on`;
+    plate.textContent = outcome.plate;
+  }
+  if (outcome) slotJenyaFloat(els, i, outcome.pop || outcome.plate, outcome.sym === "damage" ? "dmg" : outcome.sym);
+  sfx(i === 2 ? "energy" : "click");
+}
+
+function slotJenyaGoldRain(els) {
+  for (let i = 0; i < 16; i++) {
+    const coin = document.createElement("span");
+    coin.className = "px-spark slot-rain";
+    coin.style.left = `${8 + Math.random() * 84}%`;
+    coin.style.animationDelay = `${Math.round(Math.random() * 500)}ms`;
+    els.stage.appendChild(coin);
+    setTimeout(() => coin.remove(), 1700);
+  }
+}
+
+// «Дым из вентиля»: автомат дал слабину.
+function slotJenyaSmoke(els) {
+  for (let i = 0; i < 4; i++) {
+    const puff = document.createElement("span");
+    puff.className = "px-bubble slot-smoke";
+    puff.style.left = `${44 + Math.round(Math.random() * 14)}%`;
+    puff.style.top = `${80 + Math.round(Math.random() * 5)}%`;
+    puff.style.animationDelay = `${i * 130}ms`;
+    els.machine.appendChild(puff);
+    setTimeout(() => puff.remove(), 1500);
+  }
+}
+
+function slotJenyaClose(els, run) {
+  els.root.classList.add("is-closing");
+  setTimeout(() => {
+    if (run.cancelled) return;
+    els.root.classList.add("hidden");
+    els.root.classList.remove("is-closing");
+    slotJenyaRun = null;
+    if (run.onDone) run.onDone();
+  }, 300);
+}
+
+// Прерывание (конец боя/смена экрана): гасим визуал и busy, механика не переприменяется.
+function cancelJenyaSlot() {
+  const run = slotJenyaRun;
+  slotJenyaRun = null;
+  if (!run) return;
+  run.cancelled = true;
+  run.timers.forEach((t) => clearTimeout(t));
+  run.timers.length = 0;
+  if (slotJenyaEls) {
+    slotJenyaEls.root.classList.add("hidden");
+    slotJenyaEls.root.classList.remove("is-closing");
+    slotJenyaEls.machine.classList.remove("is-lamps", "is-lever", "is-jackpot", "is-shake", "slot-drop");
+    slotJenyaEls.reels.forEach((r) => r.classList.remove("is-spinning"));
+    slotJenyaEls.jackpot.classList.add("hidden");
+    slotJenyaEls.floats.innerHTML = "";
+  }
+  if (run.onCancel) run.onCancel();
+}
+
+function playJenyaSlot(data, cb = {}) {
+  const els = slotJenyaBuild();
+  if (!els) {
+    if (cb.onDone) cb.onDone();
+    return null;
+  }
+  cancelJenyaSlot();
+  const run = { timers: [], cancelled: false, onDone: cb.onDone || null, onCancel: cb.onCancel || null };
+  slotJenyaRun = run;
+  const at = (ms, fn) => {
+    run.timers.push(setTimeout(() => { if (!run.cancelled) fn(); }, ms));
+  };
+
+  const outcomes = (data && data.outcomes) || [];
+  const jackpot = !!(data && data.jackpot);
+
+  els.root.classList.remove("hidden", "is-closing");
+  els.jackpot.classList.add("hidden");
+  els.machine.classList.remove("is-lamps", "is-lever", "is-jackpot", "is-shake", "slot-drop");
+  els.plates.forEach((p) => { p.className = "slot-plate"; p.textContent = ""; });
+  els.floats.innerHTML = "";
+  els.cutin.classList.remove("is-on");
+
+  // Центр boss-зоны, но так, чтобы автомат и плашки не уезжали за верх экрана.
+  let machineW = 340;
+  try { machineW = Math.min(340, Math.round((window.innerWidth || 390) * 0.88)); } catch (_) {}
+  els.stage.style.setProperty("--slot-w", `${machineW}px`);
+  let top = 210;
+  try {
+    const zone = $("boss-zone");
+    const r = zone && zone.getBoundingClientRect ? zone.getBoundingClientRect() : null;
+    if (r && r.height) top = Math.max(r.top + r.height / 2, machineW / 2 + 36);
+  } catch (_) {}
+  els.stage.style.top = `${Math.round(top)}px`;
+
+  // Полоса барабана: 13 «пролётных» символов + фактический исход последним.
+  els.reels.forEach((reel, i) => {
+    const strip = reel.querySelector(".slot-strip");
+    const finalSym = (outcomes[i] && outcomes[i].sym) || SLOT_JENYA_SYMBOLS[i];
+    reel.style.setProperty("--cells", String(SLOT_JENYA_CELLS));
+    reel.classList.remove("is-spinning", "is-stopped", "slot-reel-hit");
+    let html = "";
+    for (let c = 0; c < SLOT_JENYA_CELLS - 1; c++) {
+      html += `<div class="slot-cell"><img src="${slotJenyaSymSrc(SLOT_JENYA_SYMBOLS[(i * 2 + c * 5) % 6])}" alt="" /></div>`;
+    }
+    html += `<div class="slot-cell"><img src="${slotJenyaSymSrc(finalSym)}" alt="" /></div>`;
+    strip.innerHTML = html;
+  });
+
+  sfx("ult");
+  triggerAnim(els.machine, "slot-drop");
+  at(340, () => els.cutin.classList.add("is-on"));
+  at(1400, () => {
+    els.machine.classList.remove("is-lever");
+    els.machine.classList.add("is-lever", "is-lamps");
+    spawnParticles(els.stage, 6, "px-spark", { color: "#ffd24d", spread: true, dist: 26, dur: 360 });
+    sfx("click");
+  });
+
+  const SPIN_START = 1450;
+  const SPIN_MS = [1200, 1600, 2000]; // остановки 1 → пауза → 2 → пауза → 3
+  els.reels.forEach((reel, i) => {
+    at(SPIN_START, () => {
+      reel.style.setProperty("--spin", `${SPIN_MS[i]}ms`);
+      reel.classList.add("is-spinning");
+    });
+    at(SPIN_START + SPIN_MS[i], () => slotJenyaStop(els, i, outcomes[i]));
+  });
+
+  const resultAt = SPIN_START + SPIN_MS[SPIN_MS.length - 1] + 400; // пауза напряжения
+  at(resultAt, () => {
+    els.machine.classList.remove("is-lamps");
+    els.machine.classList.remove("is-lever");
+    if (jackpot) {
+      els.jackpot.classList.remove("hidden");
+      els.machine.classList.add("is-jackpot", "is-shake");
+      slotJenyaGoldRain(els);
+      slotJenyaSmoke(els);
+      spawnParticles(els.stage, 14, "px-spark", { color: "#ffd24d", spread: true, dist: 90, dur: 800 });
+      sfx("allyUlt");
+      haptic("success");
+      at(1500, () => slotJenyaClose(els, run));
+    } else {
+      const accent = document.createElement("span");
+      accent.className = "slot-accent";
+      els.machine.appendChild(accent);
+      setTimeout(() => accent.remove(), 520);
+      spawnParticles(els.stage, 8, "px-spark", { color: "#ffd24d", spread: true, dist: 54, dur: 520 });
+      sfx("energy");
+      at(420, () => slotJenyaClose(els, run));
+    }
+  });
+
+  return { cancel: cancelJenyaSlot };
+}
+
 function logMsg(txt) {
   $("battle-log").textContent = txt;
 }
@@ -755,8 +986,10 @@ function collectPreloadUrls() {
     "/game/assets/raid_bonuses_banner.jpg",
     "/game/assets/chars/tanya.jpg",
     "/game/assets/chars/liza.jpg",
-    "/game/assets/chars/rita.jpg"
+    "/game/assets/chars/rita.jpg",
+    "/game/assets/cards/ult_jenya_slot_machine.png"
   ]);
+  SLOT_JENYA_SYMBOLS.forEach((s) => urls.add(slotJenyaSymSrc(s)));
   const icons = [
     "bonuses", "crown", "energy", "home", "hp", "lock", "music", "next", "poison",
     "poop", "rage", "settings", "shield", "sound", "sound_off", "sword", "trophy"
@@ -1633,6 +1866,8 @@ function stvfxUltApplied(applied) {
 window.GameStateVFX = {
   onUltApplied: stvfxUltApplied,
   onDotFlash: stvfxDotFlash,
+  playJenyaSlot,
+  cancelJenyaSlot,
   icon: stvfxIcoHtml
 };
 

@@ -27,7 +27,20 @@ const ctx = {
   Math: Object.create(Math),
   setTimeout: (fn) => { if (typeof fn === 'function') fn(); return 1; },
   clearTimeout: () => {},
-  window: { GameSFX: { bossHit() {}, shield() {}, heal() {} } }
+  window: {
+    GameSFX: { bossHit() {}, shield() {}, heal() {} },
+    // Заглушка сцены автомата: фиксируем busy/фактические исходы и держим колбэки в state.
+    GameStateVFX: {
+      onUltApplied() {},
+      playJenyaSlot(data, opts) {
+        const s = ctx.state;
+        s.__slotCall = { busy: !!s.busy, data: JSON.parse(JSON.stringify(data)) };
+        s.__slotDone = () => { opts && opts.onDone && opts.onDone(); };
+        s.__slotCancel = () => { opts && opts.onCancel && opts.onCancel(); };
+        return { cancel() { s.__slotCancel(); } };
+      }
+    }
+  }
 };
 const el = () => ({
   classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
@@ -210,6 +223,73 @@ const endTurn = () => vm.runInNewContext('endTurn()', ctx);
   setRand([0.99, 0.99, 0.99]);
   cast('jenya');
   out.jenyaAntistun = { dmg: run('state.totalDamage'), stunned: run('state.boss.stunned') };
+
+  // 5e. Женя: домен ролла — всегда один из 6 исходов (999 вызовов).
+  clearRand();
+  const jenyaDomain = new Set();
+  for (let i = 0; i < 999; i++) {
+    const p = run('jenyaRollDrum(getUltInfo())');
+    if (p && p.id) jenyaDomain.add(p.id);
+  }
+  out.jenyaDomain = Array.from(jenyaDomain).sort();
+
+  // 5f. Женя: 3×Мороз — max-семантика (2 хода, не 6).
+  reset();
+  setRand([0.8, 0.8, 0.8]);
+  cast('jenya');
+  out.jenyaJackpotFrost = run('state.boss.frostTurns');
+
+  // 5g. Женя: смешанная комбинация — три разных эффекта применены.
+  reset();
+  setRand([0.0, 0.2, 0.4]);
+  cast('jenya');
+  out.jenyaMixed = {
+    dmg: run('state.totalDamage'),
+    block: run('state.hero.block'),
+    poison: run('state.boss.poison')
+  };
+
+  // 5h. Женя: фактические исходы для сцены (символы совпадают с применённым).
+  reset();
+  setRand([0.0, 0.2, 0.4]);
+  cast('jenya');
+  out.jenyaScene = {
+    busyAtCall: run('state.__slotCall.busy'),
+    data: run('JSON.stringify(state.__slotCall.data)'),
+    busyAfterCast: run('state.busy')
+  };
+  const beforeDone = { hp: run('state.boss.hp'), poison: run('state.boss.poison'), block: run('state.hero.block') };
+  run('state.__slotDone()');
+  out.jenyaScene.busyAfterDone = run('state.busy');
+  out.jenyaScene.done = {
+    hp: run('state.boss.hp'), poison: run('state.boss.poison'), block: run('state.hero.block')
+  };
+  // display-only: повторное завершение и два renderBattle не дублируют эффекты.
+  run('state.__slotDone()');
+  run('renderBattle(); renderBattle();');
+  out.jenyaScene.afterRepeatRender = {
+    hp: run('state.boss.hp'), poison: run('state.boss.poison'), block: run('state.hero.block'),
+    scene: run('state.slotScene')
+  };
+
+  // 5i. Женя: прерывание сцены — визуал гаснет, busy снят, эффекты не переприменяются.
+  reset();
+  setRand([0.4, 0.4, 0.4]);
+  cast('jenya');
+  out.jenyaInterrupt = {
+    poison: run('state.boss.poison'),
+    dmg: run('state.totalDamage')
+  };
+  run('state.__slotCancel()');
+  out.jenyaInterrupt.afterPoison = run('state.boss.poison');
+  out.jenyaInterrupt.afterDmg = run('state.totalDamage');
+  out.jenyaInterrupt.busy = run('state.busy');
+  out.jenyaInterrupt.scene = run('state.slotScene');
+
+  // 5j. Женя: плашки сцены — канонические термины для всех 6 исходов.
+  reset();
+  const slotPicks = run("state.heroId = 'jenya'; getUltInfo().slot");
+  out.jenyaPlates = slotPicks.map((p) => run('jenyaApplyDrum(' + JSON.stringify(p) + ')'));
   clearRand();
 
   // 6. Руслан: 3 тика по 5% макс. HP сквозь Щит + хил 3.
@@ -442,6 +522,58 @@ def test_jenya_antistun_replaces_stun_with_damage(ults):
     r = ults["jenyaAntistun"]
     assert r["stunned"] is False
     assert r["dmg"] == 18          # 3 x Урон 6
+
+
+def test_jenya_roll_domain_is_six_outcomes(ults):
+    # 999 роллов — только известные 6 исходов из heroes.py.
+    assert ults["jenyaDomain"] == ["burn", "dmg", "frost", "poison", "shield", "stun"]
+
+
+def test_jenya_jackpot_frost_uses_max_turns(ults):
+    assert ults["jenyaJackpotFrost"] == 2   # 3×Мороз 2 х. -> max 2, не 6
+
+
+def test_jenya_mixed_combo_applies_three_effects(ults):
+    r = ults["jenyaMixed"]
+    assert r["dmg"] == 6
+    assert r["block"] == 6
+    assert r["poison"] == 4
+
+
+def test_jenya_scene_shows_actual_rolls_and_gates_busy(ults):
+    r = ults["jenyaScene"]
+    data = json.loads(r["data"])
+    assert r["busyAtCall"] is True and r["busyAfterCast"] is True
+    assert [o["sym"] for o in data["outcomes"]] == ["damage", "shield", "poison"]
+    assert [o["plate"] for o in data["outcomes"]] == ["УРОН 6", "ЩИТ +6", "+4 ЯД"]
+    assert data["jackpot"] is False and data["dealt"] == 6
+    assert r["busyAfterDone"] is False
+    # display-only: завершение сцены и повторные рендеры не переприменяют эффекты.
+    assert r["done"] == {"hp": 994, "poison": 4, "block": 6}
+    assert r["afterRepeatRender"]["hp"] == 994
+    assert r["afterRepeatRender"]["poison"] == 4
+    assert r["afterRepeatRender"]["block"] == 6
+    assert r["afterRepeatRender"]["scene"] is None
+
+
+def test_jenya_scene_interrupt_does_not_reapply(ults):
+    r = ults["jenyaInterrupt"]
+    assert r["poison"] == 12 and r["dmg"] == 0
+    assert r["afterPoison"] == 12 and r["afterDmg"] == 0
+    assert r["busy"] is False
+    assert r["scene"] is None
+
+
+def test_jenya_scene_plates_use_glossary_terms(ults):
+    plates = {p["sym"]: p["plate"] for p in ults["jenyaPlates"]}
+    assert plates == {
+        "damage": "УРОН 6",
+        "shield": "ЩИТ +6",
+        "poison": "+4 ЯД",
+        "burn": "ОЖОГ 4",
+        "frost": "МОРОЗ 2 Х.",
+        "stun": "СТАН",
+    }
 
 
 def test_ruslan_article_fine_ticks_three_turns(ults):

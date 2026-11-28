@@ -1780,24 +1780,80 @@ function jenyaRollDrum(ult) {
 }
 
 // Применяет один выпавший барабан; накопление по правилам типа эффекта.
+// log — строка для лога, sym/plate — ФАКТИЧЕСКИ выпавший исход для сцены автомата.
 function jenyaApplyDrum(pick) {
-  if (!pick) return "";
+  if (!pick) return null;
   const b = state.boss;
   switch (pick.id) {
     case "dmg": {
       const d = dealDamageToBoss(pick.val || 6, { pierce: true, direct: false, applyDepression: false });
-      return `Урон ${d}`;
+      return { log: `Урон ${d}`, sym: "damage", plate: `УРОН ${d}`, pop: `${d}` };
     }
-    case "shield": addHeroBlock(pick.val || 6); return `Щит +${pick.val || 6}`;
-    case "poison": applyBossPoison(pick.val || 4); return `Яд +${pick.val || 4}`;
-    case "burn": applyBurn(b, pick.val || 4); return `Ожог ${pick.val || 4}`;
-    case "frost": applyFrost(b, pick.turns || 2); return `Мороз ${pick.turns || 2} х.`;
+    case "shield": {
+      const v = pick.val || 6;
+      addHeroBlock(v);
+      return { log: `Щит +${v}`, sym: "shield", plate: `ЩИТ +${v}`, pop: `+${v}` };
+    }
+    case "poison": {
+      const v = pick.val || 4;
+      applyBossPoison(v);
+      return { log: `Яд +${v}`, sym: "poison", plate: `+${v} ЯД`, pop: `+${v}` };
+    }
+    case "burn": {
+      const v = pick.val || 4;
+      applyBurn(b, v);
+      return { log: `Ожог ${v}`, sym: "burn", plate: `ОЖОГ ${v}`, pop: `${v}` };
+    }
+    case "frost": {
+      const t = pick.turns || 2;
+      applyFrost(b, t);
+      return { log: `Мороз ${t} х.`, sym: "frost", plate: `МОРОЗ ${t} Х.`, pop: `${t} Х.` };
+    }
     case "stun":
-      if (tryStunBoss(b, "СТАН!")) return "Стан";
+      if (tryStunBoss(b, "СТАН!")) return { log: "Стан", sym: "stun", plate: "СТАН", pop: "СТАН" };
       // анти-стан врага: исход Стан заменяется на Урон 6
-      return `Анти-стан → Урон ${dealDamageToBoss(6, { pierce: true, direct: false, applyDepression: false })}`;
-    default: return "";
+      return {
+        log: `Анти-стан → Урон ${dealDamageToBoss(6, { pierce: true, direct: false, applyDepression: false })}`,
+        sym: "damage",
+        plate: "УРОН 6",
+        pop: "6",
+      };
+    default: return null;
   }
+}
+
+// Постановочная сцена «Я ОБОЖАЮ ПОБЕЖДАТЬ!»: результаты уже применены,
+// сцена только показывает их. busy держится до конца, прерывание — display-only.
+let jenyaSceneSeq = 0;
+function showJenyaSlotScene(stage, applied, ult) {
+  if (!state) return;
+  state.busy = true;
+  const seq = ++jenyaSceneSeq;
+  state.slotScene = { seq };
+  const finish = (cancelled) => {
+    if (!state || state.slotScene?.seq !== seq) return;
+    state.slotScene = null;
+    state.busy = false;
+    if (cancelled) return;
+    const text = stage.dealt > 0 ? `-${stage.dealt}` : (stage.outcomes[0]?.plate || "ПОБЕДА!");
+    const first = stage.outcomes[0];
+    const kind = stage.jackpot ? "crit" : (stage.dealt > 0 ? "dmg" : (first && first.sym !== "stun" ? first.sym : "crit"));
+    spawnFloat("boss-float-layer", stage.jackpot ? "ДЖЕКПОТ!" : text, kind);
+    logMsg(`УЛЬТА «${ult.name}»! Барабаны: ${applied.join(", ")}!`);
+    if (!checkBattleOutcome(900)) {
+      renderBattle();
+      saveRunProgress();
+    }
+  };
+  const host = window.GameStateVFX;
+  if (!host || typeof host.playJenyaSlot !== "function" || (typeof prefersReducedMotion === "function" && prefersReducedMotion())) {
+    finish(false);
+    return;
+  }
+  host.playJenyaSlot(stage, {
+    onDone: () => finish(false),
+    onCancel: () => finish(true),
+  });
 }
 
 function renderUltPreview() {
@@ -1909,6 +1965,7 @@ function triggerUlt() {
   let dealtTotal = 0;
   let extraLog = "";
   const applied = [];
+  let jenyaStage = null;
   activeAttackLabel = "УЛЬТА";
   const b = state.boss;
   const h = state.hero;
@@ -1967,18 +2024,22 @@ function triggerUlt() {
     extraLog = ` · ${applied.join(", ")}`;
   } else if (hid === "jenya") {
     // 3 независимых барабана, каждый применяется сразу; джекпот — все три совпали.
+    const totalBefore = state.totalDamage || 0;
     const rolls = [];
+    const outcomes = [];
     for (let i = 0; i < 3; i++) {
       const pick = jenyaRollDrum(ult);
       rolls.push(pick);
-      const label = jenyaApplyDrum(pick);
-      if (label) applied.push(label);
+      const res = jenyaApplyDrum(pick);
+      if (res) {
+        applied.push(res.log);
+        outcomes.push({ sym: res.sym, plate: res.plate, pop: res.pop });
+      }
     }
-    if (rolls[0] && rolls[1] && rolls[2] && rolls[0].id === rolls[1].id && rolls[0].id === rolls[2].id) {
-      // Все три совпали: эффект уже применён трижды (по разу с каждого барабана).
-      applied.push(`ДЖЕКПОТ: ${rolls[0].id} ×3`);
-    }
+    const jackpot = !!(rolls[0] && rolls[1] && rolls[2] && rolls[0].id === rolls[1].id && rolls[0].id === rolls[2].id);
+    if (jackpot) applied.push("ДЖЕКПОТ ×3");
     extraLog = ` · Барабаны: ${applied.join(", ")}`;
+    jenyaStage = { outcomes, jackpot, dealt: Math.max(0, (state.totalDamage || 0) - totalBefore) };
   } else if (hid === "ruslan") {
     // Штраф по статье: 3 хода по 5% макс. HP врага сквозь Щит, ГГ +3 HP за тик.
     b.fineTurns = ult.fine_turns || 3;
@@ -1994,7 +2055,7 @@ function triggerUlt() {
     if (ult.weak) { b.weakTurns = Math.max(b.weakTurns || 0, debuffDur(ult.weak)); applied.push("Слабость"); }
     if (ult.vuln) { b.vulnTurns = Math.max(b.vulnTurns || 0, debuffDur(ult.vuln)); applied.push("Уязвимость"); }
   }
-  if (applied.length) window.GameStateVFX?.onUltApplied?.(applied);
+  if (applied.length && !jenyaStage) window.GameStateVFX?.onUltApplied?.(applied);
   activeAttackLabel = "";
   if (T("cleanse_on_ult") > 0) {
     state.hero.poison = 0;
@@ -2008,6 +2069,12 @@ function triggerUlt() {
     state.hero.rage = Math.max(0, Math.min(100, Math.round(state.hero.rage * (1 + T("rage_mult")))));
   }
   if (ult.block) addHeroBlock(ult.block);
+  if (jenyaStage) {
+    // Сцена автомата сама показывает результат и возвращает бой (лог/float/render — по её завершении).
+    showJenyaSlotScene(jenyaStage, applied, ult);
+    if (T("ult_refund_energy") > 0) state.hero.energy += T("ult_refund_energy");
+    return;
+  }
   if (hid === "artem" && state.boss && state.boss.id === "sonya_boss" && state.boss.phaseNum === 5 && getBossMechVal(state.boss, "s5_sonya_vuln") !== null) {
     state.boss.nextDmgMult = Number(getBossMechVal(state.boss, "s5_sonya_vuln")) || 1.5;
     spawnFloat("boss-float-layer", "×1.5 УЯЗВ.", "crit");
