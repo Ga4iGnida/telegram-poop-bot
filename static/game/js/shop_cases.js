@@ -3,6 +3,14 @@
 let shopTab = "daily";
 let achFilter = "all";
 
+function showShopNeedToast(price) {
+  showToast(`Нужно ${price} Тугр. — забери в Наградах или заработай в забеге`);
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg && tg.HapticFeedback && typeof tg.HapticFeedback.notificationOccurred === "function") {
+    try { tg.HapticFeedback.notificationOccurred("warning"); } catch (_) {}
+  }
+}
+
 function renderShopScreen() {
   const pill = $("shop-tugriki-pill");
   if (!META || !META.profile) {
@@ -58,7 +66,7 @@ function renderDailyShowcase(body) {
   if (rerollBtn) {
     rerollBtn.onclick = async () => {
       const res = await metaApiPost("/api/game/shop/daily/reroll");
-      if (!res.ok) return alert(res.error || "Ошибка");
+      if (!res.ok) return showToast(res.error || "Ошибка");
       META.daily_shop = res.shop;
       META.profile.tugriki = res.tugriki;
       sfx("deal");
@@ -69,7 +77,7 @@ function renderDailyShowcase(body) {
   body.querySelectorAll(".btn-daily-buy").forEach((btn) => {
     btn.onclick = async () => {
       const res = await metaApiPost("/api/game/shop/daily/buy", { slot: Number(btn.dataset.slot) });
-      if (!res.ok) return alert(res.error || "Ошибка покупки");
+      if (!res.ok) return showToast(res.error || "Ошибка покупки");
       META.daily_shop = res.shop;
       META.cards = res.cards;
       META.profile.tugriki = res.tugriki;
@@ -99,7 +107,7 @@ function renderCasesTab(body, mc) {
             <div class="muted">${escHtml(b.subtitle)}</div>
           </div>
         </div>
-        <button class="btn-primary btn-open-case" data-bid="${b.id}">
+        <button class="btn-primary btn-open-case" data-bid="${b.id}" data-price="${b.price}" data-free="${useFree ? 1 : 0}">
           ${useFree ? `БЕСПЛАТНО (${freeStd})` : `ОТКРЫТЬ · ${b.price} ТУГР.`}
         </button>
       </div>
@@ -114,11 +122,22 @@ function renderCasesTab(body, mc) {
   body.innerHTML = html;
 
   body.querySelectorAll(".btn-open-case").forEach((btn) => {
+    const price = Number(btn.dataset.price) || 0;
+    const isFree = btn.dataset.free === "1";
+    const affordable = isFree || price === 0 ? true : ((META.profile.tugriki || 0) >= price);
+    btn.setAttribute("aria-disabled", affordable ? "false" : "true");
     btn.onclick = async () => {
-      btn.disabled = true;
+      if (btn.dataset.busy === "1") return;
+      if (btn.getAttribute("aria-disabled") === "true") {
+        showShopNeedToast(price);
+        return;
+      }
+      btn.dataset.busy = "1";
+      btn.classList.add("is-busy");
       const res = await metaApiPost("/api/game/shop/case/open", { banner_id: btn.dataset.bid });
-      btn.disabled = false;
-      if (!res.ok) return alert(res.error || "Не хватает Тугриков");
+      btn.dataset.busy = "0";
+      btn.classList.remove("is-busy");
+      if (!res.ok) return showShopNeedToast(price);
       META.pity = res.pity;
       META.cards = res.cards;
       META.profile.tugriki = res.tugriki;
@@ -265,16 +284,28 @@ function renderHeroesShopTab(body, mc) {
         <div class="hero-shop-role">${escHtml(h.role)}</div>
         ${passiveDesc ? `<div class="muted hero-shop-desc"><b>Пассивка:</b> ${escHtml(passiveDesc)}</div>` : ""}
         ${ultName ? `<div class="muted hero-shop-desc"><b>Ульта:</b> ${escHtml(ultName)} · <b>Карты:</b> ${escHtml(uNames)}</div>` : ""}
-        ${!isUnl ? `<button class="btn-play btn-buy-hero" data-hid="${h.id}">ОТКРЫТЬ ГЕРОЯ · ${h.price} ТУГР.</button>` : ""}
+        ${!isUnl ? `<button class="btn-play btn-buy-hero" data-hid="${h.id}" data-price="${h.price}">ОТКРЫТЬ ГЕРОЯ · ${h.price} ТУГР.</button>` : ""}
       </div>
     </div>`;
   });
   html += `</div>`;
   body.innerHTML = html;
   body.querySelectorAll(".btn-buy-hero").forEach((btn) => {
+    const price = Number(btn.dataset.price) || 0;
+    const affordable = ((META.profile.tugriki || 0) >= price);
+    btn.setAttribute("aria-disabled", affordable ? "false" : "true");
     btn.onclick = async () => {
+      if (btn.dataset.busy === "1") return;
+      if (btn.getAttribute("aria-disabled") === "true") {
+        showShopNeedToast(price);
+        return;
+      }
+      btn.dataset.busy = "1";
+      btn.classList.add("is-busy");
       const res = await metaApiPost("/api/game/meta/hero/unlock", { hero_id: btn.dataset.hid });
-      if (!res.ok) return alert(res.error || "Не хватает Тугриков");
+      btn.dataset.busy = "0";
+      btn.classList.remove("is-busy");
+      if (!res.ok) return showShopNeedToast(price);
       META.profile = res.profile;
       sfx("win");
       renderShopScreen();
@@ -322,7 +353,7 @@ function renderAchievementsScreen() {
   list.querySelectorAll(".btn-claim-ach").forEach((btn) => {
     btn.onclick = async () => {
       const res = await metaApiPost("/api/game/meta/achievements/claim", { achievement_id: btn.dataset.aid });
-      if (!res.ok) return alert(res.error || "Ошибка");
+      if (!res.ok) return showToast(res.error || "Ошибка");
       const claimed = (META.achievements || []).find((x) => x.id === btn.dataset.aid);
       META.profile = res.profile;
       META.achievements = res.achievements;

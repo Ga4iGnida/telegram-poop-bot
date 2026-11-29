@@ -96,6 +96,7 @@ function renderStoryChronicle() {
   });
   list.innerHTML = "";
   const story = CONFIG.story;
+  const newbie = !PLAYER.stats || (PLAYER.stats.wins_count || 0) === 0;
 
   const addSimpleCard = (sec, jumpKey = null) => {
     if (!sec) return;
@@ -135,6 +136,7 @@ function renderStoryChronicle() {
   addSimpleCard(story.prologue, "prologue");
 
   CONFIG.bosses.forEach((b, i) => {
+    if (newbie && i > 0) return;
     const ch = story.chapters && story.chapters[b.id];
     const creepsHtml = (b.creeps || []).map((c, idx) => {
       const cScene = story.creeps && story.creeps[c.id];
@@ -164,7 +166,14 @@ function renderStoryChronicle() {
     list.appendChild(card);
   });
 
-  addSimpleCard(story.epilogue);
+  if (!newbie) addSimpleCard(story.epilogue);
+  if (newbie) {
+    const hint = document.createElement("div");
+    hint.className = "muted";
+    hint.style.marginTop = "8px";
+    hint.textContent = "Остальные главы откроются после первой победы.";
+    if (list.parentElement) list.parentElement.appendChild(hint);
+  }
   renderStoryChapterRail();
 }
 
@@ -185,6 +194,9 @@ function renderHardmodePicker() {
   const pick = Math.max(0, Math.min(unlocked, hardmodePick));
   const row = hardmodeTierRow(pick) || {};
   const ap = (hm.ap || {});
+  const newbie = !PLAYER.stats || (PLAYER.stats.wins_count || 0) === 0;
+  const visibleTiers = newbie ? (hm.tiers || []).filter((t) => t.tier <= 0) : (hm.tiers || []);
+  if (newbie && hardmodePick > 0) hardmodePick = 0;
   const chip = (t) => {
     const state = t <= best ? "ПРОЙДЕН" : t <= unlocked ? "ОТКРЫТ" : "ЗАКРЫТ";
     const isPick = t === pick;
@@ -203,12 +215,13 @@ function renderHardmodePicker() {
         <span class="rating-chip">AP ${ap.cap || 12}</span>
       </div>
       <div class="muted" style="margin-bottom:6px;">Статы врагов: <b>${row.stat_pct || 100}%</b> от базовых · очки рейтинга: <b>×${row.score_mult || 1}</b>. Пройденные ступени открыты всегда, следующая — тоже.</div>
-      <div class="hm-tier-row" style="display:flex;flex-wrap:wrap;">${(hm.tiers || []).map((t) => chip(t.tier)).join("")}</div>
+      <div class="hm-tier-row" style="display:flex;flex-wrap:wrap;">${visibleTiers.map((t) => chip(t.tier)).join("")}</div>
+      ${newbie && (hm.tiers || []).length > 1 ? `<div class="muted" style="margin:6px 0;">Остальные ступени AP откроются после первой победы.</div>` : ""}
       <div class="muted" style="margin:6px 0;">Моды ступени: ${mods.length ? escHtml(mods.map((m) => m.label).join(" · ")) : "нет (базовая сложность)"}</div>
       <button id="btn-hardmode-start" class="btn-primary" type="button">В БОЙ · ${escHtml(hardmodeTierLabel(pick))}</button>
     </div>
   `;
-  (hm.tiers || []).forEach((t) => {
+  visibleTiers.forEach((t) => {
     const btn = $(`hm-tier-${t.tier}`);
     if (btn && t.tier <= unlocked) {
       btn.onclick = () => {
@@ -246,7 +259,7 @@ function renderStoryLine() {
 }
 
 function openStoryScene(scene, doneLabel = "В БОЙ!", onDone = null) {
-  if (!scene || !scene.lines || !scene.lines.length) {
+  if (!scene || !scene.lines || !scene.lines.length || storySkipAll) {
     if (onDone) onDone();
     return;
   }
@@ -723,6 +736,11 @@ function renderRaidMenuBanner() {
   btn.classList.toggle("hidden", !active);
   bar.classList.toggle("hidden", !active);
   if (!active) return;
+  if (typeof isMenuNewbie === "function" && isMenuNewbie()) {
+    btn.classList.add("hidden");
+    bar.classList.add("hidden");
+    return;
+  }
   const maxHp = Math.max(1, ev.max_hp || 500000);
   const curHp = Math.max(0, ev.current_hp ?? maxHp);
   const pct = Math.max(0, Math.min(100, (curHp / maxHp) * 100));

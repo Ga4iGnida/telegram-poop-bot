@@ -33,6 +33,7 @@ const prelude = [
   'function $(id){ return window.document.getElementById(id); }',
   'function spawnFloat(){} function playAnimeFX(){} function sfx(){} function logMsg(){}',
   'function triggerAnim(){} function shakeBoss(){} function shakeApp(){} function flashScreenOverlay(){}',
+  'function openSettingsModal(){} function closeSettingsModal(){} function syncSettingsUI(){} function startRaidRun(){} function saveCurrentDeckAsPreset(){} function cycleHandSort(){}',
   'function checkBattleOutcome(){ return false; }',
   'function getItemEffect(){ return 0; }',
   'function getBossMechVal(){ return null; }',

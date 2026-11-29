@@ -16,6 +16,8 @@ let selectedHandIdx = null;
 let previewingUlt = false;
 let dealAnimationNeeded = false;
 let storyQueue = null;
+let storySkipAll = false;
+let introSoundOn = false;
 let tutActive = false;
 let tutStepIdx = 0;
 let currentSpotEl = null;
@@ -112,11 +114,21 @@ function openSettingsModal() {
   sfx("click");
   syncSettingsUI();
   syncScreenInfo();
+  const coach = $("tut-coach");
+  if (coach && !coach.classList.contains("hidden")) {
+    coach.classList.add("hidden");
+    window.__coachPausedBySettings = true;
+  }
   if ($("modal-settings")) $("modal-settings").classList.remove("hidden");
 }
 function closeSettingsModal() {
   sfx("click");
   if ($("modal-settings")) $("modal-settings").classList.add("hidden");
+  if (window.__coachPausedBySettings) {
+    window.__coachPausedBySettings = false;
+    const coach = $("tut-coach");
+    if (coach && tutActive) coach.classList.remove("hidden");
+  }
   if (tutActive) positionTutorialUI();
 }
 
@@ -171,15 +183,14 @@ function syncIntroVolume() {
   const vid = $("intro-video");
   const muteBtn = $("btn-intro-mute");
   if (!vid) return;
-  const enabled = !(window.GameSFX && typeof window.GameSFX.isEnabled === "function") || window.GameSFX.isEnabled();
   const musVol = (window.GameSFX && typeof window.GameSFX.getMusicVolume === "function") ? window.GameSFX.getMusicVolume() : 0.45;
-  const targetVol = enabled ? Math.max(0.25, Math.min(1, musVol * 1.45)) : 0;
+  const targetVol = Math.max(0.25, Math.min(1, musVol * 1.45));
   try {
-    vid.muted = !enabled || targetVol <= 0;
+    vid.muted = !introSoundOn;
     vid.volume = targetVol;
   } catch (_) {}
   if (muteBtn) {
-    muteBtn.textContent = vid.muted ? "ЗВУК: ВЫКЛ" : "ЗВУК: ВКЛ";
+    muteBtn.textContent = introSoundOn ? "ЗВУК: ВКЛ" : "ВКЛЮЧИТЬ ЗВУК";
   }
 }
 
@@ -240,6 +251,7 @@ function openIntroVideo() {
   if ($("intro-title-card")) $("intro-title-card").classList.add("hidden");
   if ($("intro-sub-box")) $("intro-sub-box").classList.add("hidden");
 
+  introSoundOn = false;
   try { vid.currentTime = 0; } catch (_) {}
   syncIntroVolume();
   updateIntroSubtitles(0);
@@ -310,6 +322,7 @@ function syncMusicMood(screenName = null) {
 
 function showScreen(name) {
   sfx("screenTransition");
+  if (name === "battle") storySkipAll = false;
   cancelJenyaSlot();
   cancelUltScene();
   closeTutorial(false);
@@ -324,6 +337,22 @@ function showScreen(name) {
   if (screens[name]) screens[name].classList.add("active");
   triggerAnim($("app"), "screen-swap");
   syncMusicMood(name);
+  // Telegram geometry / navigation guards
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg && tg.BackButton) {
+    try {
+      if (name === "menu") { if (typeof tg.BackButton.hide === "function") tg.BackButton.hide(); }
+      else { if (typeof tg.BackButton.show === "function") tg.BackButton.show(); }
+    } catch (_) {}
+  }
+  if (name === "battle") {
+    try {
+      if (typeof tg?.isVersionAtLeast === "function" && tg.isVersionAtLeast("6.1") && typeof tg.disableVerticalSwipes === "function") tg.disableVerticalSwipes();
+    } catch (_) {}
+    try {
+      if (typeof tg?.isVersionAtLeast === "function" && tg.isVersionAtLeast("6.2") && typeof tg.enableClosingConfirmation === "function") tg.enableClosingConfirmation();
+    } catch (_) {}
+  }
 }
 
 function shuffle(arr) {
@@ -743,6 +772,45 @@ function markEndResult(won) {
   if (!scr) return;
   scr.classList.toggle("end-win", !!won);
   scr.classList.toggle("end-lose", !won);
+  maybeShowGuestLinkBanner();
+}
+
+const GUEST_BANNER_KEY = "tanya_guest_link_banner_v1";
+
+// Мягкий баннер после первого завершённого боя: прогресс гостя не сохранится.
+function maybeShowGuestLinkBanner() {
+  if (!GUEST_MODE) return;
+  const el = $("guest-link-banner");
+  if (!el) return;
+  let seen = "";
+  try { seen = (window.localStorage && window.localStorage.getItem(GUEST_BANNER_KEY)) || ""; } catch (_) {}
+  if (seen) return;
+  try { if (window.localStorage) window.localStorage.setItem(GUEST_BANNER_KEY, "shown"); } catch (_) {}
+  const link = $("btn-guest-link-tg");
+  if (link) {
+    link.href = `https://t.me/${(PLAYER && PLAYER.bot_username) || "Ga4iGnida_bot"}?start=game`;
+    if (!link.dataset.wired) {
+      link.dataset.wired = "1";
+      link.onclick = (e) => {
+        e.preventDefault();
+        sfx("click");
+        const tgApi = window.Telegram && window.Telegram.WebApp;
+        if (tgApi && typeof tgApi.openTelegramLink === "function") tgApi.openTelegramLink(link.href);
+        else if (typeof window.open === "function") window.open(link.href, "_blank");
+        else location.href = link.href;
+      };
+    }
+  }
+  const close = $("btn-guest-link-close");
+  if (close && !close.dataset.wired) {
+    close.dataset.wired = "1";
+    close.onclick = () => {
+      sfx("click");
+      try { if (window.localStorage) window.localStorage.setItem(GUEST_BANNER_KEY, "dismissed"); } catch (_) {}
+      el.classList.add("hidden");
+    };
+  }
+  el.classList.remove("hidden");
 }
 
 // Один отличительный штрих на ульту каждого ГГ (≤1 с, не блокирует ход).
@@ -1523,24 +1591,46 @@ async function init() {
   syncSoundButtonIcon();
   setLoadingProgress(10, "Подключение к серверу...");
   if (window.Telegram && window.Telegram.WebApp) {
+    const tg = window.Telegram.WebApp;
+    try { if (typeof tg.ready === "function") tg.ready(); } catch (_) {}
+    try { if (typeof tg.expand === "function") tg.expand(); } catch (_) {}
+    const applyGeometry = () => {
+      try {
+        const h = (typeof tg.isVersionAtLeast === "function" && tg.isVersionAtLeast("6.1") && tg.viewportStableHeight)
+          ? tg.viewportStableHeight : null;
+        document.documentElement.style.setProperty("--app-height", h ? `${h}px` : "100dvh");
+      } catch (_) { document.documentElement.style.setProperty("--app-height", "100dvh"); }
+      try {
+        const top = (tg.safeAreaInset && tg.safeAreaInset.top) || 0;
+        const cTop = (tg.contentSafeAreaInset && tg.contentSafeAreaInset.top) || 0;
+        document.documentElement.style.setProperty("--tg-safe-area-inset-top", `${top}px`);
+        document.documentElement.style.setProperty("--tg-content-safe-area-inset-top", `${cTop}px`);
+      } catch (_) {}
+    };
+    applyGeometry();
     try {
-      window.Telegram.WebApp.ready();
-      window.Telegram.WebApp.expand();
-      if (window.Telegram.WebApp.BackButton && typeof window.Telegram.WebApp.BackButton.hide === "function") {
-        window.Telegram.WebApp.BackButton.hide();
+      if (typeof tg.isVersionAtLeast === "function" && tg.isVersionAtLeast("7.0") && typeof tg.onEvent === "function") {
+        tg.onEvent("safeAreaChanged", applyGeometry);
+        tg.onEvent("contentSafeAreaChanged", applyGeometry);
       }
-      if (!TOKEN && window.Telegram.WebApp.initData) {
+    } catch (_) {}
+    if (tg.BackButton && typeof tg.BackButton.onClick === "function") {
+      try { tg.BackButton.onClick(() => { showScreen("menu"); }); } catch (_) {}
+    }
+    try { if (tg.BackButton && typeof tg.BackButton.hide === "function") tg.BackButton.hide(); } catch (_) {}
+    if (!TOKEN && tg.initData) {
+      try {
         const authResp = await fetchWithTimeout("/api/game/auth/telegram", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ initData: window.Telegram.WebApp.initData }),
+          body: JSON.stringify({ initData: tg.initData }),
         }, 6000);
         const authData = await authResp.json();
         if (authData && authData.ok && authData.token) {
           TOKEN = authData.token;
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
   }
 
   try {
@@ -1573,8 +1663,8 @@ async function init() {
   await preloadAllAssets();
   setLoadingProgress(98, "Подготовка колоды...");
 
-  renderMenuProfile();
   renderRaidMenuBanner();
+  renderMenuProfile();
   renderStoryChronicle();
   renderDossier();
   renderLeaderboard();
@@ -1587,41 +1677,9 @@ async function init() {
   if (loader) loader.classList.add("hidden");
 
   if (!TOKEN || !(PLAYER && PLAYER.authorized)) {
-    const isGuestSaved = (() => { try { return window.sessionStorage && window.sessionStorage.getItem("tanya_guest_mode") === "1"; } catch (_) { return false; } })();
-    if (isGuestSaved) {
-      GUEST_MODE = true;
-    } else {
-      const authModal = $("modal-auth-guest");
-      const tgLink = $("btn-auth-tg-link");
-      const guestBtn = $("btn-auth-guest-play");
-      if (tgLink && PLAYER && PLAYER.bot_username) {
-        tgLink.href = `https://t.me/${PLAYER.bot_username}?start=game`;
-      }
-      if (authModal && guestBtn) {
-        if (tgLink) {
-          // В вебвью Telegram t.me-ссылки открываются только через openTelegramLink —
-          // голый <a target="_blank"> закрывает игру и ничего не открывает.
-          tgLink.onclick = (e) => {
-            e.preventDefault();
-            sfx("click");
-            const url = tgLink.href;
-            const tgApi = window.Telegram && window.Telegram.WebApp;
-            if (tgApi && typeof tgApi.openTelegramLink === "function") tgApi.openTelegramLink(url);
-            else if (typeof window.open === "function") window.open(url, "_blank");
-            else location.href = url;
-          };
-        }
-        authModal.classList.remove("hidden");
-        guestBtn.onclick = () => {
-          sfx("click");
-          GUEST_MODE = true;
-          try { if (window.sessionStorage) window.sessionStorage.setItem("tanya_guest_mode", "1"); } catch (_) {}
-          authModal.classList.add("hidden");
-          if (uiPrefs.introEnabled) openIntroVideo(false);
-        };
-        return;
-      }
-    }
+    // Прямая ссылка без токена: молча играем гостем, без блокирующего модала входа.
+    GUEST_MODE = true;
+    try { if (window.sessionStorage) window.sessionStorage.setItem("tanya_guest_mode", "1"); } catch (_) {}
   }
 
   openPatchNotesIfNew();
@@ -1721,6 +1779,47 @@ function renderMenuProfile() {
   const tutBtn = $("btn-tutorial");
   if (startBtn) startBtn.disabled = maint;
   if (tutBtn) tutBtn.disabled = maint;
+  applyMenuDisclosure();
+}
+
+function isMenuNewbie() {
+  return !PLAYER || !PLAYER.stats || (PLAYER.stats.wins_count || 0) === 0;
+}
+
+function applyMenuDisclosure() {
+  const screen = $("screen-menu");
+  const newbie = isMenuNewbie();
+  if (screen) screen.classList.toggle("menu-newbie", newbie);
+
+  const startBtn = $("btn-start-run");
+  let label = null;
+  if (startBtn) {
+    if (typeof startBtn.querySelector === "function") label = startBtn.querySelector("span:last-child");
+    else if (startBtn.children && startBtn.children.length) {
+      for (let i = startBtn.children.length - 1; i >= 0; i--) {
+        if (String(startBtn.children[i].tagName || "").toUpperCase() === "SPAN") { label = startBtn.children[i]; break; }
+      }
+    }
+  }
+  if (label) label.textContent = newbie ? "ИГРАТЬ" : "НАЧАТЬ ЗАБЕГ";
+
+  const raidBtn = $("btn-raid-event");
+  const raidBar = $("menu-raid-bar");
+  const endlessBtn = $("btn-endless");
+  const lockedHint = $("menu-locked-hint");
+  const eventsHubBtn = $("btn-events-hub");
+
+  if (newbie) {
+    if (raidBtn) raidBtn.classList.add("hidden");
+    if (raidBar) raidBar.classList.add("hidden");
+    if (endlessBtn) endlessBtn.classList.add("hidden");
+    if (lockedHint) lockedHint.classList.remove("hidden");
+  } else {
+    if (raidBtn) raidBtn.classList.remove("hidden");
+    if (raidBar) raidBar.classList.remove("hidden");
+    if (endlessBtn) endlessBtn.classList.remove("hidden");
+    if (lockedHint) lockedHint.classList.add("hidden");
+  }
 }
 
 function getPatchSeenKey() {

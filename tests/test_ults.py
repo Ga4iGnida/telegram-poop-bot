@@ -70,6 +70,7 @@ const prelude = [
   'function triggerAnim(){} function shakeBoss(){} function shakeApp(){} function flashScreenOverlay(){}',
   'function showAllyCutin(){} function playChairFlurry(){} function playUltStyle(){}',
   'function advanceTutorial(){} function closeTutorial(){} function finishRun(){}',
+  'function openSettingsModal(){} function closeSettingsModal(){} function syncSettingsUI(){} function startRaidRun(){} function saveCurrentDeckAsPreset(){} function cycleHandSort(){}',
   'function openRewardScreen(){} function submitScoreToServer(){} function saveRunProgress(){}',
   'function saveUiPrefs(){} function sortHandCards(){} function shuffle(a){ return a || []; }',
   'function playHandDiscard(){} function maybeSpawnEnemyBark(){}',

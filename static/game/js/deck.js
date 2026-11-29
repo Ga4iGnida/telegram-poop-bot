@@ -190,8 +190,9 @@ function updateContinueButton() {
   if (raidSaved && RAID_STATE && RAID_STATE.active) {
     btn.classList.remove("hidden");
     if (lbl) {
+      const ph = (raidSaved.boss && raidSaved.boss.phaseNum) || (raidSaved.raid && raidSaved.raid.phaseIndex ? raidSaved.raid.phaseIndex + 1 : 1);
       const hpTxt = `${raidSaved.hero.hp}/${raidSaved.hero.maxHp} HP`;
-      lbl.textContent = `ПРОДОЛЖИТЬ (РЕЙД · КЕНТОВ ${raidSaved.raid.kentsKilled || 0} · ${hpTxt})`;
+      lbl.textContent = `ПРОДОЛЖИТЬ РЕЙД · ФАЗА ${ph}/5 · ${hpTxt}`;
     }
     return;
   }
@@ -758,7 +759,7 @@ function renderDeckBuilder() {
       legHead.innerHTML = `
         <img src="${c.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="" />
         <div style="flex:1">
-          <div class="db-card-title">${escHtml(c.name)}${badge} (${c.cost} ОД)</div>
+          <div class="db-card-title" title="ОД — стоимость карты">${escHtml(c.name)}${badge} (${c.cost} ОД)</div>
           <div class="muted">${tag}${escHtml(c.short_desc)}</div>
         </div>
       `;
@@ -805,7 +806,7 @@ function renderDeckBuilder() {
       head.innerHTML = `
         <img src="${c.art}" onerror="this.src='/game/assets/card_back.jpg'" alt="" />
         <div style="flex:1">
-          <div class="db-card-title">${escHtml(c.name)}${badge} (${c.cost} ОД)</div>
+          <div class="db-card-title" title="ОД — стоимость карты">${escHtml(c.name)}${badge} (${c.cost} ОД)</div>
           <div class="muted">${escHtml(c.short_desc)}</div>
         </div>
       `;

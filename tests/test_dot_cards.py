@@ -40,6 +40,7 @@ const prelude = [
   'function spawnFloat(){} function playAnimeFX(){} function sfx(){} function logMsg(){}',
   'function triggerAnim(){} function shakeBoss(){} function shakeApp(){} function flashScreenOverlay(){}',
   'function maybeSpawnEnemyBark(){}',
+  'function openSettingsModal(){} function closeSettingsModal(){} function syncSettingsUI(){} function startRaidRun(){} function saveCurrentDeckAsPreset(){} function cycleHandSort(){}',
   'function haptic(){ return false; }', // тильда вибрации: заглушка (используется applySynergyBonus)
   'function checkBattleOutcome(){ return false; }',
   'function escHtml(s){ return String(s == null ? "" : s); }',

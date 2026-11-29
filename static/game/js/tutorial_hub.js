@@ -407,6 +407,8 @@ function renderTutorialHub() {
   if (fill) fill.style.width = `${pct}%`;
   const label = $("tut-hub-progress-label");
   if (label) label.textContent = `${done} / ${total}`;
+  const stamp = $("tut-hub-hero-stamp");
+  if (stamp) stamp.innerHTML = `${pct}%<br/>ГАЙД`;
   const seenCount = $("tut-hub-seen-count");
   if (seenCount) seenCount.textContent = String(done);
   const totalLbl = $("tut-hub-total");

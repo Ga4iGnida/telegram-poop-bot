@@ -305,11 +305,13 @@ body::after {
 #app {
   max-width: 480px;
   height: 100%;
-  height: 100dvh;
+  height: var(--app-height, 100dvh);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   position: relative;
+  padding-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
+  box-sizing: border-box;
 }
 
 .topbar {
@@ -368,8 +370,8 @@ body::after {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .icon-btn img {
@@ -713,6 +715,8 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 
 .boss-top-meta {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
   justify-content: space-between;
   align-items: center;
   font-size: calc(10px * var(--fs));
@@ -1265,8 +1269,8 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   padding: 3px;
   font-size: calc(12px * var(--fs));
   cursor: pointer;
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
 }
 
 /* HAND */
@@ -3823,6 +3827,7 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 
 .raid-battle-bar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
@@ -5846,3 +5851,17 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 }
 .ultc-star img { display: block; width: 100%; image-rendering: pixelated; }
 .ultc-crack { font-size: calc(11px * var(--fs) * var(--pixel-adjust)) !important; color: #ffd24d; background: #2a1c05; border: 2px solid #000; padding: 2px 4px; }
+
+/* === STAGE 2: soft guest link banner on end screen === */
+.guest-link-banner { display:flex; align-items:center; gap:10px; margin:12px 0; padding:10px 12px; background:#161411; border:2px solid var(--nicotine); box-shadow:3px 3px 0 #000; color:#f4f0e6; text-align:left; }
+.guest-link-text { display:flex; flex-direction:column; gap:2px; flex:1; min-width:0; }
+.guest-link-text strong { font-size:11px; color:#ffd24d; line-height:1.25; }
+.guest-link-text span { font-size:11px; color:#b9b2a1; line-height:1.3; }
+.guest-link-cta { flex:none; display:flex; align-items:center; min-height:44px; padding:8px 12px; background:var(--nicotine); color:#111; text-decoration:none; font-weight:700; font-size:11px; border:2px solid #000; box-shadow:2px 2px 0 #000; }
+.guest-link-close { flex:none; width:44px; height:44px; background:transparent; color:#b9b2a1; border:2px solid #3a352c; font-size:16px; line-height:1; cursor:pointer; }
+
+/* === STAGE 3: shop affordance (no native disabled) === */
+.btn-open-case[aria-disabled="true"], .btn-buy-hero[aria-disabled="true"] { opacity: .45; filter: grayscale(.35); }
+.is-busy { opacity: .6; }
+.menu-newbie #btn-start-run { font-size: 18px; padding: 16px 12px; }
+.menu-locked-hint { text-align: center; color: #b9b2a1; font-size: 11px; border: 2px dashed #3a352c; padding: 8px 10px; margin: 6px 0; }

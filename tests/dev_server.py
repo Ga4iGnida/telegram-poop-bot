@@ -25,6 +25,14 @@ def _is_admin_identity(uid, username) -> bool:
     return False
 
 
+def is_maintenance_tester(uid, username) -> bool:
+    return False
+
+
+def has_maintenance_access(uid, username) -> bool:
+    return False
+
+
 _BOT_USERNAME = "local_dev"
 LOG_BUFFER = []
 

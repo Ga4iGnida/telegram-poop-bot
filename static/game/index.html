@@ -8,7 +8,7 @@
   <script src="https://telegram.org/js/games.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="/game/fonts/fonts.css?v=20261128_13" />
-  <link rel="stylesheet" href="/game/style.css?v=20261129_44" />
+  <link rel="stylesheet" href="/game/style.css?v=20261129_47" />
 </head>
 <body>
   <div id="crt-overlay" aria-hidden="true"></div>
@@ -39,8 +39,8 @@
       <div class="intro-top-bar">
         <span class="intro-rec-badge">VHS·94 · ПРЕДЫСТОРИЯ</span>
         <div class="intro-top-btns">
-          <button id="btn-intro-mute" class="btn-small intro-ctrl-btn" title="Включить/выключить звук">ЗВУК: ВКЛ</button>
-          <button id="btn-intro-skip" class="btn-small intro-skip-btn">ПРОПУСТИТЬ &gt;&gt;</button>
+          <button id="btn-intro-mute" class="btn-small intro-ctrl-btn" title="Включить/выключить звук">ВКЛЮЧИТЬ ЗВУК</button>
+          <button id="btn-intro-skip" class="btn-small intro-skip-btn">ПРОПУСТИТЬ ВСЁ &gt;&gt;</button>
         </div>
       </div>
       <div id="intro-title-card" class="intro-title-card hidden">
@@ -56,8 +56,8 @@
           <div class="poster-tag">VHS·94 · ПРЕДЫСТОРИЯ</div>
           <h3>КАССЕТА ГОТОВА</h3>
           <p class="muted">Узнай, как все 8 бывших собрались у Немировича 147.</p>
-          <button id="btn-intro-play-tap" class="btn-primary">? ВСТАВИТЬ КАССЕТУ</button>
-          <button id="btn-intro-gate-skip" class="btn-secondary menu-wide-btn">ПРОПУСТИТЬ В МЕНЮ &gt;&gt;</button>
+          <button id="btn-intro-play-tap" class="btn-primary">▶ ВСТАВИТЬ КАССЕТУ</button>
+          <button id="btn-intro-gate-skip" class="btn-secondary menu-wide-btn">ПРОПУСТИТЬ ВСЁ &gt;&gt;</button>
         </div>
       </div>
     </div>
@@ -134,9 +134,7 @@
         <span class="title-txt">ТАНЯ VS БЫВШИЕ</span>
       </div>
       <div class="topbar-actions">
-        <button id="btn-help" class="icon-btn icon-btn-txt" title="Обучение">?</button>
         <button id="btn-sound" class="icon-btn" title="Звук"><img src="/game/assets/icons/icon_sound.png" class="px-ico-md" alt="Звук" /></button>
-        <button id="btn-settings" class="icon-btn" title="Настройки"><img src="/game/assets/icons/icon_settings.png" class="px-ico-md" alt="Настройки" /></button>
         <button id="btn-home" class="icon-btn" title="Меню"><img src="/game/assets/icons/icon_home.png" class="px-ico-md" alt="Меню" /></button>
       </div>
     </header>
@@ -158,8 +156,8 @@
         <div id="menu-meta-bar" class="menu-meta-bar hidden">
           <span id="menu-lv-badge" class="meta-chip meta-chip-lv">Ур. 1</span>
           <div class="menu-xp-wrap"><div id="menu-xp-fill" class="menu-xp-fill"></div><span id="menu-xp-txt">0 / 1000 XP</span></div>
-          <span id="menu-tugriki-badge" class="meta-chip meta-chip-tug">0 Тугр.</span>
-          <span id="menu-sp-badge" class="meta-chip meta-chip-sp">0 SP</span>
+          <span id="menu-tugriki-badge" class="meta-chip meta-chip-tug" title="Тугрики — валюта">0 Тугр.</span>
+          <span id="menu-sp-badge" class="meta-chip meta-chip-sp" title="SP — очки прокачки дерева">0 SP</span>
         </div>
 
         <div id="admin-event-banner" class="event-banner hidden"></div>
@@ -176,6 +174,7 @@
             <div class="hp-bar-wrap raid-hp-mini"><div id="menu-raid-hp-fill" class="hp-fill hp-boss"></div></div>
           </div>
           <button id="btn-events-hub" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_trophy.png" class="px-ico-md" alt="" /></span><span>ИВЕНТЫ · АРХИВ</span></button>
+          <div id="menu-locked-hint" class="menu-locked-hint hidden">Откроется после 1-й победы: ивент с боссом на 5 млн HP и бесконечный режим.</div>
           <button id="btn-endless" class="btn-secondary btn-endless"><span class="btn-ico"><img src="/game/assets/icons/icon_rage.png" class="px-ico-md" alt="" /></span><span>БЕСКОНЕЧНЫЙ РЕЖИМ</span></button>
           <div class="menu-row-2">
             <button id="btn-deckbuilder" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_shield.png" class="px-ico-md" alt="" /></span><span id="btn-deck-label">КОЛОДА (10/10)</span></button>
@@ -215,7 +214,7 @@
             <span id="tut-hub-progress-label" class="tut-hub-progress-label">0 / 13</span>
           </div>
         </div>
-        <div class="tut-hub-hero-stamp">100%<br/>ГАЙД</div>
+        <div id="tut-hub-hero-stamp" class="tut-hub-hero-stamp">0%<br/>ГАЙД</div>
       </div>
 
       <div id="tut-hub-tabs" class="tut-hub-tabs">
@@ -391,8 +390,8 @@
             <div class="hero-bars">
               <div class="hero-name-line">
                 <strong id="battle-hero-name">Таня</strong>
-                <span id="hero-block-badge" class="block-pill hidden"><img src="/game/assets/icons/icon_shield.png" class="px-ico-sm" alt="" /> 0</span>
-                <span id="energy-badge" class="energy-pill"><img src="/game/assets/icons/icon_energy.png" class="px-ico-sm" alt="" /> 3/3</span>
+                <span id="hero-block-badge" class="block-pill hidden" title="Щит — поглощает урон"><img src="/game/assets/icons/icon_shield.png" class="px-ico-sm" alt="" /> 0</span>
+                <span id="energy-badge" class="energy-pill" title="ОД — очки действий на ход"><img src="/game/assets/icons/icon_energy.png" class="px-ico-sm" alt="" /> 3/3</span>
               </div>
               <div class="hp-bar-wrap">
                 <div id="hero-hp-fill" class="hp-fill hp-hero"></div>
@@ -403,8 +402,8 @@
                 <span id="hero-rage-text" class="rage-text"><img src="/game/assets/icons/icon_rage.png" class="px-ico-sm" alt="" /> Ярость Бийска: 0%</span>
               </div>
               <div id="hero-combat-stats" class="hero-combat-stats">
-                <span id="stat-dmg-mult" class="combat-stat-pill">УРОН: 100%</span>
-                <span id="stat-crit-chance" class="combat-stat-pill">КРИТ: 8%</span>
+                <span id="stat-dmg-mult" class="combat-stat-pill" title="Урон — множитель атаки">УРОН: 100%</span>
+                <span id="stat-crit-chance" class="combat-stat-pill" title="Крит — шанс критического удара">КРИТ: 8%</span>
               </div>
               <div id="hero-synergies" class="synergy-row"></div>
             </div>
@@ -422,14 +421,14 @@
             <img src="/game/assets/chars/liza.jpg" alt="Лиза" />
             <div class="ally-meta">
               <span>Лиза</span>
-              <small id="liza-cd-txt">КД: 1 х.</small>
+              <small id="liza-cd-txt" title="КД — перезарядка напарника">КД: 1 х.</small>
             </div>
           </button>
           <button id="btn-ally-rita" class="ally-btn" data-ally="rita">
             <img src="/game/assets/chars/rita.jpg" alt="Рита" />
             <div class="ally-meta">
               <span>Рита</span>
-              <small id="rita-cd-txt">КД: 1 х.</small>
+              <small id="rita-cd-txt" title="КД — перезарядка напарника">КД: 1 х.</small>
             </div>
           </button>
           <button id="btn-ult" class="ult-btn ult-locked" title="Нажми для описания / активации при 100%"><img src="/game/assets/icons/icon_rage.png" class="px-ico-sm" alt="" /> <span>УЛЬТА ?</span></button>
@@ -711,6 +710,14 @@
         <h2 id="end-title">Победа!</h2>
         <p id="end-desc"></p>
         <div id="end-stats-grid" class="stats-grid"></div>
+        <div id="guest-link-banner" class="guest-link-banner hidden">
+          <div class="guest-link-text">
+            <strong>ПРОГРЕСС ЖИВЁТ ТОЛЬКО В ЭТОЙ ВКЛАДКЕ</strong>
+            <span>Привязать Telegram, чтобы сохранить прогресс.</span>
+          </div>
+          <a id="btn-guest-link-tg" class="guest-link-cta" href="https://t.me/Ga4iGnida_bot?start=game">ПРИВЯЗАТЬ</a>
+          <button id="btn-guest-link-close" class="guest-link-close" type="button" aria-label="Скрыть">×</button>
+        </div>
         <div class="end-actions">
           <button id="btn-share-score" class="btn-primary"><span class="btn-ico"><img src="/game/assets/icons/icon_next.png" class="px-ico-md" alt="" /></span><span>ПОДЕЛИТЬСЯ В ЧАТ</span></button>
           <button id="btn-play-again" class="btn-secondary"><span class="btn-ico"><img src="/game/assets/icons/icon_sword.png" class="px-ico-md" alt="" /></span><span>СЫГРАТЬ ЕЩЁ РАЗ</span></button>
@@ -849,16 +856,16 @@
   </div>
 
   <script src="/game/sfx.js?v=20261128_18"></script>
-  <script src="/game/js/state_vfx.js?v=20261129_44"></script>
-  <script src="/game/js/story_dossier.js?v=20261129_34"></script>
-  <script src="/game/js/deck.js?v=20261129_34"></script>
+  <script src="/game/js/state_vfx.js?v=20261129_47"></script>
+  <script src="/game/js/story_dossier.js?v=20261129_47"></script>
+  <script src="/game/js/deck.js?v=20261129_47"></script>
   <script src="/game/js/raid.js?v=20261129_32"></script>
-  <script src="/game/js/battle.js?v=20261129_34"></script>
+  <script src="/game/js/battle.js?v=20261129_47"></script>
   <script src="/game/js/live_update.js?v=20261128_32"></script>
   <script src="/game/js/events_hub.js?v=20261128_24"></script>
   <script src="/game/js/profile_tree.js?v=20261128_21"></script>
-  <script src="/game/js/shop_cases.js?v=20261129_32"></script>
-  <script src="/game/js/tutorial_hub.js?v=20261128_21"></script>
-  <script src="/game/js/boot.js?v=20261128_21"></script>
+  <script src="/game/js/shop_cases.js?v=20261129_47"></script>
+  <script src="/game/js/tutorial_hub.js?v=20261129_47"></script>
+  <script src="/game/js/boot.js?v=20261129_47"></script>
 </body>
 </html>

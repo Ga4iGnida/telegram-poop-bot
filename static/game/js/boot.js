@@ -7,12 +7,14 @@ document.addEventListener("visibilitychange", () => {
 $("btn-tutorial").onclick = () => {
   openTutorialHub();
 };
-// «НАЧАТЬ ЗАБЕГ» = вход в сюжет: хроника + хардмод-пикер (бывшая кнопка «СЮЖЕТ»)
-$("btn-start-run").onclick = () => {
-  window.GameSFX.click();
-  renderStoryChronicle();
-  showScreen("story");
-};
+if ($("btn-start-run")) {
+  $("btn-start-run").onclick = () => {
+    window.GameSFX.click();
+    storySkipAll = false;
+    renderStoryChronicle();
+    showScreen("story");
+  };
+}
 if ($("btn-watch-intro")) {
   $("btn-watch-intro").onclick = () => {
     sfx("click");
@@ -34,15 +36,31 @@ if ($("btn-intro-mute")) {
   $("btn-intro-mute").onclick = () => {
     const vid = $("intro-video");
     if (!vid) return;
+    if (introSoundOn) {
+      introSoundOn = false;
+      syncIntroVolume();
+      return;
+    }
+    // Разблокировка строго синхронно внутри клика: иначе iOS режет play() и AudioContext.
+    introSoundOn = true;
+    sfx("unlockAudio");
+    syncIntroVolume();
     try {
-      vid.muted = !vid.muted;
-      if (!vid.muted && vid.volume <= 0) vid.volume = 0.65;
+      const res = vid.play();
+      if (res && typeof res.catch === "function") res.catch(() => {});
     } catch (_) {}
-    $("btn-intro-mute").textContent = vid.muted ? "ЗВУК: ВЫКЛ" : "ЗВУК: ВКЛ";
   };
 }
-if ($("btn-intro-skip")) $("btn-intro-skip").onclick = () => { sfx("unlockAudio"); sfx("click"); closeIntroVideo(); };
-if ($("btn-intro-gate-skip")) $("btn-intro-gate-skip").onclick = () => { sfx("unlockAudio"); sfx("click"); closeIntroVideo(); };
+if ($("btn-intro-skip")) $("btn-intro-skip").onclick = () => {
+  sfx("unlockAudio"); sfx("click");
+  closeIntroVideo();
+  showToast("ЦЕЛЬ: пройти 9 бывших и опустить Никиту 10/10.");
+};
+if ($("btn-intro-gate-skip")) $("btn-intro-gate-skip").onclick = () => {
+  sfx("unlockAudio"); sfx("click");
+  closeIntroVideo();
+  showToast("ЦЕЛЬ: пройти 9 бывших и опустить Никиту 10/10.");
+};
 $("btn-dossier").onclick = () => { window.GameSFX.click(); showScreen("dossier"); };
 if ($("btn-profile")) $("btn-profile").onclick = () => { sfx("click"); renderProfileScreen(); showScreen("profile"); };
 if ($("btn-shop")) $("btn-shop").onclick = () => { sfx("click"); renderShopScreen(); showScreen("shop"); };
@@ -63,7 +81,10 @@ $("btn-story-next").onclick = () => {
 };
 $("btn-story-skip").onclick = () => {
   window.GameSFX.click();
+  storySkipAll = true;
   closeStoryModal(true);
+  // Цепочка сцен раскрывается синхронно; сбрасываем флаг сразу после неё.
+  setTimeout(() => { storySkipAll = false; }, 0);
 };
 
 $("btn-tut-next").onclick = () => {

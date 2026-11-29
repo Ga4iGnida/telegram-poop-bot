@@ -3799,6 +3799,8 @@ function renderBattle() {
 
   const btnUlt = $("btn-ult");
   const ritaReady = isSecretRitaReady();
+  const ultInfo = getUltInfo();
+  const ultName = (ultInfo && ultInfo.name) ? ultInfo.name : "УЛЬТА";
   btnUlt.disabled = state.busy;
   btnUlt.classList.toggle("ult-ready", h.rage >= 100);
   btnUlt.classList.toggle("ult-locked", h.rage < 100);
@@ -3809,7 +3811,7 @@ function renderBattle() {
   } else {
     btnUlt.innerHTML = h.rage >= 100
       ? `${ico("rage", "px-ico-sm")} <span>УЛЬТА!</span>`
-      : `${ico("rage", "px-ico-sm")} <span>УЛЬТА ?</span>`;
+      : `${ico("rage", "px-ico-sm")} <span>${escHtml(ultName)} · ${h.rage}%</span>`;
   }
 
   const hSt = [];
@@ -3970,7 +3972,7 @@ function renderCardPreview(card, cost, isLocked, cardCd = 0) {
     : (cardCd > 0 ? `КД: ${cardCd} Х.` : `СЫГРАТЬ (${cost} ${ico("energy", "px-ico-sm")})`);
 }
 
-$("btn-help").onclick = () => {
+if ($("btn-help")) $("btn-help").onclick = () => {
   window.GameSFX.click();
   if (tutActive) {
     closeTutorial(false);
