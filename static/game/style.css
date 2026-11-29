@@ -5547,7 +5547,7 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 .slot-cutin {
   position: absolute;
   left: 50%;
-  top: 34%;
+  top: 77%;
   z-index: 6;
   display: flex;
   align-items: center;
@@ -5600,11 +5600,13 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
 /* ===== Этап C: постановочные сцены 11 ульт ===== */
 .ult-scene { position: fixed; inset: 0; z-index: 88; pointer-events: auto; overflow: hidden; }
 .ult-scene.hidden { display: none; }
-.ultc-dim { position: absolute; inset: 0; background: rgba(4, 6, 10, 0.8); animation: ultc-dim-in 0.48s steps(3) both; }
+.ultc-dim { position: absolute; inset: 0; background: rgba(4, 6, 10, 0.8); animation: ultc-dim-in 0.48s steps(3) both, ultc-dim-breathe 2.4s steps(5) 0.6s infinite alternate ease-in-out; }
+@keyframes ultc-dim-breathe { from { opacity: 1; } to { opacity: 0.93; } }
 @keyframes ultc-dim-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* Этап D1: сцена масштабируется от высоты/ширины вьюпорта, не фиксируется в 62vh */
-.ultc-stage { position: absolute; left: 50%; top: max(388px, 50vh); width: min(92vw, 360px); height: min(68vh, 420px, calc(100vh - 396px)); transform: translate(-50%, 0); }
+.ultc-stage { position: absolute; left: 50%; top: max(388px, 50vh); width: min(92vw, 360px); height: min(68vh, 420px, calc(100vh - 396px)); transform: translate(-50%, 0); animation: ultc-stage-breathe 2.6s steps(8) infinite alternate ease-in-out; }
+@keyframes ultc-stage-breathe { from { transform: translate(-50%, 0) translateY(0); } to { transform: translate(-50%, 0) translateY(-3px); } }
 .ult-scene.is-closing .ultc-stage { animation: ultc-out 0.56s steps(3) both; }
 @keyframes ultc-out { to { opacity: 0; transform: translate(-50%, 0) scale(0.94); } }
 
@@ -5674,6 +5676,57 @@ img.px-ico-stamp { width: 52px; height: 52px; border: 0; }
   border: 2px solid #000;
   white-space: nowrap;
   animation: ultc-fly-pop 1.4s steps(6) both;
+}
+/* Руслан: бланк → цель, печать → цель, квитанция у цели. Разная динамика объектов. */
+.ultc-fly-paper {
+  position: absolute;
+  width: 30px;
+  height: 38px;
+  margin: -19px 0 0 -15px;
+  background: #e8eef2;
+  border: 2px solid #000;
+  box-shadow: 3px 3px 0 #000;
+  animation: ultc-paper-volley 0.76s cubic-bezier(.24,.65,.3,1) both;
+}
+@keyframes ultc-paper-volley {
+  0% { opacity: 0; transform: translate(0, 0) rotate(var(--rot, -10deg)) scale(0.7); }
+  14% { opacity: 1; }
+  70% { opacity: 1; }
+  100% { opacity: 0.92; transform: translate(var(--dx, 0px), var(--dy, 0px)) rotate(calc(var(--rot, -10deg) + 34deg)) scale(1); }
+}
+.ultc-fly-stamp {
+  position: absolute;
+  width: clamp(42px, 8vh, 60px);
+  height: clamp(42px, 8vh, 60px);
+  margin: 0 0 0 0;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-pixel);
+  font-size: calc(23px * var(--fs) * var(--pixel-adjust));
+  color: #c9304a;
+  background: rgba(244, 233, 220, 0.94);
+  border: 5px solid #c9304a;
+  box-shadow: 0 0 0 3px #000;
+  animation: ultc-verdict-stamp 1.2s cubic-bezier(.2,.9,.25,1) both;
+}
+@keyframes ultc-verdict-stamp {
+  0% { opacity: 0; transform: translate(-50%, -50%) rotate(-14deg) scale(2.2); }
+  55% { opacity: 1; }
+  100% { opacity: 1; transform: translate(-50%, -50%) rotate(-8deg) scale(1); }
+}
+.ultc-fly-chit {
+  position: absolute;
+  width: 74px;
+  transform: translate(-50%, -10%);
+  image-rendering: pixelated;
+  animation: ultc-chit-arrive 0.8s cubic-bezier(.16,.8,.3,1) both;
+}
+.ultc-fly-chit img { width: 100%; height: auto; display: block; image-rendering: pixelated; }
+@keyframes ultc-chit-arrive {
+  0% { opacity: 0; transform: translate(-50%, -10%) translateY(-28px) rotate(9deg) scale(0.7); }
+  100% { opacity: 1; transform: translate(-50%, -10%) translateY(0) rotate(5deg) scale(1); }
 }
 @keyframes ultc-fly-pop {
   0% { opacity: 0; transform: translate(-50%, -50%) scale(1.7); }

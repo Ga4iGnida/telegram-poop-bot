@@ -1152,9 +1152,6 @@ function ultSceneBody(stage) {
       return `<div class="ultc-ruslan">
         ${ultcImg(ultcHeroArt("ruslan"), "ultc-hero-art", 0)}
         ${ultcImg(ULT_ART.ruslanAudit, "ultc-folder", 120)}
-        <div class="ultc-papers">${[0, 1, 2, 3].map((i) => `<span style="--d:${260 + i * 90}ms;--i:${i}"></span>`).join("")}</div>
-        <div class="ultc-stamp" style="--d:800ms">Х</div>
-        ${ultcImg(ULT_ART.ruslanFine, "ultc-chit", 1200)}
         ${ultcPlate(`ШТРАФ ${Number(d.pct) || 5}%/ХОД · ${Number(d.turns) || 3} Х. · +${Number(d.heal) || 3} HP`, "ultc-total", 1800)}
       </div>`;
     }
@@ -1284,6 +1281,60 @@ function ultcChairVolley(hits, run) {
   });
 }
 
+// Руслан: бланки летят от его портрета к цели, печать и квитанция фиксируются на цели.
+// Координаты читаются в момент каждого события — без привязки к viewport.
+function ultcRuslanAudit(run) {
+  const els = ultSceneEls;
+  if (!els || !els.fly || run.cancelled) return;
+  const targets = () => {
+    const hero = $("hero-portrait-box");
+    const boss = $("boss-portrait-box");
+    if (!hero || !boss || typeof hero.getBoundingClientRect !== "function") return null;
+    const a = hero.getBoundingClientRect();
+    const b = boss.getBoundingClientRect();
+    if (!a.width || !b.width) return null;
+    return { fx: a.left + a.width / 2, fy: a.top + a.height / 2, tx: b.left + b.width / 2, ty: b.top + b.height / 2 };
+  };
+  for (let i = 0; i < 4; i++) {
+    run.timers.push(setTimeout(() => {
+      if (run.cancelled) return;
+      const g = targets();
+      if (!g) return;
+      const sheet = document.createElement("span");
+      sheet.className = "ultc-fly-paper";
+      sheet.style.left = `${Math.round(g.fx)}px`;
+      sheet.style.top = `${Math.round(g.fy)}px`;
+      sheet.style.setProperty("--dx", `${Math.round(g.tx - g.fx + (i - 1.5) * 10)}px`);
+      sheet.style.setProperty("--dy", `${Math.round(g.ty - g.fy + (i - 1.5) * 8)}px`);
+      sheet.style.setProperty("--rot", `${-14 + i * 9}deg`);
+      els.fly.appendChild(sheet);
+      run.timers.push(setTimeout(() => sheet.remove(), VIS(470)));
+    }, VIS(420) + i * VIS(520)));
+  }
+  run.timers.push(setTimeout(() => {
+    if (run.cancelled) return;
+    const g = targets();
+    if (!g) return;
+    const stamp = document.createElement("span");
+    stamp.className = "ultc-fly-stamp";
+    stamp.textContent = "Х";
+    stamp.style.left = `${Math.round(g.tx + 72)}px`;
+    stamp.style.top = `${Math.round(g.ty - 18)}px`;
+    els.fly.appendChild(stamp);
+  }, VIS(1500)));
+  run.timers.push(setTimeout(() => {
+    if (run.cancelled) return;
+    const g = targets();
+    if (!g) return;
+    const chit = document.createElement("span");
+    chit.className = "ultc-fly-chit";
+    chit.innerHTML = `<img src="${ULT_ART.ruslanFine}" alt="" />`;
+    chit.style.left = `${Math.round(g.tx + 44)}px`;
+    chit.style.top = `${Math.round(g.ty + 16)}px`;
+    els.fly.appendChild(chit);
+  }, VIS(1700)));
+}
+
 function ultSceneClose(run) {
   const els = ultSceneEls;
   if (!els) return;
@@ -1337,6 +1388,7 @@ function playUltScene(stage, cb = {}) {
   if (kind === "tanya" && Array.isArray(stage.hits) && stage.hits.length) {
     ultcChairVolley(stage.hits, run);
   }
+  if (kind === "ruslan") ultcRuslanAudit(run);
   sfx("ult");
   run.timers.push(setTimeout(() => ultSceneClose(run), dur));
   return { cancel: cancelUltScene };
