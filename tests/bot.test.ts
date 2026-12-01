@@ -68,7 +68,7 @@ describe("bot webhook", () => {
     const methods = tgCalls.map((c) => c.method);
     expect(methods).toContain("sendPhoto");
     const photo = tgCalls.find((c) => c.method === "sendPhoto");
-    expect(String(photo?.body.photo)).toMatch(/\/game\/assets\/bot_cover\.jpg$/);
+    expect(String(photo?.body.photo)).toMatch(/\/game\/assets\/bot_cover_v2\.jpg$/);
   });
 
   it("uses GAME_URL for the game link", async () => {
@@ -103,7 +103,7 @@ describe("bot webhook", () => {
     const answer = tgCalls.find((c) => c.method === "answerInlineQuery");
     const first = answer?.body?.results?.[0];
     expect(first?.type).toBe("photo");
-    expect(String(first?.photo_url)).toMatch(/\/game\/assets\/bot_cover\.jpg$/);
+    expect(String(first?.photo_url)).toMatch(/\/game\/assets\/bot_cover_v2\.jpg$/);
     expect(first?.reply_markup?.inline_keyboard?.[0]?.[0]?.url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
   });
 

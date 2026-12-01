@@ -94,7 +94,7 @@ async function sendGameCard(ctx: BotCtx): Promise<void> {
     .text("🏆 Глобальный рейтинг", "game_leaderboard");
   const caption = "🎮 <b>Таня vs Бывшие</b>\n\nЖми «Играть», чтобы открыть игру:";
   try {
-    await ctx.replyWithPhoto(assetUrl(env, "/game/assets/bot_cover.jpg"), { caption, reply_markup: kb });
+    await ctx.replyWithPhoto(assetUrl(env, "/game/assets/bot_cover_v2.jpg"), { caption, reply_markup: kb });
   } catch {
     await ctx.reply(caption, { reply_markup: kb });
   }
@@ -115,7 +115,7 @@ async function showLeaderboard(ctx: BotCtx, tab = "global", withArt = false): Pr
       ? raidLeaderboardText(raidRows, ctx.from?.id || null, raid)
       : leaderboardText(rows, ctx.from?.id || null, meta.total_players);
   if (withArt) {
-    await ctx.replyWithPhoto(assetUrl(env, "/game/assets/top_krutyshek.jpg"), {
+    await ctx.replyWithPhoto(assetUrl(env, "/game/assets/top_krutyshek_v2.jpg"), {
       caption: "🏆 <b>Топ крутышек</b>",
     }).catch(() => undefined);
   }
@@ -326,7 +326,7 @@ function configure(bot: Bot<BotCtx>): void {
       const [profiles, agg] = await Promise.all([getAllTargetProfiles(ctx.env), getGameAggregateStats(ctx.env)]);
       const text = await renderAdminHomeText(ctx.env, Object.keys(profiles).length, Object.values(profiles).filter((p) => p.auto_poop).length, agg);
       try {
-        await ctx.replyWithPhoto(assetUrl(ctx.env, "/game/assets/bot_cover.jpg"), { caption: text, reply_markup: rootKeyboard() });
+        await ctx.replyWithPhoto(assetUrl(ctx.env, "/game/assets/bot_cover_v2.jpg"), { caption: text, reply_markup: rootKeyboard() });
       } catch {
         await ctx.reply(text, { reply_markup: rootKeyboard() });
       }
@@ -703,8 +703,8 @@ function configure(bot: Bot<BotCtx>): void {
       results.push({
         type: "photo",
         id: "game",
-        photo_url: assetUrl(ctx.env, "/game/assets/bot_cover.jpg"),
-        thumb_url: assetUrl(ctx.env, "/game/assets/bot_cover.jpg"),
+        photo_url: assetUrl(ctx.env, "/game/assets/bot_cover_v2.jpg"),
+        thumb_url: assetUrl(ctx.env, "/game/assets/bot_cover_v2.jpg"),
         title: "🎮 Таня vs Бывшие",
         description: "Открыть игру",
         caption: "🎮 <b>Таня vs Бывшие</b>\n\nЖми «Играть», чтобы открыть игру.",
