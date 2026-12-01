@@ -62,8 +62,12 @@ function assetUrl(env: Env, path: string): string {
 }
 
 function ratingUrl(env: Env): string {
+  return botStartUrl(env, "top");
+}
+
+function botStartUrl(env: Env, payload: string): string {
   const username = (env.BOT_USERNAME || "Ga4iGnida_bot").replace(/^@/, "");
-  return `https://t.me/${username}?start=top`;
+  return `https://t.me/${username}?start=${encodeURIComponent(payload)}`;
 }
 
 async function buildGameUrl(env: Env, user: { id: number; username?: string; first_name: string }, extra: Record<string, unknown> = {}): Promise<string> {
@@ -328,6 +332,10 @@ function configure(bot: Bot<BotCtx>): void {
     await clearFlow(ctx.env, ctx.from!.id);
     if (ctx.chat.type === "private") await markDmReachable(ctx.env, ctx.from!.id);
     const startPayload = (ctx.message?.text || "").trim().split(/\s+/)[1]?.toLowerCase();
+    if (startPayload === "game") {
+      await sendGameCard(ctx);
+      return;
+    }
     if (startPayload === "top" || startPayload === "rating") {
       await showLeaderboard(ctx, "global", true);
       return;
@@ -701,7 +709,7 @@ function configure(bot: Bot<BotCtx>): void {
   bot.on("inline_query", async (ctx) => {
     const q = ctx.inlineQuery.query.trim().toLowerCase();
     const wantsTop = q.includes("рейтинг") || q.includes("топ");
-    const url = await buildGameUrl(ctx.env, ctx.inlineQuery.from, { imid: ctx.inlineQuery.id });
+    const playUrl = botStartUrl(ctx.env, "game");
     const results: any[] = [];
     if (!wantsTop) {
       results.push({
@@ -714,7 +722,7 @@ function configure(bot: Bot<BotCtx>): void {
         caption: "🎮 <b>Таня vs Бывшие</b>\n\nЖми «Играть», чтобы открыть игру.",
         parse_mode: "HTML",
         reply_markup: new InlineKeyboard()
-          .url("🎮 Играть", url)
+          .url("🎮 Играть", playUrl)
           .url("🏆 Рейтинг", ratingUrl(ctx.env)),
       });
     }
@@ -732,7 +740,7 @@ function configure(bot: Bot<BotCtx>): void {
           message_text: leaderboardText(rows, null, meta.total_players),
           parse_mode: "HTML",
         },
-        reply_markup: new InlineKeyboard().url("🎮 Играть", url),
+        reply_markup: new InlineKeyboard().url("🎮 Играть", playUrl),
       });
     }
     await ctx.answerInlineQuery(results, { cache_time: 5, is_personal: true });

@@ -82,6 +82,14 @@ describe("bot webhook", () => {
     expect(tgCalls.some((c) => c.method === "sendPhoto")).toBe(true);
   });
 
+  it("opens a personal game card from an inline deep link", async () => {
+    await send(env, update("/start game"));
+    const photo = tgCalls.find((c) => c.method === "sendPhoto");
+    const buttons = (photo?.body?.reply_markup?.inline_keyboard || []).flat();
+    expect(buttons[0]?.url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
+    expect(buttons[1]?.url).toBe("https://t.me/test_bot?start=top");
+  });
+
   it("uses GAME_URL for the game link", async () => {
     await send(env, update("/start"));
     const buttons = tgCalls
@@ -117,11 +125,12 @@ describe("bot webhook", () => {
     expect(String(first?.photo_url)).toMatch(/\/game\/assets\/bot_cover_v3\.jpg$/);
     const buttons = (first?.reply_markup?.inline_keyboard || []).flat();
     expect(buttons).toHaveLength(2);
-    expect(buttons[0]?.url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
+    expect(buttons[0]?.url).toBe("https://t.me/test_bot?start=game");
     expect(buttons[1]?.url).toBe("https://t.me/test_bot?start=top");
     expect(answer?.body?.results?.[1]?.type).toBe("article");
     expect(String(answer?.body?.results?.[1]?.input_message_content?.message_text)).toContain("Рейтинг");
     expect(answer?.body?.results?.[1]?.input_message_content?.parse_mode).toBe("HTML");
+    expect(answer?.body?.results?.[1]?.reply_markup?.inline_keyboard?.[0]?.[0]?.url).toBe("https://t.me/test_bot?start=game");
   });
 
   it("returns the leaderboard inline when asked for it", async () => {
