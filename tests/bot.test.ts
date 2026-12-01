@@ -121,6 +121,7 @@ describe("bot webhook", () => {
     expect(buttons[1]?.url).toBe("https://t.me/test_bot?start=top");
     expect(answer?.body?.results?.[1]?.type).toBe("article");
     expect(String(answer?.body?.results?.[1]?.input_message_content?.message_text)).toContain("Рейтинг");
+    expect(answer?.body?.results?.[1]?.input_message_content?.parse_mode).toBe("HTML");
   });
 
   it("returns the leaderboard inline when asked for it", async () => {

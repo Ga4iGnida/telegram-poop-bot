@@ -728,7 +728,10 @@ function configure(bot: Bot<BotCtx>): void {
         id: "top",
         title: "🏆 Рейтинг: Таня vs Бывшие",
         description: "Топ игроков и рейдов",
-        input_message_content: { message_text: leaderboardText(rows, null, meta.total_players) },
+        input_message_content: {
+          message_text: leaderboardText(rows, null, meta.total_players),
+          parse_mode: "HTML",
+        },
         reply_markup: new InlineKeyboard().url("🎮 Играть", url),
       });
     }
