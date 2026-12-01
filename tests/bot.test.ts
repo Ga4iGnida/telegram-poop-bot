@@ -71,7 +71,7 @@ describe("bot webhook", () => {
     expect(buttons).toHaveLength(3);
     expect(buttons[0]?.callback_game).toBeDefined();
     expect(buttons[1]?.url).toBe("https://t.me/test_bot?start=top");
-    expect(buttons[2]?.callback_data).toBe("open_browser");
+    expect(buttons[2]?.url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
   });
 
   it("opens the leaderboard from a start deep link", async () => {
@@ -139,6 +139,7 @@ describe("bot webhook", () => {
         from: { id: 42, is_bot: false, first_name: "Test", username: "user" },
         query: "",
         offset: "",
+        chat_type: "private",
       },
     });
     const answer = tgCalls.find((c) => c.method === "answerInlineQuery");
@@ -149,7 +150,7 @@ describe("bot webhook", () => {
     expect(buttons).toHaveLength(3);
     expect(buttons[0]?.callback_game).toBeDefined();
     expect(buttons[1]?.url).toBe("https://t.me/test_bot?start=top");
-    expect(buttons[2]?.callback_data).toBe("open_browser");
+    expect(buttons[2]?.url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
     expect(answer?.body?.results?.[1]?.type).toBe("article");
     expect(String(answer?.body?.results?.[1]?.input_message_content?.message_text)).toContain("Рейтинг");
     expect(answer?.body?.results?.[1]?.input_message_content?.parse_mode).toBe("HTML");

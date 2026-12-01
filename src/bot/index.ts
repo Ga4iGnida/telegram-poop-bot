@@ -6,7 +6,7 @@ import { signGameToken } from "../lib/token";
 import { isAdmin } from "../db/settings";
 import {
   addProfileSticker, clearProfileStickers, createTargetProfile, deleteTargetProfile,
-  getAllTargetProfiles, getChatMemberCandidates, getKnownGamePlayerIds,
+  getAllTargetProfiles, getChatMemberCandidates,
   getLastChatForUser, getTargetProfile, getUserMessages, markDmReachable,
   normalizeUsername, PRESET_LIZA, PRESET_TANYA, removeChatMember, saveMessage,
   setProfileTriggers, toggleProfileAutoPoop, upsertChatMember, type TargetProfile,
@@ -96,17 +96,25 @@ async function editOrSend(ctx: BotCtx, text: string, kb?: InlineKeyboard): Promi
 
 async function sendGameCard(ctx: BotCtx): Promise<void> {
   const env = ctx.env;
+  const isPrivate = ctx.chat?.type === "private" && !!ctx.from;
+  const browserUrl = isPrivate
+    ? await buildGameUrl(env, ctx.from!, { cid: ctx.chat?.id, mid: ctx.message?.message_id })
+    : "";
   const kb = new InlineKeyboard()
     .game("🎮 Играть").row()
-    .url("🏆 Рейтинг", ratingUrl(env)).row()
-    .text("🌐 Открыть в браузере", "open_browser");
+    .url("🏆 Рейтинг", ratingUrl(env)).row();
+  if (isPrivate) kb.url("🌐 Открыть в браузере", browserUrl);
+  else kb.text("🌐 Открыть в браузере", "open_browser");
   try {
     await ctx.replyWithGame(env.GAME_SHORT_NAME || "tanya_vs_ex", { reply_markup: kb });
   } catch {
+    const fallbackKb = new InlineKeyboard()
+      .url("🎮 Играть", botStartUrl(env, "game")).row()
+      .url("🏆 Рейтинг", ratingUrl(env)).row();
+    if (isPrivate) fallbackKb.url("🌐 Открыть в браузере", browserUrl);
+    else fallbackKb.text("🌐 Открыть в браузере", "open_browser");
     await ctx.reply("🎮 <b>Таня vs Бывшие</b>\n\nЖми «Играть», чтобы открыть игру:", {
-      reply_markup: new InlineKeyboard()
-        .url("🎮 Играть", botStartUrl(env, "game")).row()
-        .url("🏆 Рейтинг", ratingUrl(env)),
+      reply_markup: fallbackKb,
     });
   }
 }
@@ -234,17 +242,12 @@ async function handleEveryone(ctx: BotCtx): Promise<void> {
   }
   everyoneCooldown.set(ctx.chat.id, now + 10_000);
 
-  const [members, players, admins] = await Promise.all([
+  const [members, admins] = await Promise.all([
     getChatMemberCandidates(env, ctx.chat.id),
-    getKnownGamePlayerIds(env, 100),
     ctx.api.getChatAdministrators(ctx.chat.id).catch(() => []),
   ]);
   const byId = new Map<number, { id: number; username?: string; name: string; bot?: boolean }>();
   for (const m of Object.values(members)) byId.set(m.user_id, { id: m.user_id, username: m.username, name: m.full_name || m.username || String(m.user_id), bot: m.is_bot });
-  for (const p of players) {
-    const id = Number(p.user_id);
-    if (id && !byId.has(id)) byId.set(id, { id, username: String(p.username || ""), name: String(p.display_name || p.username || id) });
-  }
   for (const a of admins) {
     if (!a.user.is_bot) byId.set(a.user.id, { id: a.user.id, username: a.user.username, name: a.user.first_name || a.user.username || String(a.user.id) });
   }
@@ -729,16 +732,22 @@ function configure(bot: Bot<BotCtx>): void {
     const wantsTop = q.includes("рейтинг") || q.includes("топ");
     const results: any[] = [];
     if (!wantsTop) {
+      const kb = new InlineKeyboard()
+        .game("🎮 Играть").row()
+        .url("🏆 Рейтинг", ratingUrl(ctx.env)).row();
+      if ((ctx.inlineQuery as any).chat_type === "private") {
+        const browserUrl = await buildGameUrl(ctx.env, ctx.inlineQuery.from, { imid: ctx.inlineQuery.id });
+        kb.url("🌐 Открыть в браузере", browserUrl);
+      } else {
+        kb.text("🌐 Открыть в браузере", "open_browser");
+      }
       results.push({
         type: "game",
         id: "game",
         game_short_name: ctx.env.GAME_SHORT_NAME || "tanya_vs_ex",
         title: "🎮 Таня vs Бывшие",
         description: "Открыть игру",
-        reply_markup: new InlineKeyboard()
-          .game("🎮 Играть").row()
-          .url("🏆 Рейтинг", ratingUrl(ctx.env)).row()
-          .text("🌐 Открыть в браузере", "open_browser"),
+        reply_markup: kb,
       });
     }
     if (wantsTop || !q) {
