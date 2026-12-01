@@ -1,0 +1,107 @@
+﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTestEnv, type TestEnv } from "./helpers/d1";
+import { createTargetProfile, toggleProfileAutoPoop } from "../src/db/targets";
+
+let handleWebhook: typeof import("../src/bot").handleWebhook;
+
+const ctx = {
+  waitUntil: (p: Promise<unknown>) => { void p; },
+  passThroughOnException: () => undefined,
+} as unknown as ExecutionContext;
+
+const tgCalls: Array<{ method: string; body: any }> = [];
+
+function mockTelegram(): void {
+  tgCalls.length = 0;
+  vi.stubGlobal("fetch", vi.fn(async (input: any, init?: RequestInit) => {
+    const url = String(input);
+    const method = url.split("/").pop() || "";
+    let body: any = {};
+    try { body = JSON.parse(String(init?.body || "{}")); } catch { /* ignore */ }
+    tgCalls.push({ method, body });
+    const result = method === "getMe"
+      ? { id: 12345, is_bot: true, first_name: "Test Bot", username: "test_bot", can_join_groups: true, can_read_all_group_messages: false, supports_inline_queries: true }
+      : { message_id: 999, username: "test_bot", file_path: "x", file_size: 10 };
+    return new Response(JSON.stringify({ ok: true, result }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }));
+}
+
+function update(text: string, from: any = { id: 42, is_bot: false, first_name: "Test", username: "user" }, chat: any = { id: 42, type: "private" }): any {
+  const entities = text.startsWith("/")
+    ? [{ type: "bot_command", offset: 0, length: text.split(/\s/)[0].length }]
+    : undefined;
+  return {
+    update_id: 1,
+    message: { message_id: 1, date: Math.floor(Date.now() / 1000), chat, from, text, ...(entities ? { entities } : {}) },
+  };
+}
+
+async function send(env: TestEnv, upd: any): Promise<void> {
+  const req = new Request("https://example.test/telegram/webhook", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "test-secret" },
+    body: JSON.stringify(upd),
+  });
+  const res = await handleWebhook(req, env, ctx);
+  expect(res.status).toBe(200);
+}
+
+describe("bot webhook", () => {
+  let env: TestEnv;
+  beforeEach(async () => {
+    env = createTestEnv({ ADMIN_ID: "" });
+    vi.resetModules();
+    mockTelegram();
+    const mod = await import("../src/bot");
+    mod._setBotFetch(globalThis.fetch);
+    handleWebhook = mod.handleWebhook;
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("answers /start in private with a game card", async () => {
+    await send(env, update("/start"));
+    const methods = tgCalls.map((c) => c.method);
+    expect(methods).toContain("sendGame");
+    expect(methods).toContain("sendMessage");
+  });
+
+  it("shows the admin panel to the owner", async () => {
+    env = createTestEnv({ ADMIN_ID: "42" });
+    mockTelegram();
+    await send(env, update("/start"));
+    expect(tgCalls.some((c) => c.method === "sendMessage" && String(c.body.text).includes("Главное меню"))).toBe(true);
+  });
+
+  it("reacts to a target message and fires triggers", async () => {
+    await createTargetProfile(env, "user", false, ["sticker:abc"], ["привет"]);
+    await send(env, update("привет", undefined, { id: -100, type: "supergroup" }));
+    const methods = tgCalls.map((c) => c.method);
+    expect(methods).toContain("sendSticker");
+    expect(tgCalls.find((c) => c.method === "sendSticker")?.body.sticker).toBe("abc");
+  });
+
+  it("sets an auto-poop reaction for a target", async () => {
+    await createTargetProfile(env, "user");
+    await toggleProfileAutoPoop(env, "user");
+    await send(env, update("обычное сообщение", undefined, { id: -100, type: "supergroup" }));
+    const reaction = tgCalls.find((c) => c.method === "setMessageReaction");
+    expect(reaction?.body.reaction).toEqual([{ type: "emoji", emoji: "💩" }]);
+  });
+
+  it("adds a target through the admin flow", async () => {
+    env = createTestEnv({ ADMIN_ID: "42" });
+    mockTelegram();
+    await send(env, update("➕ Добавить цель"));
+    await send(env, update("@new_target"));
+    // The flow's confirmation is sent via sendMessage; the target itself is in D1.
+    const { getTargetProfile } = await import("../src/db/targets");
+    const prof = await getTargetProfile(env, "new_target");
+    expect(prof?.username).toBe("new_target");
+  });
+});
+

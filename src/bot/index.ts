@@ -1,0 +1,743 @@
+﻿import { Bot, Context, InlineKeyboard } from "grammy";
+import type { Env } from "../env";
+import { escapeHtml, safeInt } from "../lib/http";
+import { tgApi } from "../lib/telegram";
+import { signGameToken } from "../lib/token";
+import { isAdmin } from "../db/settings";
+import {
+  addProfileSticker, clearProfileStickers, createTargetProfile, deleteTargetProfile,
+  getAllTargetProfiles, getChatMemberCandidates, getKnownGamePlayerIds,
+  getLastChatForUser, getTargetProfile, getUserMessages, markDmReachable,
+  normalizeUsername, PRESET_LIZA, PRESET_TANYA, removeChatMember, saveMessage,
+  setProfileTriggers, toggleProfileAutoPoop, upsertChatMember, type TargetProfile,
+} from "../db/targets";
+import { getGameAggregateStats, getGameLeaderboard, getGameLeaderboardMeta, getEndlessLeaderboard } from "../db/scores";
+import { getRaidEvent, getRaidLeaderboard } from "../db/raid";
+import { clearFlow, getFlow, setFlow } from "./flow";
+import {
+  countSelectInline, endlessLeaderboardText, gamesKeyboard, leaderboardInline, leaderboardText,
+  profileCardInline, profilesInline, raidLeaderboardText, reactionsKeyboard, rootKeyboard, triggersInline,
+} from "./format";
+import { applyReactions, matchesProfileTriggers, scheduleDelete, sendProfileMedia } from "./reactions";
+import { handleAdminCallback, handleAdminInput, renderAdminHomeText } from "./admin";
+import { wait } from "../lib/wait";
+
+export type BotCtx = Context & { env: Env; runtimeCtx: ExecutionContext };
+
+const NAV_TEXTS = new Set([
+  "💩 Реакции", "🎮 Игры", "ℹ️ Помощь", "👱‍♀️ Лиза", "👩 Таня", "🎯 Мои цели", "➕ Добавить цель",
+  "⚡ Авто-говно", "🖼 Стикеры", "💩 Забомбить N", "🧹 Снять реакции", "⬅️ Выбор режима",
+  "🎮 Запустить игру", "🏆 Глобальный рейтинг", "🛠 Админ-панель игры", "⚙️ Баланс (ХП/Урон)",
+  "🧹 Сбросить рейтинг", "📊 Сводка игроков", "Помощь", "help", "Лиза", "Таня", "Игра", "Рейтинг",
+]);
+
+const bots = new Map<string, Bot<BotCtx>>();
+let botFetchOverride: typeof fetch | null = null;
+const everyoneCooldown = new Map<number, number>();
+let targetCache: { at: number; map: Record<string, TargetProfile> } = { at: 0, map: {} };
+
+/** Test hook: lets Node tests inject a fetch implementation (grammY resolves node-fetch under Node). */
+export function _setBotFetch(fetchImpl: typeof fetch | null): void {
+  botFetchOverride = fetchImpl;
+  bots.clear();
+}
+
+export function invalidateTargetCache(): void {
+  targetCache = { at: 0, map: {} };
+}
+
+async function targetsCached(env: Env): Promise<Record<string, TargetProfile>> {
+  if (Date.now() - targetCache.at < 60_000) return targetCache.map;
+  const map = await getAllTargetProfiles(env);
+  targetCache = { at: Date.now(), map };
+  return map;
+}
+
+function publicUrl(env: Env): string {
+  return (env.PUBLIC_URL || "").trim().replace(/\/+$/, "") || "https://telegram-poop-bot.workers.dev";
+}
+
+function gameShortName(env: Env): string {
+  return (env.GAME_SHORT_NAME || "tanya_vs_ex").trim();
+}
+
+async function buildGameUrl(env: Env, user: { id: number; username?: string; first_name: string }, extra: Record<string, unknown> = {}): Promise<string> {
+  const token = await signGameToken(
+    { uid: user.id, un: user.username || "", fn: user.first_name || "Игрок", ...extra },
+    env.BOT_TOKEN,
+  );
+  return `${publicUrl(env)}/game/?token=${encodeURIComponent(token)}`;
+}
+
+async function requireAdmin(ctx: BotCtx): Promise<boolean> {
+  if (await isAdmin(ctx.env, ctx.from?.id)) return true;
+  await ctx.reply("⛔ Доступ только для владельца бота.").catch(() => undefined);
+  return false;
+}
+
+async function editOrSend(ctx: BotCtx, text: string, kb?: InlineKeyboard): Promise<void> {
+  if (ctx.callbackQuery?.message) {
+    await ctx.editMessageText(text, { reply_markup: kb }).catch(async () => {
+      await ctx.reply(text, { reply_markup: kb });
+    });
+  } else {
+    await ctx.reply(text, { reply_markup: kb });
+  }
+}
+
+async function sendGameCard(ctx: BotCtx, privateChat: boolean): Promise<void> {
+  const env = ctx.env;
+  const user = ctx.from!;
+  const url = await buildGameUrl(env, user, { cid: ctx.chat?.id, mid: ctx.message?.message_id });
+  const kb = new InlineKeyboard()
+    .url("🎮 Играть: Таня vs Бывшие", url).row()
+    .text("🏆 Глобальный рейтинг", "game_leaderboard");
+  if (privateChat) {
+    try {
+      await tgApi(env, "sendGame", {
+        chat_id: ctx.chat!.id,
+        game_short_name: gameShortName(env),
+        reply_markup: { inline_keyboard: [[{ text: "🎮 Играть: Таня vs Бывшие", callback_game: {} }]] },
+      });
+      await ctx.reply("👇 Или открой игру кнопкой ниже:", { reply_markup: kb });
+      return;
+    } catch {
+      // Fall back to a plain URL button when the BotFather game is not configured.
+    }
+  }
+  await ctx.reply("🎮 <b>Таня vs Бывшие</b>\n\nНажми, чтобы открыть игру:", { reply_markup: kb });
+}
+
+async function showLeaderboard(ctx: BotCtx, tab = "global"): Promise<void> {
+  const env = ctx.env;
+  const [rows, endless, meta, raid] = await Promise.all([
+    getGameLeaderboard(env, 50),
+    getEndlessLeaderboard(env, 50),
+    getGameLeaderboardMeta(env, ctx.from?.id || null),
+    getRaidEvent(env),
+  ]);
+  const raidRows = tab === "raid" ? await getRaidLeaderboard(env, raid.event_id, 50) : [];
+  const text = tab === "endless"
+    ? endlessLeaderboardText(endless, ctx.from?.id || null)
+    : tab === "raid"
+      ? raidLeaderboardText(raidRows, ctx.from?.id || null, raid)
+      : leaderboardText(rows, ctx.from?.id || null, meta.total_players);
+  await editOrSend(ctx, text, leaderboardInline(tab));
+}
+
+async function showProfiles(ctx: BotCtx): Promise<void> {
+  const profiles = await getAllTargetProfiles(ctx.env);
+  await editOrSend(ctx, "🎯 <b>Все цели</b>\n\nВыбери цель для настройки:", profilesInline(profiles as any));
+}
+
+async function showProfile(ctx: BotCtx, username: string): Promise<void> {
+  const prof = await getTargetProfile(ctx.env, username);
+  if (!prof) {
+    await ctx.answerCallbackQuery({ text: "Цель не найдена", show_alert: true }).catch(() => undefined);
+    return;
+  }
+  const text = `👤 <b>Карточка цели: @${escapeHtml(prof.username)}</b>\n\n` +
+    `⚡ <b>Авто-говно:</b> ${prof.auto_poop ? "🟢 ВКЛЮЧЕНО" : "🔴 ВЫКЛЮЧЕНО"}\n` +
+    `🖼 <b>Персональных стикеров:</b> ${prof.stickers.length} шт.\n` +
+    `📝 <b>Фраз-триггеров:</b> ${prof.triggers.length} шт.\n\nВыберите действие:`;
+  await editOrSend(ctx, text, profileCardInline(prof.username, prof.auto_poop));
+}
+
+async function showStickers(ctx: BotCtx, username: string): Promise<void> {
+  const prof = await getTargetProfile(ctx.env, username);
+  const text = `🖼 <b>Стикеры цели @${escapeHtml(username)}</b>\n\nЗагружено: <b>${prof?.stickers.length || 0}</b> шт.\n\n` +
+    "Отправь боту в личку стикер/фото/видео и привяжи его к цели, либо очисти список.";
+  await editOrSend(ctx, text, new InlineKeyboard().text("🗑 Очистить стикеры", `stk_clear:${username}`).row().text("⬅️ Назад", `prof_view:${username}`));
+}
+
+async function showTriggers(ctx: BotCtx, username: string): Promise<void> {
+  const prof = await getTargetProfile(ctx.env, username);
+  const list = (prof?.triggers || []).slice(0, 25).map((t) => `• ${escapeHtml(t)}`).join("\n");
+  const text = `📝 <b>Фразы-триггеры @${escapeHtml(username)}</b>\n\n` +
+    `Всего: <b>${prof?.triggers.length || 0}</b>\n${list ? `\n${list}` : "\nПока пусто."}`;
+  await editOrSend(ctx, text, triggersInline(username));
+}
+
+async function executeReactionAction(ctx: BotCtx, chatId: number, target: TargetProfile, targetUserId: number | null, count: number, isPoop: boolean): Promise<void> {
+  const display = targetUserId ? escapeHtml(target.username || String(targetUserId)) : `@${escapeHtml(target.username)}`;
+  let workChat = chatId;
+  if (ctx.chat?.type === "private") {
+    const last = await getLastChatForUser(ctx.env, targetUserId ? null : target.username, targetUserId);
+    if (!last) {
+      const sent = await ctx.reply(`ℹ️ В базе пока нет сообщений от <b>${display}</b>.`);
+      if (ctx.chat?.type !== "private") scheduleDelete(ctx.env, ctx.runtimeCtx, sent.chat.id, sent.message_id, 5000);
+      return;
+    }
+    workChat = last;
+  }
+  const ids = await getUserMessages(ctx.env, workChat, targetUserId ? null : target.username, targetUserId, count);
+  if (!ids.length) {
+    const sent = await ctx.reply(`ℹ️ В базе чата не найдено сообщений от <b>${display}</b>.`);
+    if (ctx.chat?.type !== "private") scheduleDelete(ctx.env, ctx.runtimeCtx, sent.chat.id, sent.message_id, 5000);
+    return;
+  }
+  const status = await ctx.reply(`⏳ ${isPoop ? "Ставлю 💩" : "Снимаю реакции"} на ${ids.length} сообщений от ${display}...`);
+  const ok = await applyReactions(ctx.env, workChat, ids, isPoop);
+  await ctx.api.editMessageText(status.chat.id, status.message_id, `✅ Готово: <b>${ok}</b> из ${ids.length} сообщений от <b>${display}</b>.`).catch(() => undefined);
+  if (ctx.chat?.type !== "private") scheduleDelete(ctx.env, ctx.runtimeCtx, status.chat.id, status.message_id, 5000);
+}
+
+async function promptPoopCount(ctx: BotCtx, action: string, target: string): Promise<void> {
+  await editOrSend(ctx, `${action === "poop" ? "💩 Забомбить" : "🧹 Снять реакции"} <b>@${escapeHtml(target)}</b>\n\nСколько последних сообщений обработать?`, countSelectInline(action, target));
+}
+
+async function startTargetFlow(ctx: BotCtx): Promise<void> {
+  await setFlow(ctx.env, ctx.from!.id, "new_target");
+  await ctx.reply("➕ <b>Новая цель</b>\n\nОтправь @username или username без @.\n/cancel — отмена.");
+}
+
+async function addTargetFromText(ctx: BotCtx, raw: string, preset?: string[]): Promise<void> {
+  const username = normalizeUsername(raw);
+  if (!username) {
+    await ctx.reply("❌ Не понял username. Отправь @username или /cancel.");
+    return;
+  }
+  const existing = await getTargetProfile(ctx.env, username);
+  if (!existing) await createTargetProfile(ctx.env, username, false, [], preset || []);
+  else if (preset) await setProfileTriggers(ctx.env, username, preset);
+  invalidateTargetCache();
+  const prof = await getTargetProfile(ctx.env, username);
+  await ctx.reply(`✅ Цель <b>@${escapeHtml(username)}</b> сохранена. Стикеров: ${prof?.stickers.length || 0}, триггеров: ${prof?.triggers.length || 0}.`);
+}
+
+async function handleEveryone(ctx: BotCtx): Promise<void> {
+  const env = ctx.env;
+  if (!ctx.chat || (ctx.chat.type !== "group" && ctx.chat.type !== "supergroup")) {
+    await ctx.reply("ℹ️ /everyone работает только в группах.");
+    return;
+  }
+  if (!ctx.from) return;
+  const me = await ctx.api.getChatMember(ctx.chat.id, ctx.from!.id).catch(() => null);
+  const isGroupAdmin = me && (me.status === "creator" || me.status === "administrator");
+  if (!isGroupAdmin && !(await isAdmin(env, ctx.from!.id))) {
+    await ctx.reply("⛔ Только администраторы группы могут тегнуть всех.").catch(() => undefined);
+    return;
+  }
+  const now = Date.now();
+  if ((everyoneCooldown.get(ctx.chat.id) || 0) > now) {
+    await ctx.reply("⏳ Подожди немного перед следующим /everyone.").catch(() => undefined);
+    return;
+  }
+  everyoneCooldown.set(ctx.chat.id, now + 10_000);
+
+  const [members, players, admins] = await Promise.all([
+    getChatMemberCandidates(env, ctx.chat.id),
+    getKnownGamePlayerIds(env, 100),
+    ctx.api.getChatAdministrators(ctx.chat.id).catch(() => []),
+  ]);
+  const byId = new Map<number, { id: number; username?: string; name: string; bot?: boolean }>();
+  for (const m of Object.values(members)) byId.set(m.user_id, { id: m.user_id, username: m.username, name: m.full_name || m.username || String(m.user_id), bot: m.is_bot });
+  for (const p of players) {
+    const id = Number(p.user_id);
+    if (id && !byId.has(id)) byId.set(id, { id, username: String(p.username || ""), name: String(p.display_name || p.username || id) });
+  }
+  for (const a of admins) {
+    if (!a.user.is_bot) byId.set(a.user.id, { id: a.user.id, username: a.user.username, name: a.user.first_name || a.user.username || String(a.user.id) });
+  }
+  const text = (ctx.message?.text || "").replace(/^\/everyone(@\w+)?\s*/i, "").trim();
+  const people = [...byId.values()].filter((p) => !p.bot && p.id !== ctx.from!.id).slice(0, 100);
+  if (!people.length) {
+    await ctx.reply("ℹ️ Не нашёл участников для упоминания.");
+    return;
+  }
+  const chunks: string[] = [];
+  for (let i = 0; i < people.length; i += 5) {
+    chunks.push(people.slice(i, i + 5).map((p) => p.username ? `@${p.username}` : `<a href="tg://user?id=${p.id}">${escapeHtml(p.name)}</a>`).join(", "));
+  }
+  const prefix = text ? `${escapeHtml(text)}\n\n` : "📣 <b>Внимание всем!</b>\n\n";
+  const status = await ctx.reply(`📣 Тегаю ${people.length} участников...`);
+  for (let i = 0; i < chunks.length; i++) {
+    const body = `${i === 0 ? prefix : ""}${chunks[i]}`;
+    await tgApi(env, "sendMessage", { chat_id: ctx.chat.id, text: body, parse_mode: "HTML", link_preview_options: { is_disabled: true } }).catch(() => undefined);
+    if (i < chunks.length - 1) await wait(350);
+  }
+  await ctx.api.editMessageText(status.chat.id, status.message_id, `✅ Готово: ${people.length} участников.`).catch(() => undefined);
+  scheduleDelete(env, ctx.runtimeCtx, status.chat.id, status.message_id, 10_000);
+}
+
+function configure(bot: Bot<BotCtx>): void {
+  async function handleCoreFlow(ctx: BotCtx): Promise<boolean> {
+    const flow = await getFlow(ctx.env, ctx.from!.id);
+    if (!flow) return false;
+    const text = (ctx.message?.text || "").trim();
+    if (!text || text.startsWith("/") || NAV_TEXTS.has(text)) return false;
+    if (flow.state === "new_target") {
+      await addTargetFromText(ctx, text);
+      await clearFlow(ctx.env, ctx.from!.id);
+      return true;
+    }
+    if (flow.state === "trigger") {
+      const target = String(flow.data.target || "");
+      const prof = await getTargetProfile(ctx.env, target);
+      if (!prof) { await clearFlow(ctx.env, ctx.from!.id); return true; }
+      const additions = text.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 100);
+      const merged = [...new Set([...prof.triggers, ...additions])];
+      await setProfileTriggers(ctx.env, target, merged);
+      invalidateTargetCache();
+      await ctx.reply(`✅ Добавлено фраз: ${additions.length}. Всего у @${escapeHtml(target)}: ${merged.length}.`);
+      await clearFlow(ctx.env, ctx.from!.id);
+      return true;
+    }
+    if (flow.state === "custom_count") {
+      const n = Number(text);
+      if (!Number.isInteger(n) || n < 1 || n > 100) {
+        await ctx.reply("❌ Нужно целое число от 1 до 100.");
+        return true;
+      }
+      const target = String(flow.data.target || "");
+      const prof = await getTargetProfile(ctx.env, target);
+      if (prof) await executeReactionAction(ctx, ctx.chat!.id, prof, null, n, flow.data.action === "poop");
+      await clearFlow(ctx.env, ctx.from!.id);
+      return true;
+    }
+    return false;
+  }
+
+  bot.api.config.use(async (prev, method, payload, signal) => {
+    if (["sendMessage", "editMessageText", "sendPhoto", "sendDocument", "sendVideo", "sendAnimation"].includes(method)) {
+      (payload as any).parse_mode ??= "HTML";
+    }
+    return prev(method, payload, signal);
+  });
+
+  bot.use(async (ctx, next) => {
+    const raw = ctx.update as any;
+    if (raw.__env) (ctx as any).env = raw.__env;
+    if (raw.__ctx) (ctx as any).runtimeCtx = raw.__ctx;
+    await next();
+  });
+
+  bot.use(async (ctx, next) => {
+    if (ctx.message?.text && ctx.from && !ctx.message.text.startsWith("/") && (await isAdmin(ctx.env, ctx.from.id))) {
+      const consumed = (await handleCoreFlow(ctx).catch((e) => { console.error("core flow", e); return false; }))
+        || (await handleAdminInput(ctx).catch((e) => { console.error("admin input", e); return false; }));
+      if (consumed) return;
+    }
+    await next();
+  });
+
+  bot.command(["start", "menu"], async (ctx) => {
+    await clearFlow(ctx.env, ctx.from!.id);
+    if (ctx.chat.type === "private") await markDmReachable(ctx.env, ctx.from!.id);
+    if (await isAdmin(ctx.env, ctx.from!.id)) {
+      const [profiles, agg] = await Promise.all([getAllTargetProfiles(ctx.env), getGameAggregateStats(ctx.env)]);
+      await ctx.reply(await renderAdminHomeText(ctx.env, Object.keys(profiles).length, Object.values(profiles).filter((p) => p.auto_poop).length, agg), { reply_markup: rootKeyboard() });
+      return;
+    }
+    await sendGameCard(ctx, ctx.chat.type === "private");
+  });
+
+  bot.command("help", async (ctx) => {
+    const text = "ℹ️ <b>Помощь</b>\n\n" +
+      "🎮 /game — открыть игру «Таня vs Бывшие»\n" +
+      "🏆 /top — глобальный рейтинг\n" +
+      "💩 Реакции и стикеры — в личке у владельца\n" +
+      "📣 /everyone — тегнуть всех (админы группы)";
+    await ctx.reply(text, { reply_markup: (await isAdmin(ctx.env, ctx.from!.id)) ? rootKeyboard() : undefined });
+  });
+
+  bot.hears(["ℹ️ Помощь", "Помощь", "help"], async (ctx) => {
+    await ctx.reply("ℹ️ <b>Помощь</b>\n\n🎮 /game — игра\n🏆 /top — рейтинг\n📣 /everyone — тегнуть всех");
+  });
+
+  bot.command("everyone", handleEveryone);
+
+  bot.command(["game"], async (ctx) => {
+    await sendGameCard(ctx, ctx.chat.type === "private");
+  });
+  bot.hears(["🎮 Запустить игру", "🎮 Игра", "Игра"], async (ctx) => {
+    await sendGameCard(ctx, ctx.chat.type === "private");
+  });
+
+  async function topHandler(ctx: BotCtx) {
+    await showLeaderboard(ctx, "global");
+  }
+  bot.command(["top", "rating"], topHandler);
+  bot.hears(["🏆 Глобальный рейтинг", "🏆 Рейтинг", "Рейтинг"], topHandler);
+
+  bot.command(["targets", "list"], async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    await showProfiles(ctx);
+  });
+  bot.hears(["🎯 Мои цели"], async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    await showProfiles(ctx);
+  });
+
+  bot.command("stickers", async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    const profiles = await getAllTargetProfiles(ctx.env);
+    const total = Object.values(profiles).reduce((s, p) => s + p.stickers.length, 0);
+    await ctx.reply(`🖼 <b>Стикеры</b>\n\nЦелей: ${Object.keys(profiles).length}, стикеров: ${total}.`, { reply_markup: profilesInline(profiles as any) });
+  });
+  bot.hears(["🖼 Стикеры"], async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    const profiles = await getAllTargetProfiles(ctx.env);
+    await ctx.reply("🖼 <b>Стикеры</b>\n\nВыбери цель:", { reply_markup: profilesInline(profiles as any) });
+  });
+
+  bot.command(["add", "target"], async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    const arg = (ctx.message?.text || "").split(/\s+/).slice(1).join(" ").trim();
+    if (arg) await addTargetFromText(ctx, arg);
+    else await startTargetFlow(ctx);
+  });
+  bot.hears(["➕ Добавить цель"], async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    await startTargetFlow(ctx);
+  });
+
+  bot.command("set_tanya", async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    const arg = (ctx.message?.text || "").split(/\s+/)[1] || "durman_zxz";
+    await addTargetFromText(ctx, arg, PRESET_TANYA);
+  });
+  bot.command("set_liza", async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    const arg = (ctx.message?.text || "").split(/\s+/)[1] || "gromovae1v";
+    await addTargetFromText(ctx, arg, PRESET_LIZA);
+  });
+  bot.hears(["👱‍♀️ Лиза", "Лиза"], async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    await addTargetFromText(ctx, "gromovae1v", PRESET_LIZA);
+  });
+  bot.hears(["👩 Таня", "Таня"], async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    await addTargetFromText(ctx, "durman_zxz", PRESET_TANYA);
+  });
+
+  bot.command("autopoop", async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    const target = normalizeUsername((ctx.message?.text || "").split(/\s+/)[1] || "");
+    if (!target) { await ctx.reply("Использование: /autopoop @username"); return; }
+    const on = await toggleProfileAutoPoop(ctx.env, target);
+    invalidateTargetCache();
+    await ctx.reply(`⚡ Авто-говно для @${escapeHtml(target)}: ${on ? "🟢 ВКЛ" : "🔴 ВЫКЛ"}`);
+  });
+  bot.hears(["⚡ Авто-говно"], async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    const profiles = await getAllTargetProfiles(ctx.env);
+    const kb = new InlineKeyboard();
+    for (const [u, p] of Object.entries(profiles).sort(([a], [b]) => a.localeCompare(b))) {
+      kb.text(`${p.auto_poop ? "🟢" : "🔴"} @${u}`, `quick_toggle_auto:${u}`).row();
+    }
+    await ctx.reply("⚡ <b>Авто-говно</b>\n\nНажми на цель, чтобы переключить:", { reply_markup: kb });
+  });
+
+  bot.command("poop", async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    await poopCommand(ctx, true);
+  });
+  bot.hears(["💩 Забомбить N", "💩 Поставить говно", "Забомбить N"], async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    await poopCommand(ctx, true);
+  });
+  bot.command("unpoop", async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    await poopCommand(ctx, false);
+  });
+  bot.hears(["🧹 Снять реакции", "🧹 Снять говно", "Снять реакции"], async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    await poopCommand(ctx, false);
+  });
+
+  async function poopCommand(ctx: BotCtx, isPoop: boolean): Promise<void> {
+    const replyUser = ctx.message?.reply_to_message?.from;
+    if (replyUser) {
+      const target = await ensureTarget(ctx, replyUser.username || String(replyUser.id));
+      if (!target) return;
+      await executeReactionAction(ctx, ctx.chat!.id, target, replyUser.username ? null : replyUser.id, 100, isPoop);
+      return;
+    }
+    const parts = (ctx.message?.text || "").split(/\s+/).slice(1);
+    let targetName = "";
+    let count = 100;
+    for (const p of parts) {
+      if (/^\d+$/.test(p)) count = Math.max(1, Math.min(100, Number(p)));
+      else if (normalizeUsername(p)) targetName = normalizeUsername(p);
+    }
+    if (targetName) {
+      const target = await ensureTarget(ctx, targetName);
+      if (target) await executeReactionAction(ctx, ctx.chat!.id, target, null, count, isPoop);
+      return;
+    }
+    const profiles = await getAllTargetProfiles(ctx.env);
+    await ctx.reply(`<b>${isPoop ? "💩 Кого забомбить?" : "🧹 У кого снять реакции?"}</b>`, { reply_markup: profilesInline(profiles as any) });
+  }
+
+  async function ensureTarget(ctx: BotCtx, username: string): Promise<TargetProfile | null> {
+    const un = normalizeUsername(username);
+    if (!un) return null;
+    let prof = await getTargetProfile(ctx.env, un);
+    if (!prof) { await createTargetProfile(ctx.env, un); prof = await getTargetProfile(ctx.env, un); invalidateTargetCache(); }
+    return prof;
+  }
+
+  bot.hears(["⬅️ Выбор режима"], async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    await clearFlow(ctx.env, ctx.from!.id);
+    await ctx.reply("🎛 Главное меню", { reply_markup: rootKeyboard() });
+  });
+  bot.hears(["💩 Реакции"], async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    await ctx.reply("💩 <b>Реакции и стикеры</b>\n\nВыбери раздел на клавиатуре ниже.", { reply_markup: reactionsKeyboard() });
+  });
+  bot.hears(["🎮 Игры"], async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    await ctx.reply("🎮 <b>Игры и админ-панель</b>", { reply_markup: gamesKeyboard() });
+  });
+  bot.hears(["🛠 Админ-панель игры", "⚙️ Баланс (ХП/Урон)", "📊 Сводка игроков", "🧹 Сбросить рейтинг"], async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    const txt = ctx.message?.text || "";
+    const route = txt.includes("Баланс") ? "gadmin:balance"
+      : txt.includes("Сводка") ? "gadmin:stats"
+      : txt.includes("Сбросить") ? "gadmin:reset_scores"
+      : "gadmin:home";
+    await handleAdminCallback(ctx, route);
+  });
+
+  bot.command("debug", async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    const profiles = await getAllTargetProfiles(ctx.env);
+    await ctx.reply(`🐞 chat_id: <code>${ctx.chat.id}</code>\nТип: ${ctx.chat.type}\nЦелей: ${Object.keys(profiles).length}`);
+  });
+
+  bot.command("cancel", async (ctx) => {
+    await clearFlow(ctx.env, ctx.from!.id);
+    await ctx.reply("❌ Отменено.");
+  });
+
+  bot.on("callback_query:data", async (ctx) => {
+    const data = ctx.callbackQuery.data;
+    if (data.startsWith("gadmin:")) {
+      if (!(await isAdmin(ctx.env, ctx.from!.id))) { await ctx.answerCallbackQuery({ text: "⛔ Доступ запрещён", show_alert: true }); return; }
+      await handleAdminCallback(ctx, data);
+      await ctx.answerCallbackQuery().catch(() => undefined);
+      return;
+    }
+    if (!data.startsWith("game_leaderboard") && !(await isAdmin(ctx.env, ctx.from!.id))) {
+      await ctx.answerCallbackQuery({ text: "⛔ Доступ запрещён", show_alert: true });
+      return;
+    }
+    try {
+      if (data === "btn_show_all_profiles") await showProfiles(ctx);
+      else if (data === "btn_add_target") await startTargetFlow(ctx);
+      else if (data.startsWith("prof_view:")) await showProfile(ctx, data.split(":")[1] || "");
+      else if (data.startsWith("prof_toggle_auto:")) {
+        const un = data.split(":")[1] || "";
+        const on = await toggleProfileAutoPoop(ctx.env, un);
+        invalidateTargetCache();
+        await ctx.answerCallbackQuery({ text: on ? "Авто-говно включено" : "Авто-говно выключено" });
+        await showProfile(ctx, un);
+        return;
+      } else if (data.startsWith("prof_delete:")) {
+        const un = data.split(":")[1] || "";
+        await editOrSend(ctx, `❌ Удалить цель <b>@${escapeHtml(un)}</b>?`, new InlineKeyboard().text("Да, удалить", `prof_delete_ok:${un}`).text("Отмена", `prof_view:${un}`));
+      } else if (data.startsWith("prof_delete_ok:")) {
+        const un = data.split(":")[1] || "";
+        await deleteTargetProfile(ctx.env, un);
+        invalidateTargetCache();
+        await showProfiles(ctx);
+      } else if (data.startsWith("prof_poop_n:")) await promptPoopCount(ctx, "poop", data.split(":")[1] || "");
+      else if (data.startsWith("prof_unpoop_n:")) await promptPoopCount(ctx, "unpoop", data.split(":")[1] || "");
+      else if (data.startsWith("prof_stickers:")) await showStickers(ctx, data.split(":")[1] || "");
+      else if (data.startsWith("stk_clear:")) {
+        const un = data.split(":")[1] || "";
+        await clearProfileStickers(ctx.env, un);
+        invalidateTargetCache();
+        await showStickers(ctx, un);
+      } else if (data.startsWith("bind_stk:")) {
+        const un = data.split(":")[1] || "";
+        const flow = await getFlow(ctx.env, ctx.from!.id);
+        if (flow?.state === "media" && flow.data.item) {
+          await addProfileSticker(ctx.env, un, String(flow.data.item));
+          invalidateTargetCache();
+          await clearFlow(ctx.env, ctx.from!.id);
+          await ctx.reply(`✅ Медиа привязано к @${escapeHtml(un)}.`);
+          await showProfile(ctx, un);
+        } else {
+          await ctx.answerCallbackQuery({ text: "Медиа уже неактуально", show_alert: true });
+        }
+      } else if (data.startsWith("prof_triggers:")) await showTriggers(ctx, data.split(":")[1] || "");
+      else if (data.startsWith("trg_clear:")) {
+        const un = data.split(":")[1] || "";
+        await setProfileTriggers(ctx.env, un, []);
+        invalidateTargetCache();
+        await showTriggers(ctx, un);
+      } else if (data.startsWith("trg_preset_liza:")) {
+        const un = data.split(":")[1] || "";
+        await setProfileTriggers(ctx.env, un, PRESET_LIZA);
+        invalidateTargetCache();
+        await showTriggers(ctx, un);
+      } else if (data.startsWith("trg_preset_tanya:")) {
+        const un = data.split(":")[1] || "";
+        await setProfileTriggers(ctx.env, un, PRESET_TANYA);
+        invalidateTargetCache();
+        await showTriggers(ctx, un);
+      } else if (data.startsWith("trg_add:")) {
+        const un = data.split(":")[1] || "";
+        await setFlow(ctx.env, ctx.from!.id, "trigger", { target: un });
+        await ctx.reply(`📝 Отправь фразы для @${escapeHtml(un)} через запятую.\n/cancel — отмена.`);
+      } else if (data.startsWith("custom_count:")) {
+        const [, action, target] = data.split(":");
+        await setFlow(ctx.env, ctx.from!.id, "custom_count", { action, target });
+        await ctx.reply(`✍️ Введи число от 1 до 100 для @${escapeHtml(target || "")}.`);
+      } else if (data.startsWith("quick_toggle_auto:")) {
+        const un = data.split(":")[1] || "";
+        const on = await toggleProfileAutoPoop(ctx.env, un);
+        invalidateTargetCache();
+        await ctx.answerCallbackQuery({ text: on ? "🟢 ВКЛ" : "🔴 ВЫКЛ" });
+        return;
+      } else if (data.startsWith("exec:")) {
+        const [, action, target, countRaw] = data.split(":");
+        const prof = await getTargetProfile(ctx.env, target || "");
+        if (prof) await executeReactionAction(ctx, ctx.chat!.id, prof, null, safeInt(countRaw, 1, 100, 100), action === "poop");
+      } else if (data.startsWith("game_leaderboard_tab:")) {
+        await showLeaderboard(ctx, data.split(":")[1] || "global");
+      } else if (data.startsWith("game_leaderboard_refresh")) {
+        const tab = data.split(":")[1] || "global";
+        await showLeaderboard(ctx, tab);
+      } else if (data === "game_leaderboard") {
+        await showLeaderboard(ctx, "global");
+      } else if (data === "btn_cancel") {
+        await clearFlow(ctx.env, ctx.from!.id);
+        await ctx.reply("❌ Отменено.");
+      } else {
+        await ctx.answerCallbackQuery({ text: "Кнопка устарела" }).catch(() => undefined);
+      }
+      await ctx.answerCallbackQuery().catch(() => undefined);
+    } catch (e) {
+      console.error("callback", data, e);
+      await ctx.answerCallbackQuery({ text: "Ошибка, попробуй ещё раз", show_alert: true }).catch(() => undefined);
+    }
+  });
+
+  bot.on("message", async (ctx) => {
+    const msg = ctx.message;
+    const user = msg.from;
+    if (!user || user.is_bot) return;
+    if (msg.chat.type === "private" && (msg.sticker || msg.photo || msg.document || msg.animation || msg.video || msg.video_note)) {
+      if (!(await isAdmin(ctx.env, user.id))) return;
+      let item = "";
+      if (msg.sticker) item = `sticker:${msg.sticker.file_id}`;
+      else if (msg.photo?.length) item = `photo:${msg.photo[msg.photo.length - 1].file_id}`;
+      else if (msg.animation) item = `animation:${msg.animation.file_id}`;
+      else if (msg.video) item = `video:${msg.video.file_id}`;
+      else if (msg.video_note) item = `video_note:${msg.video_note.file_id}`;
+      else if (msg.document) item = `document:${msg.document.file_id}`;
+      if (!item) return;
+      await setFlow(ctx.env, user.id, "media", { item });
+      const profiles = await getAllTargetProfiles(ctx.env);
+      const kb = new InlineKeyboard();
+      for (const u of Object.keys(profiles).sort()) kb.text(`@${u}`, `bind_stk:${u}`).row();
+      await ctx.reply("🖼 К какой цели привязать это медиа?", { reply_markup: kb });
+      return;
+    }
+    if (msg.chat.type === "private" && msg.text && !msg.text.startsWith("/") && (await isAdmin(ctx.env, user.id))) {
+      const handled = (await handleCoreFlow(ctx).catch(() => false)) || (await handleAdminInput(ctx).catch(() => false));
+      if (handled) return;
+    }
+    if (msg.chat.type === "private") await markDmReachable(ctx.env, user.id);
+    const username = normalizeUsername(user.username);
+    if (!username) return;
+    const profiles = await targetsCached(ctx.env);
+    const prof = profiles[username];
+    if (!prof) return;
+    if (msg.chat.type !== "private") await saveMessage(ctx.env, msg.chat.id, msg.message_id, user.id, user.username || "");
+    const textContent = msg.text || msg.caption || "";
+    if (prof.triggers.length && matchesProfileTriggers(textContent, prof.triggers) && prof.stickers.length) {
+      const item = prof.stickers[Math.floor(Math.random() * prof.stickers.length)];
+      try {
+        const sentId = await sendProfileMedia(ctx.env, msg.chat.id, item, msg.message_id);
+        if (sentId && msg.chat.type !== "private") scheduleDelete(ctx.env, ctx.runtimeCtx, msg.chat.id, sentId, 25_000);
+      } catch (e) {
+        console.error("profile media", e);
+      }
+    }
+    if (prof.auto_poop) {
+      await ctx.api.setMessageReaction(msg.chat.id, msg.message_id, [{ type: "emoji", emoji: "💩" }], { is_big: false }).catch(() => undefined);
+    }
+  });
+
+  bot.on("chat_member", async (ctx) => {
+    const upd = ctx.chatMember;
+    const member = upd.new_chat_member;
+    const user = member.user;
+    if (user.is_bot) return;
+    if (["member", "administrator", "creator", "restricted"].includes(member.status)) {
+      await upsertChatMember(ctx.env, upd.chat.id, user.id, user.username || "", [user.first_name, user.last_name].filter(Boolean).join(" "), false);
+    } else if (member.status === "left" || member.status === "kicked") {
+      await removeChatMember(ctx.env, upd.chat.id, user.id);
+    }
+  });
+
+  bot.on("inline_query", async (ctx) => {
+    const q = ctx.inlineQuery.query.trim().toLowerCase();
+    const url = await buildGameUrl(ctx.env, ctx.inlineQuery.from, { imid: ctx.inlineQuery.id });
+    const results: any[] = [];
+    if (q.includes("рейтинг") || q.includes("топ")) {
+      const rows = await getGameLeaderboard(ctx.env, 10);
+      const meta = await getGameLeaderboardMeta(ctx.env, null);
+      results.push({
+        type: "article", id: "top", title: "🏆 Рейтинг Тани vs Бывших",
+        input_message_content: { message_text: leaderboardText(rows, null, meta.total_players) },
+      });
+    } else {
+      results.push({ type: "game", id: "game", game_short_name: gameShortName(ctx.env) });
+      results.push({
+        type: "article", id: "play", title: "🎮 Таня vs Бывшие", description: "Открыть игру",
+        input_message_content: { message_text: `🎮 Играй: ${url}` },
+      });
+    }
+    await ctx.answerInlineQuery(results, { cache_time: 5, is_personal: true });
+  });
+
+  bot.on("callback_query", async (ctx) => {
+    if (ctx.callbackQuery.game_short_name) {
+      const url = await buildGameUrl(ctx.env, ctx.callbackQuery.from, { imid: ctx.callbackQuery.inline_message_id });
+      await ctx.answerCallbackQuery({ url }).catch(() => undefined);
+    }
+  });
+}
+
+export function getBot(env: Env): Bot<BotCtx> {
+  let bot = bots.get(env.BOT_TOKEN);
+  if (!bot) {
+    bot = new Bot<BotCtx>(env.BOT_TOKEN, botFetchOverride ? ({ client: { fetch: botFetchOverride } } as any) : undefined);
+    configure(bot);
+    bot.catch((err) => {
+      console.error("bot error", err.error);
+    });
+    bots.set(env.BOT_TOKEN, bot);
+  }
+  return bot;
+}
+
+export async function handleWebhook(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+  const secret = env.WEBHOOK_SECRET || "";
+  if (!secret) return new Response("webhook secret not configured", { status: 500 });
+  if (req.headers.get("x-telegram-bot-api-secret-token") !== secret) {
+    return new Response("forbidden", { status: 403 });
+  }
+  let update: any;
+  try {
+    update = await req.json();
+  } catch {
+    return new Response("bad request", { status: 400 });
+  }
+  const bot = getBot(env);
+  await bot.init();
+  (update as any).__env = env;
+  (update as any).__ctx = ctx;
+  await bot.handleUpdate(update, { env, runtimeCtx: ctx } as any);
+  return new Response("ok");
+}
+
+
+

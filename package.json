@@ -1,0 +1,28 @@
+{
+  "name": "telegram-poop-bot",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "gen:data": "python scripts/dump_game_data.py",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "webhook:set": "node scripts/webhook.mjs set",
+    "webhook:delete": "node scripts/webhook.mjs delete",
+    "webhook:info": "node scripts/webhook.mjs info"
+  },
+  "dependencies": {
+    "grammy": "^1.48.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261129.1",
+    "@types/node": "^26.6.11",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.169.1"
+  }
+}
