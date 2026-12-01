@@ -1,6 +1,7 @@
 ﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestEnv, type TestEnv } from "./helpers/d1";
-import { createTargetProfile, toggleProfileAutoPoop } from "../src/db/targets";
+import { createTargetProfile, toggleProfileAutoPoop, upsertChatMember } from "../src/db/targets";
+import { submitGameRun } from "../src/db/scores";
 
 let handleWebhook: typeof import("../src/bot").handleWebhook;
 
@@ -21,7 +22,9 @@ function mockTelegram(): void {
     tgCalls.push({ method, body });
     const result = method === "getMe"
       ? { id: 12345, is_bot: true, first_name: "Test Bot", username: "test_bot", can_join_groups: true, can_read_all_group_messages: false, supports_inline_queries: true }
-      : { message_id: 999, username: "test_bot", file_path: "x", file_size: 10 };
+      : method === "getChatAdministrators"
+        ? []
+        : { message_id: 999, chat: { id: body.chat_id ?? 42, type: "private" }, username: "test_bot", file_path: "x", file_size: 10 };
     return new Response(JSON.stringify({ ok: true, result }), {
       status: 200,
       headers: { "content-type": "application/json" },
@@ -169,6 +172,29 @@ describe("bot webhook", () => {
     const answer = tgCalls.find((c) => c.method === "answerInlineQuery");
     expect(answer?.body?.results?.[0]?.type).toBe("article");
     expect(String(answer?.body?.results?.[0]?.input_message_content?.message_text)).toContain("Рейтинг");
+  });
+
+  it("does not tag game players who are not in the group", async () => {
+    env = createTestEnv({ ADMIN_ID: "42" });
+    mockTelegram();
+    await upsertChatMember(env, -100123, 43, "groupmate", "Group Mate", false);
+    await submitGameRun(env, {
+      userId: 44,
+      username: "global_player",
+      displayName: "Global Player",
+      score: 100,
+      stage: 1,
+      won: false,
+      turns: 1,
+      damage: 0,
+    });
+    await send(env, update("/everyone привет", { id: 42, is_bot: false, first_name: "Admin" }, { id: -100123, type: "supergroup", title: "Group" }));
+    const messages = tgCalls
+      .filter((c) => c.method === "sendMessage" && Number(c.body.chat_id) === -100123)
+      .map((c) => String(c.body.text))
+      .join("\n");
+    expect(messages).toContain("@groupmate");
+    expect(messages).not.toContain("@global_player");
   });
 
   it("handles menu_mode callbacks", async () => {
