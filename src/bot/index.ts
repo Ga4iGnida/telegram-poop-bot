@@ -54,7 +54,7 @@ async function targetsCached(env: Env): Promise<Record<string, TargetProfile>> {
 }
 
 function publicUrl(env: Env): string {
-  return (env.PUBLIC_URL || "").trim().replace(/\/+$/, "") || "https://telegram-poop-bot.workers.dev";
+  return (env.GAME_URL || "").trim().replace(/\/+$/, "") || "https://telegram-poop-game.klaksivex.workers.dev";
 }
 
 function gameShortName(env: Env): string {

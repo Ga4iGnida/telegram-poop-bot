@@ -1,17 +1,15 @@
-# Таня vs Бывшие — Telegram-бот + игра на Cloudflare Workers
+# Таня vs Бывшие — Telegram-бот
 
-Один Worker на бесплатном плане Cloudflare:
+Бот на Cloudflare Workers: `grammY`, webhook, D1. Игра вынесена в отдельный Worker и репозиторий, чтобы деплой одного не ломал другой:
 
-- **бот** (`grammY`, webhook) — реакции, авто-💩, стикеры, триггеры, цели, `/everyone`, запуск игры, рейтинги, админка;
-- **игра** — статика `/game/` из Workers Static Assets;
-- **API игры** — все эндпоинты, которые вызывает фронтенд;
-- **D1** — база (SQLite) вместо PostgreSQL/SQLite-файла;
-- **один домен** — `https://<worker>.workers.dev` (или свой), без Render/Netlify.
+- бот: https://github.com/Ga4iGnida/telegram-poop-bot
+- игра: https://github.com/Ga4iGnida/telegram-poop-game
+- общая D1: `telegram-poop-bot`
 
 ## Живой деплой
 
-- Воркер: https://telegram-poop-bot.klaksivex.workers.dev
-- Игра: https://telegram-poop-bot.klaksivex.workers.dev/game/
+- Бот: https://telegram-poop-bot.klaksivex.workers.dev
+- Игра: https://telegram-poop-game.klaksivex.workers.dev/game/
 - Webhook: `https://telegram-poop-bot.klaksivex.workers.dev/telegram/webhook`
 
 Legacy-версия на Python (`main.py`, `db/`, `routes/`, `game_data/`) осталась в репозитории как источник истины и для старых тестов. Для деплоя на Cloudflare она не используется.
@@ -23,7 +21,9 @@ Legacy-версия на Python (`main.py`, `db/`, `routes/`, `game_data/`) ос
 ```powershell
 npm install
 copy .dev.vars.example .dev.vars
-# впиши BOT_TOKEN, WEBHOOK_SECRET, ADMIN_ID, PUBLIC_URL=http://127.0.0.1:8787
+# BOT_TOKEN, WEBHOOK_SECRET, ADMIN_ID
+# PUBLIC_URL=http://127.0.0.1:8787 (этот бот)
+# GAME_URL=http://127.0.0.1:8788 (отдельный Worker игры)
 npm run db:migrate:local
 npm run dev
 ```
@@ -32,10 +32,9 @@ npm run dev
 
 ```powershell
 curl http://127.0.0.1:8787/health
-curl http://127.0.0.1:8787/api/game/config
 ```
 
-Игра: `http://127.0.0.1:8787/game/`.
+Игра запускается из отдельного репозитория на `http://127.0.0.1:8788/game/`.
 
 Тесты и типы:
 
@@ -81,8 +80,10 @@ npm run db:migrate:remote
 `ADMIN_USERNAME` хранится только для отображения; права владельца теперь
 проверяются **только по ID**.
 
-5. Прописать реальный адрес в `wrangler.jsonc` → `vars.PUBLIC_URL`
-   (например `https://telegram-poop-bot.<твой-поддомен>.workers.dev`).
+5. Прописать реальные адреса в `wrangler.jsonc` → `vars.PUBLIC_URL`
+   (адрес этого бота, например `https://telegram-poop-bot.<твой-поддомен>.workers.dev`)
+   и `vars.GAME_URL` (адрес Worker'а игры, например
+   `https://telegram-poop-game.<твой-поддомен>.workers.dev`).
 
 6. Задеплоить:
 
@@ -98,6 +99,20 @@ npm run webhook:set
 
 Скрипт берёт `BOT_TOKEN`, `PUBLIC_URL`, `WEBHOOK_SECRET` из переменных
 окружения или `.dev.vars` и ставит webhook на `PUBLIC_URL/telegram/webhook`.
+
+8. Игра деплоится отдельно из репозитория `telegram-poop-game`:
+
+```powershell
+cd ..\telegram-poop-game
+npm install
+wrangler secret put BOT_TOKEN
+wrangler secret put ADMIN_ID
+wrangler secret put ADMIN_USERNAME
+npm run deploy
+```
+
+Оба Worker'а используют одну D1. Миграции применяй только из одного места,
+чтобы не плодить конфликтующие файлы.
 
 Проверка:
 
@@ -116,7 +131,8 @@ npm run webhook:info
 | `WEBHOOK_SECRET` | secret | заголовок `X-Telegram-Bot-Api-Secret-Token` |
 | `ADMIN_ID` | secret | единственный владелец бота |
 | `ADMIN_USERNAME` | secret | только отображение |
-| `PUBLIC_URL` | `wrangler.jsonc` | ссылки на игру |
+| `PUBLIC_URL` | `wrangler.jsonc` | адрес этого бота для webhook |
+| `GAME_URL` | `wrangler.jsonc` | адрес отдельного Worker'а игры |
 | `GAME_SHORT_NAME` | `wrangler.jsonc` | short name игры из BotFather |
 | `BOT_USERNAME` | `wrangler.jsonc` | кэш username для API игры |
 
@@ -148,9 +164,9 @@ python scripts/export_to_d1.py --out data.sql
 - админка: статистика, игроки, сброс/удаление, рейд, техработы, заморозка
   рейтинга, тестеры, анонс, сброс рейтинга, вайп прогресса.
 
-**API игры** — 30 маршрутов, которые реально вызывает `static/game/js`:
-конфиг, авторизация Telegram, сохранения, колода, рейтинги, рейд, соло-рейд,
-магазин, мета, таланты, достижения, аватарки.
+**API игры** живёт в отдельном репозитории `telegram-poop-game` и отдельном
+Worker'е: конфиг, авторизация Telegram, сохранения, колода, рейтинги, рейд,
+соло-рейд, магазин, мета, таланты, достижения, аватарки.
 
 **Не перенесено (сознательно):**
 
@@ -171,7 +187,7 @@ python scripts/export_to_d1.py --out data.sql
 | D1 запросы | 50/инвокацию | горячие пути покрыты тестом `query budget` |
 | D1 чтение/запись | 5 млн строк/день, 100 тыс. записей/день | сообщения сохраняются только для целей |
 | D1 размер | 500 МБ | более чем достаточно |
-| Static Assets | 20 000 файлов, 25 МиБ/файл | у игры ~386 файлов |
+| Static Assets | 20 000 файлов, 25 МиБ/файл | у игры ~386 файлов (в отдельном Worker'е) |
 
 `/api/game/config` собирает 420 КБ JSON один раз на изолят и дальше отдаёт
 закэшированную строку. Лидерборды и мета читаются только при запросе.
@@ -207,19 +223,19 @@ python scripts/export_to_d1.py --out data.sql
 
 ```
 src/
-  index.ts          # fetch-роутер: webhook, /api, assets
+  index.ts          # fetch-роутер: webhook, /health, redirect на игру
   env.ts
-  api/              # HTTP API игры
   bot/              # grammY: команды, реакции, админка, FSM в D1
-  db/               # D1-запросы и бизнес-логика
+  db/               # D1-запросы и бизнес-логика бота
   game/config.ts    # база из config.json + оверрайды
   game/data/config.json
-  lib/              # токены, Telegram API, auth, лимиты
+  lib/              # токены, Telegram API
 migrations/0001_init.sql
-static/game/        # фронтенд игры (как есть)
 scripts/            # dump_game_data.py, export_to_d1.py, webhook.mjs
 tests/              # vitest + node:sqlite (D1-совместимый шим)
 ```
+
+Игра и её API — в отдельном репозитории `telegram-poop-game`.
 
 ---
 
