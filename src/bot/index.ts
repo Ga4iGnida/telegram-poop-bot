@@ -61,6 +61,11 @@ function assetUrl(env: Env, path: string): string {
   return `${publicUrl(env)}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
+function ratingUrl(env: Env): string {
+  const username = (env.BOT_USERNAME || "Ga4iGnida_bot").replace(/^@/, "");
+  return `https://t.me/${username}?start=top`;
+}
+
 async function buildGameUrl(env: Env, user: { id: number; username?: string; first_name: string }, extra: Record<string, unknown> = {}): Promise<string> {
   const token = await signGameToken(
     { uid: user.id, un: user.username || "", fn: user.first_name || "Игрок", ...extra },
@@ -90,8 +95,8 @@ async function sendGameCard(ctx: BotCtx): Promise<void> {
   const user = ctx.from!;
   const url = await buildGameUrl(env, user, { cid: ctx.chat?.id, mid: ctx.message?.message_id });
   const kb = new InlineKeyboard()
-    .url("🎮 Играть: Таня vs Бывшие", url).row()
-    .text("🏆 Глобальный рейтинг", "game_leaderboard");
+    .url("🎮 Играть", url)
+    .url("🏆 Рейтинг", ratingUrl(env));
   const caption = "🎮 <b>Таня vs Бывшие</b>\n\nЖми «Играть», чтобы открыть игру:";
   try {
     await ctx.replyWithPhoto(assetUrl(env, "/game/assets/bot_cover_v3.jpg"), { caption, reply_markup: kb });
@@ -322,6 +327,11 @@ function configure(bot: Bot<BotCtx>): void {
   bot.command(["start", "menu"], async (ctx) => {
     await clearFlow(ctx.env, ctx.from!.id);
     if (ctx.chat.type === "private") await markDmReachable(ctx.env, ctx.from!.id);
+    const startPayload = (ctx.message?.text || "").trim().split(/\s+/)[1]?.toLowerCase();
+    if (startPayload === "top" || startPayload === "rating") {
+      await showLeaderboard(ctx, "global", true);
+      return;
+    }
     if (await isAdmin(ctx.env, ctx.from!.id)) {
       const [profiles, agg] = await Promise.all([getAllTargetProfiles(ctx.env), getGameAggregateStats(ctx.env)]);
       const text = await renderAdminHomeText(ctx.env, Object.keys(profiles).length, Object.values(profiles).filter((p) => p.auto_poop).length, agg);
@@ -690,16 +700,10 @@ function configure(bot: Bot<BotCtx>): void {
 
   bot.on("inline_query", async (ctx) => {
     const q = ctx.inlineQuery.query.trim().toLowerCase();
+    const wantsTop = q.includes("рейтинг") || q.includes("топ");
     const url = await buildGameUrl(ctx.env, ctx.inlineQuery.from, { imid: ctx.inlineQuery.id });
     const results: any[] = [];
-    if (q.includes("рейтинг") || q.includes("топ")) {
-      const rows = await getGameLeaderboard(ctx.env, 10);
-      const meta = await getGameLeaderboardMeta(ctx.env, null);
-      results.push({
-        type: "article", id: "top", title: "🏆 Рейтинг Тани vs Бывших",
-        input_message_content: { message_text: leaderboardText(rows, null, meta.total_players) },
-      });
-    } else {
+    if (!wantsTop) {
       results.push({
         type: "photo",
         id: "game",
@@ -709,6 +713,22 @@ function configure(bot: Bot<BotCtx>): void {
         description: "Открыть игру",
         caption: "🎮 <b>Таня vs Бывшие</b>\n\nЖми «Играть», чтобы открыть игру.",
         parse_mode: "HTML",
+        reply_markup: new InlineKeyboard()
+          .url("🎮 Играть", url)
+          .url("🏆 Рейтинг", ratingUrl(ctx.env)),
+      });
+    }
+    if (wantsTop || !q) {
+      const [rows, meta] = await Promise.all([
+        getGameLeaderboard(ctx.env, 10),
+        getGameLeaderboardMeta(ctx.env, null),
+      ]);
+      results.push({
+        type: "article",
+        id: "top",
+        title: "🏆 Рейтинг: Таня vs Бывшие",
+        description: "Топ игроков и рейдов",
+        input_message_content: { message_text: leaderboardText(rows, null, meta.total_players) },
         reply_markup: new InlineKeyboard().url("🎮 Играть", url),
       });
     }

@@ -69,6 +69,17 @@ describe("bot webhook", () => {
     expect(methods).toContain("sendPhoto");
     const photo = tgCalls.find((c) => c.method === "sendPhoto");
     expect(String(photo?.body.photo)).toMatch(/\/game\/assets\/bot_cover_v3\.jpg$/);
+    const buttons = (photo?.body?.reply_markup?.inline_keyboard || []).flat();
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]?.url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
+    expect(buttons[1]?.url).toBe("https://t.me/test_bot?start=top");
+  });
+
+  it("opens the leaderboard from a start deep link", async () => {
+    await send(env, update("/start top"));
+    const msg = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(msg?.body.text)).toContain("Рейтинг");
+    expect(tgCalls.some((c) => c.method === "sendPhoto")).toBe(true);
   });
 
   it("uses GAME_URL for the game link", async () => {
@@ -104,7 +115,27 @@ describe("bot webhook", () => {
     const first = answer?.body?.results?.[0];
     expect(first?.type).toBe("photo");
     expect(String(first?.photo_url)).toMatch(/\/game\/assets\/bot_cover_v3\.jpg$/);
-    expect(first?.reply_markup?.inline_keyboard?.[0]?.[0]?.url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
+    const buttons = (first?.reply_markup?.inline_keyboard || []).flat();
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]?.url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
+    expect(buttons[1]?.url).toBe("https://t.me/test_bot?start=top");
+    expect(answer?.body?.results?.[1]?.type).toBe("article");
+    expect(String(answer?.body?.results?.[1]?.input_message_content?.message_text)).toContain("Рейтинг");
+  });
+
+  it("returns the leaderboard inline when asked for it", async () => {
+    await send(env, {
+      update_id: 4,
+      inline_query: {
+        id: "iq2",
+        from: { id: 42, is_bot: false, first_name: "Test", username: "user" },
+        query: "топ",
+        offset: "",
+      },
+    });
+    const answer = tgCalls.find((c) => c.method === "answerInlineQuery");
+    expect(answer?.body?.results?.[0]?.type).toBe("article");
+    expect(String(answer?.body?.results?.[0]?.input_message_content?.message_text)).toContain("Рейтинг");
   });
 
   it("handles menu_mode callbacks", async () => {
