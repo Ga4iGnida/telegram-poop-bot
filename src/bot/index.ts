@@ -98,7 +98,8 @@ async function sendGameCard(ctx: BotCtx): Promise<void> {
   const env = ctx.env;
   const kb = new InlineKeyboard()
     .game("🎮 Играть").row()
-    .url("🏆 Рейтинг", ratingUrl(env));
+    .url("🏆 Рейтинг", ratingUrl(env)).row()
+    .text("🌐 Открыть в браузере", "open_browser");
   try {
     await ctx.replyWithGame(env.GAME_SHORT_NAME || "tanya_vs_ex", { reply_markup: kb });
   } catch {
@@ -536,6 +537,22 @@ function configure(bot: Bot<BotCtx>): void {
 
   bot.on("callback_query:data", async (ctx) => {
     const data = ctx.callbackQuery.data;
+    if (data === "open_browser") {
+      const user = ctx.from!;
+      try {
+        const url = await buildGameUrl(ctx.env, user);
+        await ctx.api.sendMessage(
+          user.id,
+          "🌐 <b>Открыть в браузере</b>\n\nСсылка персональная, привязана к твоему аккаунту:",
+          { reply_markup: new InlineKeyboard().url("🌐 Открыть игру", url) },
+        );
+      } catch {
+        await ctx.answerCallbackQuery({ text: "Сначала нажми /start в личке бота", show_alert: true }).catch(() => undefined);
+        return;
+      }
+      await ctx.answerCallbackQuery({ text: "Ссылка отправлена" }).catch(() => undefined);
+      return;
+    }
     if (data.startsWith("gadmin:")) {
       if (!(await isAdmin(ctx.env, ctx.from!.id))) { await ctx.answerCallbackQuery({ text: "⛔ Доступ запрещён", show_alert: true }); return; }
       await handleAdminCallback(ctx, data);
@@ -720,7 +737,8 @@ function configure(bot: Bot<BotCtx>): void {
         description: "Открыть игру",
         reply_markup: new InlineKeyboard()
           .game("🎮 Играть").row()
-          .url("🏆 Рейтинг", ratingUrl(ctx.env)),
+          .url("🏆 Рейтинг", ratingUrl(ctx.env)).row()
+          .text("🌐 Открыть в браузере", "open_browser"),
       });
     }
     if (wantsTop || !q) {

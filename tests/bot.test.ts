@@ -68,9 +68,10 @@ describe("bot webhook", () => {
     const game = tgCalls.find((c) => c.method === "sendGame");
     expect(game?.body.game_short_name).toBe("tanya_vs_ex");
     const buttons = (game?.body?.reply_markup?.inline_keyboard || []).flat();
-    expect(buttons).toHaveLength(2);
+    expect(buttons).toHaveLength(3);
     expect(buttons[0]?.callback_game).toBeDefined();
     expect(buttons[1]?.url).toBe("https://t.me/test_bot?start=top");
+    expect(buttons[2]?.callback_data).toBe("open_browser");
   });
 
   it("opens the leaderboard from a start deep link", async () => {
@@ -103,6 +104,24 @@ describe("bot webhook", () => {
     expect(String(answer?.body?.url)).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
   });
 
+  it("sends a personal browser link to the user who presses it", async () => {
+    await send(env, {
+      update_id: 6,
+      callback_query: {
+        id: "cb-browser",
+        from: { id: 42, is_bot: false, first_name: "Test", username: "user" },
+        chat_instance: "test",
+        data: "open_browser",
+        message: { message_id: 2, date: Math.floor(Date.now() / 1000), chat: { id: -100123, type: "supergroup" } },
+      },
+    });
+    const dm = tgCalls.find((c) => c.method === "sendMessage" && Number(c.body.chat_id) === 42);
+    const url = dm?.body?.reply_markup?.inline_keyboard?.[0]?.[0]?.url;
+    expect(String(url)).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
+    expect(tgCalls.some((c) => c.method === "answerCallbackQuery" && String(c.body.text).includes("Ссылка"))).toBe(true);
+    expect(tgCalls.some((c) => c.method === "sendMessage" && String(c.body.text).includes("Доступ запрещён"))).toBe(false);
+  });
+
   it("sends the leaderboard art and a play button", async () => {
     await send(env, update("/top"));
     expect(tgCalls.some((c) => c.method === "sendPhoto" && String(c.body.photo).includes("top_krutyshek"))).toBe(true);
@@ -127,9 +146,10 @@ describe("bot webhook", () => {
     expect(first?.type).toBe("game");
     expect(first?.game_short_name).toBe("tanya_vs_ex");
     const buttons = (first?.reply_markup?.inline_keyboard || []).flat();
-    expect(buttons).toHaveLength(2);
+    expect(buttons).toHaveLength(3);
     expect(buttons[0]?.callback_game).toBeDefined();
     expect(buttons[1]?.url).toBe("https://t.me/test_bot?start=top");
+    expect(buttons[2]?.callback_data).toBe("open_browser");
     expect(answer?.body?.results?.[1]?.type).toBe("article");
     expect(String(answer?.body?.results?.[1]?.input_message_content?.message_text)).toContain("Рейтинг");
     expect(answer?.body?.results?.[1]?.input_message_content?.parse_mode).toBe("HTML");
