@@ -105,9 +105,9 @@ npm run webhook:set
 ```powershell
 cd ..\telegram-poop-game
 npm install
-wrangler secret put BOT_TOKEN
-wrangler secret put ADMIN_ID
-wrangler secret put ADMIN_USERNAME
+.\node_modules\.bin\wrangler secret put BOT_TOKEN
+.\node_modules\.bin\wrangler secret put ADMIN_ID
+.\node_modules\.bin\wrangler secret put ADMIN_USERNAME
 npm run deploy
 ```
 
@@ -134,7 +134,7 @@ npm run webhook:info
 | `PUBLIC_URL` | `wrangler.jsonc` | адрес этого бота для webhook |
 | `GAME_URL` | `wrangler.jsonc` | адрес отдельного Worker'а игры |
 | `GAME_SHORT_NAME` | `wrangler.jsonc` | short name игры из BotFather |
-| `BOT_USERNAME` | `wrangler.jsonc` | кэш username для API игры |
+| `BOT_USERNAME` | `wrangler.jsonc` | username бота (кэш) |
 
 ---
 
