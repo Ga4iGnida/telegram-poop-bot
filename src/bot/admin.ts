@@ -230,7 +230,8 @@ async function showPlayers(ctx: BotCtx, page = 0): Promise<void> {
   }
   if (p > 0) kb.text("⬅️", `gadmin:players:${p - 1}`);
   if ((p + 1) * per < rows.length) kb.text("➡️", `gadmin:players:${p + 1}`);
-  kb.row().text("⬅️ Назад", "gadmin:home");
+  kb.row().text("🔎 Найти по ID", "gadmin:find_player").row();
+  kb.text("⬅️ Назад", "gadmin:home");
   await edit(ctx, `👥 <b>Игроки</b> (${rows.length})\n\nВыбери игрока:`, kb);
 }
 
@@ -393,6 +394,11 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     }
     if (data === "gadmin:stats") return await showStats(ctx);
     if (data.startsWith("gadmin:players")) return await showPlayers(ctx, safeInt(parts[2], 0, 20, 0));
+    if (data === "gadmin:find_player") {
+      await setFlow(ctx.env, ctx.from!.id, "gadmin_value", { spec: "find_player" });
+      await ctx.reply("🔎 Отправь Telegram ID игрока (только цифры).\n/cancel — отмена.");
+      return;
+    }
     if (parts[1] === "pl" && parts[2]) return await showPlayer(ctx, Number(parts[2]));
     if (data.startsWith("gadmin:plmeta:")) return await showPlayerMeta(ctx, Number(parts[2]));
     if (data === "gadmin:cases_all") return await showCasesAll(ctx);
@@ -686,6 +692,13 @@ export async function handleAdminInput(ctx: BotCtx): Promise<boolean> {
       ov.settings.maintenance_testers = list.slice(0, 100);
       await saveGameOverrides(env, ov);
       await showTesters(ctx);
+    } else if (spec === "find_player") {
+      const uid = Number(text.trim());
+      if (!Number.isSafeInteger(uid) || uid <= 0) {
+        await ctx.reply("❌ Нужен числовой Telegram ID. Попробуй ещё раз или /cancel.");
+        return true;
+      }
+      await showPlayer(ctx, uid);
     } else if (spec === "cases_all") {
       const n = Number(text);
       if (!Number.isInteger(n) || n < 1 || n > 100) {

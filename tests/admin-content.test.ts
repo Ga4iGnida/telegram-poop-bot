@@ -38,6 +38,15 @@ describe("admin content tools", () => {
     env = createTestEnv({ ADMIN_ID: "42" });
   });
 
+  it("finds a player by Telegram ID from the players screen", async () => {
+    await getOrCreateMetaProfile(env, 43);
+    const panel = makeCtx(env);
+    await handleAdminCallback(panel.ctx, "gadmin:find_player");
+    const input = makeCtx(env, "43");
+    expect(await handleAdminInput(input.ctx)).toBe(true);
+    expect(input.edits.join("\n")).toContain("Игрок 43");
+  });
+
   it("gives cases to every existing profile", async () => {
     await getOrCreateMetaProfile(env, 42);
     await getOrCreateMetaProfile(env, 43);
