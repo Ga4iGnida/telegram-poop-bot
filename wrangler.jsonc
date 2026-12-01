@@ -12,7 +12,7 @@
     "enabled": true
   },
   "vars": {
-    "PUBLIC_URL": "https://telegram-poop-bot.workers.dev",
+    "PUBLIC_URL": "https://telegram-poop-bot.klaksivex.workers.dev",
     "GAME_SHORT_NAME": "tanya_vs_ex",
     "BOT_USERNAME": "Ga4iGnida_bot"
   },
@@ -20,7 +20,7 @@
     {
       "binding": "DB",
       "database_name": "telegram-poop-bot",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "f26fef67-3ab0-439b-9e7e-1c5a0cca76bd",
       "migrations_dir": "migrations"
     }
   ]

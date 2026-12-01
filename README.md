@@ -8,6 +8,12 @@
 - **D1** — база (SQLite) вместо PostgreSQL/SQLite-файла;
 - **один домен** — `https://<worker>.workers.dev` (или свой), без Render/Netlify.
 
+## Живой деплой
+
+- Воркер: https://telegram-poop-bot.klaksivex.workers.dev
+- Игра: https://telegram-poop-bot.klaksivex.workers.dev/game/
+- Webhook: `https://telegram-poop-bot.klaksivex.workers.dev/telegram/webhook`
+
 Legacy-версия на Python (`main.py`, `db/`, `routes/`, `game_data/`) осталась в репозитории как источник истины и для старых тестов. Для деплоя на Cloudflare она не используется.
 
 ---
