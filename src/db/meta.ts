@@ -46,6 +46,7 @@ const DEFAULT_COSMETICS: Record<string, string> = {
   vfx: "vfx_default",
 };
 const DEFAULT_OWNED_COSMETICS = Object.values(DEFAULT_COSMETICS);
+const DEFAULT_COSMETIC_IDS = new Set(DEFAULT_OWNED_COSMETICS);
 
 // db/achievements.py:12 — wave-2 achievements, not present in config.json.
 const EXTRA_ACHIEVEMENTS: AnyObj[] = [
@@ -756,6 +757,202 @@ export async function adminUpdateMeta(
   return getOrCreateMetaProfile(env, uid);
 }
 
+function allCosmeticIds(): string[] {
+  const ids: string[] = [];
+  for (const pool of Object.values(COSMETICS)) {
+    for (const item of pool) {
+      const id = String(item.id || "");
+      if (id && !ids.includes(id)) ids.push(id);
+    }
+  }
+  return ids;
+}
+
+// JSON1 keeps the read-modify-write atomic. Load saves are small, no extra row read.
+function casesStatsExpr(): string {
+  return "CASE WHEN json_valid(stats) THEN stats ELSE '{}' END";
+}
+
+export async function adminAddCases(env: Env, userId: number, delta: number): Promise<number> {
+  const uid = int(userId);
+  await ensureMetaRow(env, uid);
+  const add = Math.max(-999, Math.min(999, int(delta)));
+  if (add === 0) return int((await getOrCreateMetaProfile(env, uid)).stats.free_standard_cases);
+  const raw = casesStatsExpr();
+  await run(
+    env,
+    `UPDATE player_meta SET stats = json_set(${raw}, '$.free_standard_cases',
+       MAX(0, MIN(999, COALESCE(CAST(json_extract(${raw}, '$.free_standard_cases') AS INTEGER), 0) + ?))),
+       updated_at=CURRENT_TIMESTAMP
+     WHERE user_id=?`,
+    add,
+    uid,
+  );
+  return int((await getOrCreateMetaProfile(env, uid)).stats.free_standard_cases);
+}
+
+/** Grants to every existing player_meta profile. Returns changed row count. */
+export async function adminGiveCasesToAll(env: Env, amount: number): Promise<number> {
+  const add = Math.max(1, Math.min(100, int(amount)));
+  const raw = casesStatsExpr();
+  return run(
+    env,
+    `UPDATE player_meta SET stats = json_set(${raw}, '$.free_standard_cases',
+       MAX(0, MIN(999, COALESCE(CAST(json_extract(${raw}, '$.free_standard_cases') AS INTEGER), 0) + ?))),
+       updated_at=CURRENT_TIMESTAMP
+     WHERE user_id > 0`,
+    add,
+  );
+}
+
+export async function adminSetStoryCleared(env: Env, userId: number, cleared: boolean): Promise<AnyObj> {
+  const uid = int(userId);
+  const prof = await getOrCreateMetaProfile(env, uid);
+  await saveMetaFields(env, uid, {
+    xp: prof.xp,
+    level: prof.level,
+    tugriki: prof.tugriki,
+    unlockedHeroes: prof.unlocked_heroes,
+    storyCleared: Boolean(cleared),
+    selectedCosmetics: prof.selected_cosmetics,
+    ownedCosmetics: prof.owned_cosmetics,
+    stats: prof.stats,
+    apBonus: prof.ascendancy_points_bonus,
+  });
+  return getOrCreateMetaProfile(env, uid);
+}
+
+export async function adminSetProgressField(
+  env: Env,
+  userId: number,
+  field: string,
+  value: number,
+): Promise<AnyObj> {
+  const uid = int(userId);
+  const prof = await getOrCreateMetaProfile(env, uid);
+  const stats: AnyObj = { ...prof.stats };
+  const val = int(value);
+  switch (field) {
+    case "act2_cleared":
+      stats.act2_cleared = val ? 1 : 0;
+      break;
+    case "hardmode_best_tier": {
+      const tier = clamp(val, 0, MAX_HARDMODE_TIER);
+      stats.hardmode_best_tier = tier;
+      // Admin unlock: every tier up to the selected one is visible/cleared in the picker.
+      stats.hardmode_cleared = Array.from({ length: tier + 1 }, (_, i) => i);
+      stats.act2_cleared = 1;
+      break;
+    }
+    case "hardmode_ap":
+      stats.hardmode_ap = clamp(val, 0, AP_CAP);
+      break;
+    case "max_endless_wave":
+      stats.max_endless_wave = clamp(val, 0, 9999);
+      break;
+    case "sonya_runs":
+      stats.sonya_runs = clamp(val, 0, 999999);
+      break;
+    case "vlad_solo_wins":
+      stats.vlad_solo_wins = clamp(val, 0, 999999);
+      break;
+    default:
+      return prof;
+  }
+  await saveMetaFields(env, uid, {
+    xp: prof.xp,
+    level: prof.level,
+    tugriki: prof.tugriki,
+    unlockedHeroes: prof.unlocked_heroes,
+    storyCleared: prof.story_cleared_tanya,
+    selectedCosmetics: prof.selected_cosmetics,
+    ownedCosmetics: prof.owned_cosmetics,
+    stats,
+    apBonus: prof.ascendancy_points_bonus,
+  });
+  return getOrCreateMetaProfile(env, uid);
+}
+
+export async function adminSetCosmeticOwned(
+  env: Env,
+  userId: number,
+  cosmeticId: string,
+  owned: boolean,
+): Promise<AnyObj> {
+  const uid = int(userId);
+  const cid = String(cosmeticId || "");
+  const slot = cosmeticSlot(cid);
+  if (!slot) return { ok: false, error: "Неизвестная косметика" };
+  if (!owned && DEFAULT_COSMETIC_IDS.has(cid)) {
+    return { ok: false, error: "Базовый предмет нельзя закрыть" };
+  }
+  const prof = await getOrCreateMetaProfile(env, uid);
+  const list = new Set(prof.owned_cosmetics.map(String));
+  if (owned) list.add(cid);
+  else list.delete(cid);
+  const selected = { ...prof.selected_cosmetics };
+  if (!owned && selected[slot] === cid) selected[slot] = DEFAULT_COSMETICS[slot] || "";
+  await saveMetaFields(env, uid, {
+    xp: prof.xp,
+    level: prof.level,
+    tugriki: prof.tugriki,
+    unlockedHeroes: prof.unlocked_heroes,
+    storyCleared: prof.story_cleared_tanya,
+    selectedCosmetics: selected,
+    ownedCosmetics: [...list],
+    stats: prof.stats,
+    apBonus: prof.ascendancy_points_bonus,
+  });
+  return { ok: true, profile: await getOrCreateMetaProfile(env, uid) };
+}
+
+export async function adminSetCosmeticsMode(
+  env: Env,
+  userId: number,
+  mode: "all" | "defaults",
+): Promise<AnyObj> {
+  const uid = int(userId);
+  const prof = await getOrCreateMetaProfile(env, uid);
+  const owned = mode === "all" ? allCosmeticIds() : [...DEFAULT_OWNED_COSMETICS];
+  const selected = mode === "defaults" ? { ...DEFAULT_COSMETICS } : { ...prof.selected_cosmetics };
+  await saveMetaFields(env, uid, {
+    xp: prof.xp,
+    level: prof.level,
+    tugriki: prof.tugriki,
+    unlockedHeroes: prof.unlocked_heroes,
+    storyCleared: prof.story_cleared_tanya,
+    selectedCosmetics: selected,
+    ownedCosmetics: owned,
+    stats: prof.stats,
+    apBonus: prof.ascendancy_points_bonus,
+  });
+  return getOrCreateMetaProfile(env, uid);
+}
+
+/** Admin shortcut used by the player content panel; does not touch cards or scores. */
+export async function adminUnlockAllContent(env: Env, userId: number): Promise<AnyObj> {
+  const uid = int(userId);
+  const prof = await getOrCreateMetaProfile(env, uid);
+  const stats: AnyObj = {
+    ...prof.stats,
+    act2_cleared: 1,
+    hardmode_best_tier: MAX_HARDMODE_TIER,
+    hardmode_cleared: Array.from({ length: MAX_HARDMODE_TIER + 1 }, (_, i) => i),
+  };
+  await saveMetaFields(env, uid, {
+    xp: prof.xp,
+    level: prof.level,
+    tugriki: prof.tugriki,
+    unlockedHeroes: HERO_ROSTER.map((h) => String(h.id)),
+    storyCleared: true,
+    selectedCosmetics: prof.selected_cosmetics,
+    ownedCosmetics: allCosmeticIds(),
+    stats,
+    apBonus: prof.ascendancy_points_bonus,
+  });
+  return getOrCreateMetaProfile(env, uid);
+}
+
 export async function adminMetaAction(env: Env, userId: number, action: string): Promise<string> {
   const uid = int(userId);
   const prof = await getOrCreateMetaProfile(env, uid);
@@ -971,6 +1168,8 @@ export async function getMetaAggregateStats(env: Env): Promise<AnyObj> {
     "SELECT COUNT(*) AS c, COALESCE(SUM(tugriki), 0) AS t, COALESCE(MAX(level), 1) AS m FROM player_meta",
   );
   return {
+    // Keep both aliases: older admin text used `total`, newer uses `meta_players`.
+    total: int(row?.c),
     meta_players: int(row?.c),
     total_tugriki: int(row?.t),
     max_level: int(row?.m, 1),
