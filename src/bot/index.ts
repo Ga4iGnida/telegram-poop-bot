@@ -57,8 +57,8 @@ function publicUrl(env: Env): string {
   return (env.GAME_URL || "").trim().replace(/\/+$/, "") || "https://telegram-poop-game.klaksivex.workers.dev";
 }
 
-function gameShortName(env: Env): string {
-  return (env.GAME_SHORT_NAME || "tanya_vs_ex").trim();
+function assetUrl(env: Env, path: string): string {
+  return `${publicUrl(env)}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
 async function buildGameUrl(env: Env, user: { id: number; username?: string; first_name: string }, extra: Record<string, unknown> = {}): Promise<string> {
@@ -85,30 +85,22 @@ async function editOrSend(ctx: BotCtx, text: string, kb?: InlineKeyboard): Promi
   }
 }
 
-async function sendGameCard(ctx: BotCtx, privateChat: boolean): Promise<void> {
+async function sendGameCard(ctx: BotCtx): Promise<void> {
   const env = ctx.env;
   const user = ctx.from!;
   const url = await buildGameUrl(env, user, { cid: ctx.chat?.id, mid: ctx.message?.message_id });
   const kb = new InlineKeyboard()
     .url("🎮 Играть: Таня vs Бывшие", url).row()
     .text("🏆 Глобальный рейтинг", "game_leaderboard");
-  if (privateChat) {
-    try {
-      await tgApi(env, "sendGame", {
-        chat_id: ctx.chat!.id,
-        game_short_name: gameShortName(env),
-        reply_markup: { inline_keyboard: [[{ text: "🎮 Играть: Таня vs Бывшие", callback_game: {} }]] },
-      });
-      await ctx.reply("👇 Или открой игру кнопкой ниже:", { reply_markup: kb });
-      return;
-    } catch {
-      // Fall back to a plain URL button when the BotFather game is not configured.
-    }
+  const caption = "🎮 <b>Таня vs Бывшие</b>\n\nЖми «Играть», чтобы открыть игру:";
+  try {
+    await ctx.replyWithPhoto(assetUrl(env, "/game/assets/bot_cover.jpg"), { caption, reply_markup: kb });
+  } catch {
+    await ctx.reply(caption, { reply_markup: kb });
   }
-  await ctx.reply("🎮 <b>Таня vs Бывшие</b>\n\nНажми, чтобы открыть игру:", { reply_markup: kb });
 }
 
-async function showLeaderboard(ctx: BotCtx, tab = "global"): Promise<void> {
+async function showLeaderboard(ctx: BotCtx, tab = "global", withArt = false): Promise<void> {
   const env = ctx.env;
   const [rows, endless, meta, raid] = await Promise.all([
     getGameLeaderboard(env, 50),
@@ -122,7 +114,13 @@ async function showLeaderboard(ctx: BotCtx, tab = "global"): Promise<void> {
     : tab === "raid"
       ? raidLeaderboardText(raidRows, ctx.from?.id || null, raid)
       : leaderboardText(rows, ctx.from?.id || null, meta.total_players);
-  await editOrSend(ctx, text, leaderboardInline(tab));
+  if (withArt) {
+    await ctx.replyWithPhoto(assetUrl(env, "/game/assets/top_krutyshek.jpg"), {
+      caption: "🏆 <b>Топ крутышек</b>",
+    }).catch(() => undefined);
+  }
+  const playUrl = ctx.from ? await buildGameUrl(env, ctx.from, { cid: ctx.chat?.id, mid: ctx.message?.message_id }) : "";
+  await editOrSend(ctx, text, leaderboardInline(tab, playUrl));
 }
 
 async function showProfiles(ctx: BotCtx): Promise<void> {
@@ -326,10 +324,15 @@ function configure(bot: Bot<BotCtx>): void {
     if (ctx.chat.type === "private") await markDmReachable(ctx.env, ctx.from!.id);
     if (await isAdmin(ctx.env, ctx.from!.id)) {
       const [profiles, agg] = await Promise.all([getAllTargetProfiles(ctx.env), getGameAggregateStats(ctx.env)]);
-      await ctx.reply(await renderAdminHomeText(ctx.env, Object.keys(profiles).length, Object.values(profiles).filter((p) => p.auto_poop).length, agg), { reply_markup: rootKeyboard() });
+      const text = await renderAdminHomeText(ctx.env, Object.keys(profiles).length, Object.values(profiles).filter((p) => p.auto_poop).length, agg);
+      try {
+        await ctx.replyWithPhoto(assetUrl(ctx.env, "/game/assets/bot_cover.jpg"), { caption: text, reply_markup: rootKeyboard() });
+      } catch {
+        await ctx.reply(text, { reply_markup: rootKeyboard() });
+      }
       return;
     }
-    await sendGameCard(ctx, ctx.chat.type === "private");
+    await sendGameCard(ctx);
   });
 
   bot.command("help", async (ctx) => {
@@ -348,14 +351,14 @@ function configure(bot: Bot<BotCtx>): void {
   bot.command("everyone", handleEveryone);
 
   bot.command(["game"], async (ctx) => {
-    await sendGameCard(ctx, ctx.chat.type === "private");
+    await sendGameCard(ctx);
   });
   bot.hears(["🎮 Запустить игру", "🎮 Игра", "Игра"], async (ctx) => {
-    await sendGameCard(ctx, ctx.chat.type === "private");
+    await sendGameCard(ctx);
   });
 
   async function topHandler(ctx: BotCtx) {
-    await showLeaderboard(ctx, "global");
+    await showLeaderboard(ctx, "global", true);
   }
   bot.command(["top", "rating"], topHandler);
   bot.hears(["🏆 Глобальный рейтинг", "🏆 Рейтинг", "Рейтинг"], topHandler);
@@ -603,10 +606,19 @@ function configure(bot: Bot<BotCtx>): void {
         const tab = data.split(":")[1] || "global";
         await showLeaderboard(ctx, tab);
       } else if (data === "game_leaderboard") {
-        await showLeaderboard(ctx, "global");
+        await showLeaderboard(ctx, "global", true);
       } else if (data === "btn_cancel") {
         await clearFlow(ctx.env, ctx.from!.id);
         await ctx.reply("❌ Отменено.");
+      } else if (data === "adm") {
+        await handleAdminCallback(ctx, "gadmin:home");
+      } else if (data.startsWith("menu_mode:")) {
+        const mode = data.slice("menu_mode:".length);
+        await clearFlow(ctx.env, ctx.from!.id);
+        if (mode === "root") await ctx.reply("🎛 Главное меню", { reply_markup: rootKeyboard() });
+        else if (mode === "reactions") await ctx.reply("💩 <b>Реакции и стикеры</b>\n\nВыбери раздел на клавиатуре ниже.", { reply_markup: reactionsKeyboard() });
+        else if (mode === "games") await ctx.reply("🎮 <b>Игры и админ-панель</b>", { reply_markup: gamesKeyboard() });
+        else await ctx.answerCallbackQuery({ text: "Неизвестный режим", show_alert: true });
       } else {
         await ctx.answerCallbackQuery({ text: "Кнопка устарела" }).catch(() => undefined);
       }
@@ -688,10 +700,16 @@ function configure(bot: Bot<BotCtx>): void {
         input_message_content: { message_text: leaderboardText(rows, null, meta.total_players) },
       });
     } else {
-      results.push({ type: "game", id: "game", game_short_name: gameShortName(ctx.env) });
       results.push({
-        type: "article", id: "play", title: "🎮 Таня vs Бывшие", description: "Открыть игру",
-        input_message_content: { message_text: `🎮 Играй: ${url}` },
+        type: "photo",
+        id: "game",
+        photo_url: assetUrl(ctx.env, "/game/assets/bot_cover.jpg"),
+        thumb_url: assetUrl(ctx.env, "/game/assets/bot_cover.jpg"),
+        title: "🎮 Таня vs Бывшие",
+        description: "Открыть игру",
+        caption: "🎮 <b>Таня vs Бывшие</b>\n\nЖми «Играть», чтобы открыть игру.",
+        parse_mode: "HTML",
+        reply_markup: new InlineKeyboard().url("🎮 Играть", url),
       });
     }
     await ctx.answerInlineQuery(results, { cache_time: 5, is_personal: true });
@@ -738,6 +756,7 @@ export async function handleWebhook(req: Request, env: Env, ctx: ExecutionContex
   await bot.handleUpdate(update, { env, runtimeCtx: ctx } as any);
   return new Response("ok");
 }
+
 
 
 

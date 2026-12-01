@@ -66,25 +66,70 @@ describe("bot webhook", () => {
   it("answers /start in private with a game card", async () => {
     await send(env, update("/start"));
     const methods = tgCalls.map((c) => c.method);
-    expect(methods).toContain("sendGame");
-    expect(methods).toContain("sendMessage");
+    expect(methods).toContain("sendPhoto");
+    const photo = tgCalls.find((c) => c.method === "sendPhoto");
+    expect(String(photo?.body.photo)).toMatch(/\/game\/assets\/bot_cover\.jpg$/);
   });
 
   it("uses GAME_URL for the game link", async () => {
     await send(env, update("/start"));
     const buttons = tgCalls
-      .filter((c) => c.method === "sendMessage")
+      .filter((c) => c.method === "sendPhoto")
       .flatMap((c) => c.body?.reply_markup?.inline_keyboard || [])
       .flat();
     const url = buttons.find((b: any) => typeof b?.url === "string")?.url;
     expect(url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
   });
 
+  it("sends the leaderboard art and a play button", async () => {
+    await send(env, update("/top"));
+    expect(tgCalls.some((c) => c.method === "sendPhoto" && String(c.body.photo).includes("top_krutyshek"))).toBe(true);
+    const msg = tgCalls.find((c) => c.method === "sendMessage" && c.body?.reply_markup);
+    const buttons = (msg?.body?.reply_markup?.inline_keyboard || []).flat();
+    const url = buttons.find((b: any) => typeof b?.url === "string")?.url;
+    expect(url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
+  });
+
+  it("shares a photo game card inline", async () => {
+    await send(env, {
+      update_id: 3,
+      inline_query: {
+        id: "iq",
+        from: { id: 42, is_bot: false, first_name: "Test", username: "user" },
+        query: "",
+        offset: "",
+      },
+    });
+    const answer = tgCalls.find((c) => c.method === "answerInlineQuery");
+    const first = answer?.body?.results?.[0];
+    expect(first?.type).toBe("photo");
+    expect(String(first?.photo_url)).toMatch(/\/game\/assets\/bot_cover\.jpg$/);
+    expect(first?.reply_markup?.inline_keyboard?.[0]?.[0]?.url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
+  });
+
+  it("handles menu_mode callbacks", async () => {
+    env = createTestEnv({ ADMIN_ID: "42" });
+    mockTelegram();
+    await send(env, {
+      update_id: 2,
+      callback_query: {
+        id: "cb",
+        from: { id: 42, is_bot: false, first_name: "Admin" },
+        chat_instance: "test",
+        data: "menu_mode:root",
+        message: { message_id: 1, date: Math.floor(Date.now() / 1000), chat: { id: 42, type: "private" } },
+      },
+    });
+    expect(tgCalls.some((c) => c.method === "sendMessage" && c.body?.reply_markup?.keyboard)).toBe(true);
+    expect(tgCalls.some((c) => c.method === "sendMessage" && String(c.body.text).includes("устарела"))).toBe(false);
+  });
+
   it("shows the admin panel to the owner", async () => {
     env = createTestEnv({ ADMIN_ID: "42" });
     mockTelegram();
     await send(env, update("/start"));
-    expect(tgCalls.some((c) => c.method === "sendMessage" && String(c.body.text).includes("Главное меню"))).toBe(true);
+    const photo = tgCalls.find((c) => c.method === "sendPhoto");
+    expect(String(photo?.body.caption)).toContain("Главное меню");
   });
 
   it("reacts to a target message and fires triggers", async () => {

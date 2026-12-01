@@ -75,15 +75,16 @@ export function triggersInline(username: string): InlineKeyboard {
     .text("⬅️ Назад в профиль", `prof_view:${username}`);
 }
 
-export function leaderboardInline(tab = "global"): InlineKeyboard {
+export function leaderboardInline(tab = "global", playUrl = ""): InlineKeyboard {
   const g = tab === "global" ? "✅ 🏆 Сюжет" : "🏆 Сюжет";
   const e = tab === "endless" ? "✅ ♾ Бесконечный" : "♾ Бесконечный";
   const r = tab === "raid" ? "✅ 👑 Ивент" : "👑 Ивент";
-  return new InlineKeyboard()
+  const kb = new InlineKeyboard()
     .text(g, "game_leaderboard_tab:global")
     .text(e, "game_leaderboard_tab:endless")
-    .text(r, "game_leaderboard_tab:raid").row()
-    .text("🔄 Обновить", `game_leaderboard_refresh:${tab}`);
+    .text(r, "game_leaderboard_tab:raid").row();
+  if (playUrl) kb.url("🎮 Играть", playUrl).row();
+  return kb.text("🔄 Обновить", `game_leaderboard_refresh:${tab}`);
 }
 
 export function leaderboardText(rows: AnyObj[], requesterId: number | null, totalPlayers: number): string {
