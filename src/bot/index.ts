@@ -96,16 +96,17 @@ async function editOrSend(ctx: BotCtx, text: string, kb?: InlineKeyboard): Promi
 
 async function sendGameCard(ctx: BotCtx): Promise<void> {
   const env = ctx.env;
-  const user = ctx.from!;
-  const url = await buildGameUrl(env, user, { cid: ctx.chat?.id, mid: ctx.message?.message_id });
   const kb = new InlineKeyboard()
-    .url("🎮 Играть", url)
+    .game("🎮 Играть").row()
     .url("🏆 Рейтинг", ratingUrl(env));
-  const caption = "🎮 <b>Таня vs Бывшие</b>\n\nЖми «Играть», чтобы открыть игру:";
   try {
-    await ctx.replyWithPhoto(assetUrl(env, "/game/assets/bot_cover_v3.jpg"), { caption, reply_markup: kb });
+    await ctx.replyWithGame(env.GAME_SHORT_NAME || "tanya_vs_ex", { reply_markup: kb });
   } catch {
-    await ctx.reply(caption, { reply_markup: kb });
+    await ctx.reply("🎮 <b>Таня vs Бывшие</b>\n\nЖми «Играть», чтобы открыть игру:", {
+      reply_markup: new InlineKeyboard()
+        .url("🎮 Играть", botStartUrl(env, "game")).row()
+        .url("🏆 Рейтинг", ratingUrl(env)),
+    });
   }
 }
 
@@ -709,20 +710,16 @@ function configure(bot: Bot<BotCtx>): void {
   bot.on("inline_query", async (ctx) => {
     const q = ctx.inlineQuery.query.trim().toLowerCase();
     const wantsTop = q.includes("рейтинг") || q.includes("топ");
-    const playUrl = botStartUrl(ctx.env, "game");
     const results: any[] = [];
     if (!wantsTop) {
       results.push({
-        type: "photo",
+        type: "game",
         id: "game",
-        photo_url: assetUrl(ctx.env, "/game/assets/bot_cover_v3.jpg"),
-        thumb_url: assetUrl(ctx.env, "/game/assets/bot_cover_v3.jpg"),
+        game_short_name: ctx.env.GAME_SHORT_NAME || "tanya_vs_ex",
         title: "🎮 Таня vs Бывшие",
         description: "Открыть игру",
-        caption: "🎮 <b>Таня vs Бывшие</b>\n\nЖми «Играть», чтобы открыть игру.",
-        parse_mode: "HTML",
         reply_markup: new InlineKeyboard()
-          .url("🎮 Играть", playUrl)
+          .game("🎮 Играть").row()
           .url("🏆 Рейтинг", ratingUrl(ctx.env)),
       });
     }
@@ -740,7 +737,6 @@ function configure(bot: Bot<BotCtx>): void {
           message_text: leaderboardText(rows, null, meta.total_players),
           parse_mode: "HTML",
         },
-        reply_markup: new InlineKeyboard().url("🎮 Играть", playUrl),
       });
     }
     await ctx.answerInlineQuery(results, { cache_time: 5, is_personal: true });

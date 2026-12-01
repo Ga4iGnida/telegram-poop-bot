@@ -65,13 +65,11 @@ describe("bot webhook", () => {
 
   it("answers /start in private with a game card", async () => {
     await send(env, update("/start"));
-    const methods = tgCalls.map((c) => c.method);
-    expect(methods).toContain("sendPhoto");
-    const photo = tgCalls.find((c) => c.method === "sendPhoto");
-    expect(String(photo?.body.photo)).toMatch(/\/game\/assets\/bot_cover_v3\.jpg$/);
-    const buttons = (photo?.body?.reply_markup?.inline_keyboard || []).flat();
+    const game = tgCalls.find((c) => c.method === "sendGame");
+    expect(game?.body.game_short_name).toBe("tanya_vs_ex");
+    const buttons = (game?.body?.reply_markup?.inline_keyboard || []).flat();
     expect(buttons).toHaveLength(2);
-    expect(buttons[0]?.url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
+    expect(buttons[0]?.callback_game).toBeDefined();
     expect(buttons[1]?.url).toBe("https://t.me/test_bot?start=top");
   });
 
@@ -82,22 +80,27 @@ describe("bot webhook", () => {
     expect(tgCalls.some((c) => c.method === "sendPhoto")).toBe(true);
   });
 
-  it("opens a personal game card from an inline deep link", async () => {
+  it("opens a personal game card from a start deep link", async () => {
     await send(env, update("/start game"));
-    const photo = tgCalls.find((c) => c.method === "sendPhoto");
-    const buttons = (photo?.body?.reply_markup?.inline_keyboard || []).flat();
-    expect(buttons[0]?.url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
+    const game = tgCalls.find((c) => c.method === "sendGame");
+    const buttons = (game?.body?.reply_markup?.inline_keyboard || []).flat();
+    expect(buttons[0]?.callback_game).toBeDefined();
     expect(buttons[1]?.url).toBe("https://t.me/test_bot?start=top");
   });
 
-  it("uses GAME_URL for the game link", async () => {
-    await send(env, update("/start"));
-    const buttons = tgCalls
-      .filter((c) => c.method === "sendPhoto")
-      .flatMap((c) => c.body?.reply_markup?.inline_keyboard || [])
-      .flat();
-    const url = buttons.find((b: any) => typeof b?.url === "string")?.url;
-    expect(url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
+  it("mints a game token for the user who presses Play", async () => {
+    await send(env, {
+      update_id: 5,
+      callback_query: {
+        id: "cb-game",
+        from: { id: 42, is_bot: false, first_name: "Test", username: "user" },
+        chat_instance: "test",
+        game_short_name: "tanya_vs_ex",
+        inline_message_id: "inline-msg",
+      },
+    });
+    const answer = tgCalls.find((c) => c.method === "answerCallbackQuery");
+    expect(String(answer?.body?.url)).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
   });
 
   it("sends the leaderboard art and a play button", async () => {
@@ -109,7 +112,7 @@ describe("bot webhook", () => {
     expect(url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
   });
 
-  it("shares a photo game card inline", async () => {
+  it("shares a game card inline", async () => {
     await send(env, {
       update_id: 3,
       inline_query: {
@@ -121,16 +124,15 @@ describe("bot webhook", () => {
     });
     const answer = tgCalls.find((c) => c.method === "answerInlineQuery");
     const first = answer?.body?.results?.[0];
-    expect(first?.type).toBe("photo");
-    expect(String(first?.photo_url)).toMatch(/\/game\/assets\/bot_cover_v3\.jpg$/);
+    expect(first?.type).toBe("game");
+    expect(first?.game_short_name).toBe("tanya_vs_ex");
     const buttons = (first?.reply_markup?.inline_keyboard || []).flat();
     expect(buttons).toHaveLength(2);
-    expect(buttons[0]?.url).toBe("https://t.me/test_bot?start=game");
+    expect(buttons[0]?.callback_game).toBeDefined();
     expect(buttons[1]?.url).toBe("https://t.me/test_bot?start=top");
     expect(answer?.body?.results?.[1]?.type).toBe("article");
     expect(String(answer?.body?.results?.[1]?.input_message_content?.message_text)).toContain("Рейтинг");
     expect(answer?.body?.results?.[1]?.input_message_content?.parse_mode).toBe("HTML");
-    expect(answer?.body?.results?.[1]?.reply_markup?.inline_keyboard?.[0]?.[0]?.url).toBe("https://t.me/test_bot?start=game");
   });
 
   it("returns the leaderboard inline when asked for it", async () => {
