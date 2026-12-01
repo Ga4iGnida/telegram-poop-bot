@@ -8,8 +8,9 @@ import {
   getGameAggregateStats, getGameLeaderboard, getPlayerGameStats, resetAllGameScoresKeepNames,
   resetAllPlayerProgressKeepNames,
 } from "../db/scores";
-import { getActiveEventId, getRaidEvent, resetRaidEvent, setActiveEvent, updateRaidEvent } from "../db/raid";
+import { getActiveEventId, getRaidEvent, resetRaidEvent, setActiveEvent, setEventStatus, updateRaidEvent } from "../db/raid";
 import { adminUpdateMeta, getMetaAggregateStats, getOrCreateMetaProfile } from "../db/meta";
+import { baseGameConfig } from "../game/config";
 import { clearFlow, getFlow, setFlow } from "./flow";
 
 export async function renderAdminHomeText(env: Env, targets: number, autoTargets: number, agg: Record<string, any>): Promise<string> {
@@ -83,9 +84,30 @@ async function showPlayer(ctx: BotCtx, uid: number): Promise<void> {
   const kb = new InlineKeyboard()
     .text("-100 оч.", `gadmin:pladd:${uid}:-100`).text("+100 оч.", `gadmin:pladd:${uid}:100`).text("+500 оч.", `gadmin:pladd:${uid}:500`).row()
     .text("+100 Тугриков", `gadmin:metaadd:${uid}:100`).text("-100 Тугриков", `gadmin:metaadd:${uid}:-100`).row()
-    .text("✏️ Очки вручную", `gadmin:ed:pl:${uid}:best_score`).text("✏️ Тугрики", `gadmin:ed:meta:${uid}:tugriki`).row()
+    .text("✏️ Очки вручную", `gadmin:ed:pl:${uid}:best_score`).text("🧬 Мета", `gadmin:plmeta:${uid}`).row()
     .text("🧹 Сбросить", `gadmin:plreset:${uid}`).text("❌ Удалить", `gadmin:pldel:${uid}`).row()
     .text("⬅️ Игроки", "gadmin:players");
+  await edit(ctx, text, kb);
+}
+
+async function showPlayerMeta(ctx: BotCtx, uid: number): Promise<void> {
+  const profile = await getOrCreateMetaProfile(ctx.env, uid);
+  const stats: any = profile.stats || {};
+  const text = `🧬 <b>Мета игрока ${uid}</b>\n\n` +
+    `Уровень: <b>${profile.level}</b>\n` +
+    `XP: <b>${profile.xp} / ${profile.xp_next}</b>\n` +
+    `Тугрики: <b>${profile.tugriki}</b>\n` +
+    `Очки навыков: <b>${stats.skill_points_bonus ?? 0}</b>\n` +
+    `AP-бонус: <b>${profile.ascendancy_points_bonus ?? 0}</b>\n` +
+    `Бесплатные кейсы: <b>${stats.free_standard_cases ?? 0}</b>`;
+  const kb = new InlineKeyboard()
+    .text("✏️ Уровень", `gadmin:ed:plmeta:${uid}:level`)
+    .text("✏️ XP", `gadmin:ed:plmeta:${uid}:xp`).row()
+    .text("✏️ Тугрики", `gadmin:ed:plmeta:${uid}:tugriki`)
+    .text("✏️ Очки навыков", `gadmin:ed:plmeta:${uid}:skill_points_bonus`).row()
+    .text("✏️ AP-бонус", `gadmin:ed:plmeta:${uid}:ascendancy_points_bonus`)
+    .text("✏️ Кейсы", `gadmin:ed:plmeta:${uid}:free_standard_cases`).row()
+    .text("⬅️ Игрок", `gadmin:pl:${uid}`);
   await edit(ctx, text, kb);
 }
 
@@ -97,8 +119,8 @@ async function showRaid(ctx: BotCtx): Promise<void> {
     `Статус: ${ev.status}`;
   const kb = new InlineKeyboard()
     .text("✏️ HP босса", "gadmin:ed:raid:current_hp").text("✏️ Макс HP", "gadmin:ed:raid:max_hp").row()
-    .text("🔁 Сбросить рейд", "gadmin:raid_reset").row();
-  const cfg = (await import("../game/config")).baseGameConfig();
+    .text("🔁 Сбросить рейд", "gadmin:raid_reset").text("📦 Архивировать", "gadmin:raid_archive").row();
+  const cfg = baseGameConfig();
   for (const e of cfg.raid_events || []) {
     const id = String(e.id || e.event_id);
     kb.text(`${id === active ? "✅ " : ""}${e.title || id}`, `gadmin:raid_set:${id}`).row();
@@ -115,6 +137,7 @@ async function showSettings(ctx: BotCtx): Promise<void> {
     `🔧 Техработы: <b>${s.maintenance ? "ВКЛ" : "ВЫКЛ"}</b>\n` +
     `❄️ Заморозка рейтинга: <b>${s.freeze_leaderboard ? "ВКЛ" : "ВЫКЛ"}</b>\n` +
     `📣 Анонс: ${s.announcement ? escapeHtml(s.announcement) : "—"}\n` +
+    `📝 Патч-ноут: ${s.patch_note_text ? escapeHtml(s.patch_note_text) : "—"}\n` +
     `🧪 Тестеры: ${testers.length}\n` +
     `💬 Сообщение техработ: ${escapeHtml(s.maintenance_msg || "—")}`;
   const kb = new InlineKeyboard()
@@ -140,12 +163,46 @@ async function showTesters(ctx: BotCtx): Promise<void> {
   await edit(ctx, `🧪 <b>Тестеры техработ</b>\n\n${list.length ? "Нажми, чтобы удалить:" : "Список пуст."}`, kb);
 }
 
+function balanceInfo(ov: Record<string, any>, path: string): { label: string; standard: number; current: number } | null {
+  const base: any = baseGameConfig();
+  const hero = base.hero || {};
+  const defaults: Record<string, { label: string; standard: number; current: number }> = {
+    "hero.max_hp": {
+      label: "HP героя",
+      standard: Number(hero.max_hp || 0),
+      current: Number(ov.hero?.max_hp ?? hero.max_hp ?? 0),
+    },
+    "hero.ult_dmg": {
+      label: "Урон ульты",
+      standard: Number(hero.ult?.dmg || 0),
+      current: Number(ov.hero?.ult_dmg ?? hero.ult?.dmg ?? 0),
+    },
+    "multipliers.player_dmg": { label: "Урон игрока ×", standard: 1, current: Number(ov.multipliers?.player_dmg ?? 1) },
+    "multipliers.enemy_hp": { label: "HP врагов ×", standard: 1, current: Number(ov.multipliers?.enemy_hp ?? 1) },
+    "multipliers.enemy_dmg": { label: "Урон врагов ×", standard: 1, current: Number(ov.multipliers?.enemy_dmg ?? 1) },
+    "multipliers.score": { label: "Очки ×", standard: 1, current: Number(ov.multipliers?.score ?? 1) },
+  };
+  return defaults[path] || null;
+}
+
 async function showBalance(ctx: BotCtx): Promise<void> {
   const ov = await getGameOverrides(ctx.env);
-  const keys = Object.keys(ov).filter((k) => k !== "settings");
-  const lines = keys.map((k) => `• <b>${escapeHtml(k)}</b>: ${JSON.stringify(ov[k]).slice(0, 120)}`);
-  const text = `⚖️ <b>Оверрайды баланса</b>\n\n${lines.length ? lines.join("\n") : "Пока нет правок."}\n\n` +
-    "Меняй поля кнопками ниже. Значения применяются на лету; `buildGameConfig` ограничивает их безопасными диапазонами.";
+  const paths = [
+    "hero.max_hp",
+    "hero.ult_dmg",
+    "multipliers.player_dmg",
+    "multipliers.enemy_hp",
+    "multipliers.enemy_dmg",
+    "multipliers.score",
+  ];
+  const lines = paths.map((path) => {
+    const info = balanceInfo(ov, path);
+    return info ? `• ${info.label}: <b>${info.standard}</b> → <b>${info.current}</b>` : "";
+  }).filter(Boolean);
+  const custom = Object.keys(ov).filter((k) => k !== "settings" && !paths.some((p) => p.split(".")[0] === k));
+  const text = `⚖️ <b>Оверрайды баланса</b>\n\nСтандарт → сейчас:\n${lines.join("\n")}\n\n` +
+    (custom.length ? `Есть дополнительные правки: <code>${escapeHtml(custom.join(", "))}</code>\n\n` : "") +
+    "Меняй поля кнопками ниже. «Сбросить все правки» очищает оверрайды, настройки бота остаются.";
   const kb = new InlineKeyboard()
     .text("❤️ HP героя", "gadmin:ed:balance:hero.max_hp")
     .text("⚔️ Урон ульты", "gadmin:ed:balance:hero.ult_dmg").row()
@@ -153,7 +210,7 @@ async function showBalance(ctx: BotCtx): Promise<void> {
     .text("❤️ HP врагов ×", "gadmin:ed:balance:multipliers.enemy_hp").row()
     .text("💀 Урон врагов ×", "gadmin:ed:balance:multipliers.enemy_dmg")
     .text("🏆 Очки ×", "gadmin:ed:balance:multipliers.score").row()
-    .text("🧹 Сбросить оверрайды", "gadmin:balance_reset")
+    .text("🧹 Сбросить все правки", "gadmin:balance_reset")
     .text("📝 JSON", "gadmin:ed:balance:json").row()
     .text("⬅️ Назад", "gadmin:home");
   await edit(ctx, text, kb);
@@ -171,6 +228,7 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     if (data === "gadmin:stats") return await showStats(ctx);
     if (data.startsWith("gadmin:players")) return await showPlayers(ctx, safeInt(parts[2], 0, 20, 0));
     if (parts[1] === "pl" && parts[2]) return await showPlayer(ctx, Number(parts[2]));
+    if (data.startsWith("gadmin:plmeta:")) return await showPlayerMeta(ctx, Number(parts[2]));
     if (data === "gadmin:raid") return await showRaid(ctx);
     if (data === "gadmin:settings") return await showSettings(ctx);
     if (data === "gadmin:testers") return await showTesters(ctx);
@@ -196,6 +254,17 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     }
     if (data === "gadmin:raid_reset") {
       await resetRaidEvent(env);
+      return await showRaid(ctx);
+    }
+    if (data === "gadmin:raid_archive") {
+      const active = await getActiveEventId(env);
+      const ev = await getRaidEvent(env, active);
+      await edit(ctx, `📦 Архивировать ивент <b>${escapeHtml(ev.title)}</b> (${escapeHtml(ev.event_id)})?`,
+        new InlineKeyboard().text("Да, в архив", `gadmin:raid_archive_ok:${active}`).text("Отмена", "gadmin:raid"));
+      return;
+    }
+    if (data.startsWith("gadmin:raid_archive_ok:")) {
+      await setEventStatus(env, parts[2] || "", "archived");
       return await showRaid(ctx);
     }
     if (data.startsWith("gadmin:pladd:")) {
@@ -256,12 +325,21 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     if (data.startsWith("gadmin:ed:")) {
       const spec = data.slice("gadmin:ed:".length);
       await setFlow(ctx.env, ctx.from!.id, "gadmin_value", { spec });
-      const hint = spec === "balance:json"
-        ? "Отправь JSON-объект оверрайдов, например {\"hero\":{\"max_hp\":9999}}."
-        : spec.startsWith("st:")
-          ? `Отправь новое значение для <code>${escapeHtml(spec)}</code> или «-», чтобы очистить.`
+      let hint: string;
+      if (spec === "balance:json") {
+        hint = "Отправь JSON-объект оверрайдов, например {\"hero\":{\"max_hp\":9999}}.";
+      } else if (spec.startsWith("balance:")) {
+        const ov = await getGameOverrides(env);
+        const info = balanceInfo(ov, spec.slice("balance:".length));
+        hint = info
+          ? `✏️ <b>${info.label}</b>\nСтандарт: <b>${info.standard}</b>\nСейчас: <b>${info.current}</b>\nОтправь новое число.`
           : `Отправь новое значение для <code>${escapeHtml(spec)}</code>.`;
-      await ctx.reply(`✏️ ${hint}\n/cancel — отмена.`);
+      } else if (spec.startsWith("st:")) {
+        hint = `Отправь новое значение для <code>${escapeHtml(spec)}</code> или «-», чтобы очистить.`;
+      } else {
+        hint = `Отправь новое значение для <code>${escapeHtml(spec)}</code>.`;
+      }
+      await ctx.reply(`${hint}\n/cancel — отмена.`);
       return;
     }
     if (data === "gadmin:announce") {
@@ -339,6 +417,11 @@ export async function handleAdminInput(ctx: BotCtx): Promise<boolean> {
       const uid = Number(uidRaw);
       await adminUpdateMeta(env, uid, field, Number(text));
       await showPlayer(ctx, uid);
+    } else if (spec.startsWith("plmeta:")) {
+      const [, uidRaw, field] = spec.split(":");
+      const uid = Number(uidRaw);
+      await adminUpdateMeta(env, uid, field, Number(text));
+      await showPlayerMeta(ctx, uid);
     } else if (spec.startsWith("balance:")) {
       const path = spec.slice("balance:".length);
       const ov = await getGameOverrides(env);
