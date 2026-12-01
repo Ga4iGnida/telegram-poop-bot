@@ -61,12 +61,12 @@ export function createTestEnv(overrides: Partial<Env> = {}): TestEnv {
   const d1 = new TestD1(db);
   const env = {
     DB: d1 as unknown as D1Database,
-    ASSETS: { fetch: async () => new Response("not found", { status: 404 }) } as unknown as Fetcher,
     BOT_TOKEN: "123456:TEST_TOKEN",
     WEBHOOK_SECRET: "test-secret",
     ADMIN_ID: "999000111",
     ADMIN_USERNAME: "test_admin",
     PUBLIC_URL: "https://example.test",
+    GAME_URL: "https://game.test",
     GAME_SHORT_NAME: "tanya_vs_ex",
     BOT_USERNAME: "test_bot",
     ...overrides,

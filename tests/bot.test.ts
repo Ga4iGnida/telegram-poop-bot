@@ -70,6 +70,16 @@ describe("bot webhook", () => {
     expect(methods).toContain("sendMessage");
   });
 
+  it("uses GAME_URL for the game link", async () => {
+    await send(env, update("/start"));
+    const buttons = tgCalls
+      .filter((c) => c.method === "sendMessage")
+      .flatMap((c) => c.body?.reply_markup?.inline_keyboard || [])
+      .flat();
+    const url = buttons.find((b: any) => typeof b?.url === "string")?.url;
+    expect(url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
+  });
+
   it("shows the admin panel to the owner", async () => {
     env = createTestEnv({ ADMIN_ID: "42" });
     mockTelegram();
