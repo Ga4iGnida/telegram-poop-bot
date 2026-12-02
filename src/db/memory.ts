@@ -53,10 +53,10 @@ export async function getCompactionBatch(
   env: Env,
   chatId: number,
   coveredMessageId: number,
-  keepRecent = 300,
+  keepRecent = 500,
   maxMessages = 40,
   charBudget = 4000,
-  minMessages = 40,
+  minMessages = 10,
 ): Promise<CompactionBatch | null> {
   const keep = Math.max(1, Math.min(1000, Math.trunc(keepRecent)));
   const limit = Math.max(1, Math.min(400, Math.trunc(maxMessages)));
@@ -95,4 +95,29 @@ export async function getCompactionBatch(
   }
   if (!kept.length) return null;
   return { messages: kept, lastMessageId: kept[kept.length - 1]!.message_id };
+}
+
+/** Chats with enough unsummarized messages to run one compaction batch. */
+export async function getBacklogChatIds(
+  env: Env,
+  keepRecent = 500,
+  minMessages = 10,
+  limit = 3,
+): Promise<number[]> {
+  const threshold = Math.max(1, Math.trunc(keepRecent)) + Math.max(1, Math.trunc(minMessages));
+  const rows = await all<{ chat_id: number }>(
+    env,
+    `SELECT m.chat_id
+     FROM messages m
+     LEFT JOIN ai_chat_memory mem ON mem.chat_id = m.chat_id
+     WHERE m.text IS NOT NULL AND m.text != ''
+       AND m.message_id > COALESCE(mem.covered_message_id, 0)
+     GROUP BY m.chat_id
+     HAVING COUNT(*) > ?
+     ORDER BY MAX(m.message_id) DESC
+     LIMIT ?`,
+    threshold,
+    Math.max(1, Math.min(10, Math.trunc(limit))),
+  );
+  return rows.map((row) => Number(row.chat_id));
 }

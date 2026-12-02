@@ -11,7 +11,7 @@ import { formatDelay, parseDelay } from "../lib/time";
 
 export const DEFAULT_AI_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
 
-const RECENT_MESSAGES = 300;
+const RECENT_MESSAGES = 500;
 const HISTORY_CHARS = 48000;
 const MAX_POINTS = 999999;
 const COOLDOWN_MS = 3000;

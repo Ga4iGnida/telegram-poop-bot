@@ -13,7 +13,7 @@ describe("AI chat memory compaction", () => {
       AI_FALLBACK_URL: "https://fallback.test/v1",
       AI_FALLBACK_KEY: "fallback-key",
     });
-    for (let i = 1; i <= 400; i += 1) {
+    for (let i = 1; i <= 600; i += 1) {
       await saveMessage(env, 42, i, 7, "user", `сообщение ${i}`, "User");
     }
     const calls: Array<{ url: string; body: any }> = [];

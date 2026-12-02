@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { getChatMemory, getCompactionBatch, saveChatMemory } from "../db/memory";
+import { getBacklogChatIds, getChatMemory, getCompactionBatch, saveChatMemory } from "../db/memory";
 import type { ChatMessageRow } from "../db/targets";
 import { fallbackEndpoint, fallbackHeaders, fallbackModel } from "./fallback";
 
@@ -78,4 +78,12 @@ export async function compactChatMemory(env: Env, chatId: number): Promise<void>
   } finally {
     compacting.delete(chatId);
   }
+}
+
+/** Cron safety net: compact one backlogged chat, one or two small batches. */
+export async function compactDueChats(env: Env): Promise<void> {
+  const [chatId] = await getBacklogChatIds(env);
+  if (!chatId) return;
+  await compactChatMemory(env, chatId);
+  await compactChatMemory(env, chatId);
 }

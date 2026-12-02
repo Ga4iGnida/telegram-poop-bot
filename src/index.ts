@@ -2,6 +2,7 @@ import type { Env } from "./env";
 import { json, redirect, text } from "./lib/http";
 import { handleWebhook } from "./bot";
 import { runScheduledTasks } from "./cron";
+import { compactDueChats } from "./ai/memory";
 
 function gameUrl(env: Env): string {
   return (env.GAME_URL || "").trim().replace(/\/+$/, "");
@@ -28,5 +29,6 @@ export default {
 
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(runScheduledTasks(env));
+    ctx.waitUntil(compactDueChats(env));
   },
 };
