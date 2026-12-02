@@ -191,9 +191,8 @@ function fallbackEndpoint(env: Env): string | null {
       console.error("ai: fallback URL must use https");
       return null;
     }
-    if (!/\/chat\/completions$/i.test(url.pathname)) {
-      url.pathname = `${url.pathname.replace(/\/+$/, "")}/chat/completions`;
-    }
+    const path = url.pathname.replace(/\/+$/, "");
+    url.pathname = /\/chat\/completions$/i.test(path) ? path : `${path}/chat/completions`;
     return url.toString();
   } catch {
     console.error("ai: invalid fallback URL");
@@ -351,7 +350,7 @@ async function buildRoster(env: Env, chatId: number): Promise<string> {
   return `Участники чата:\n${lines.join("\n")}`;
 }
 
-/** Answers a mention/reply/DM with Workers AI. Returns null when there is nothing to say. */
+/** Answers a mention/reply/DM with Workers AI or the configured fallback. Returns null when there is nothing to say. */
 export async function answerWithAi(env: Env, req: AiRequest): Promise<string | null> {
   if (!env.AI && !env.AI_FALLBACK_URL) return null;
   if (NSFW_ASK.test(req.text)) {
