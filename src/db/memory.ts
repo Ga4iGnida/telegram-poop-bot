@@ -54,8 +54,8 @@ export async function getCompactionBatch(
   chatId: number,
   coveredMessageId: number,
   keepRecent = 300,
-  maxMessages = 200,
-  charBudget = 24000,
+  maxMessages = 80,
+  charBudget = 8000,
   minMessages = 40,
 ): Promise<CompactionBatch | null> {
   const keep = Math.max(1, Math.min(1000, Math.trunc(keepRecent)));
