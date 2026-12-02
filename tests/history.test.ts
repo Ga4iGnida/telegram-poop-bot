@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestEnv, queryTestDb, type TestEnv } from "./helpers/d1";
-import { getRecentMessages, getRecentMessagesPerUser, saveMessage } from "../src/db/targets";
+import { getRecentChatContext, getRecentMessages, getRecentMessagesPerUser, saveMessage } from "../src/db/targets";
 
 const ctx = {
   waitUntil: (p: Promise<unknown>) => { void p; },
@@ -89,12 +89,12 @@ describe("chat history", () => {
 describe("history retention", () => {
   it("keeps at most HISTORY_PER_CHAT messages per chat", async () => {
     const env = createTestEnv();
-    for (let i = 1; i <= 1024; i += 1) {
+    for (let i = 1; i <= 2048; i += 1) {
       await saveMessage(env, 42, i, 7, "user", `msg ${i}`, "User");
     }
 
-    expect(queryTestDb(env, "SELECT COUNT(*) AS n FROM messages")[0]).toEqual({ n: 500 });
-    expect(queryTestDb(env, "SELECT MIN(message_id) AS m FROM messages")[0]).toEqual({ m: 525 });
+    expect(queryTestDb(env, "SELECT COUNT(*) AS n FROM messages")[0]).toEqual({ n: 2000 });
+    expect(queryTestDb(env, "SELECT MIN(message_id) AS m FROM messages")[0]).toEqual({ m: 49 });
   });
 
   it("returns the last N messages per author in chronological order", async () => {
@@ -117,5 +117,18 @@ describe("history retention", () => {
 
     const rows = await getRecentMessages(env, 42, 10);
     expect(rows.map((r) => r.text)).toEqual(["первое", "второе"]);
+  });
+
+  it("builds one chronological context across users and bot replies", async () => {
+    const env = createTestEnv();
+    await saveMessage(env, 42, 1, 7, "a", "от A", "A");
+    await saveMessage(env, 42, 2, 8, "b", "от B", "B");
+    await saveMessage(env, 42, 3, 999, "bot", "ответ бота", "Бот", "assistant");
+    await saveMessage(env, 42, 4, 7, "a", "ещё A", "A");
+
+    const rows = await getRecentChatContext(env, 42, 10, 12000);
+
+    expect(rows.map((r) => r.text)).toEqual(["от A", "от B", "ответ бота", "ещё A"]);
+    expect(rows[2].role).toBe("assistant");
   });
 });

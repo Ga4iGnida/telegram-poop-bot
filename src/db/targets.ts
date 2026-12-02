@@ -154,7 +154,7 @@ export async function setProfileTriggers(env: Env, username: string, triggers: s
 }
 
 /** How many recent messages are kept per chat; older rows are pruned on the 64th message. */
-export const HISTORY_PER_CHAT = 500;
+export const HISTORY_PER_CHAT = 2000;
 
 export interface ChatMessageRow {
   message_id: number;
@@ -162,6 +162,7 @@ export interface ChatMessageRow {
   username: string | null;
   display_name: string | null;
   text: string | null;
+  role: "user" | "assistant";
   created_at: string;
 }
 
@@ -173,16 +174,18 @@ export async function saveMessage(
   username: string | null,
   text = "",
   displayName = "",
+  role: "user" | "assistant" = "user",
 ): Promise<void> {
   await run(
     env,
-    "INSERT OR IGNORE INTO messages (chat_id, message_id, user_id, username, text, display_name) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT OR IGNORE INTO messages (chat_id, message_id, user_id, username, text, display_name, role) VALUES (?, ?, ?, ?, ?, ?, ?)",
     chatId,
     messageId,
     userId,
     (username || "").toLowerCase(),
     (text || "").slice(0, 2000),
     (displayName || "").slice(0, 128),
+    role,
   );
   // Amortized retention: one DELETE per 64 messages per chat.
   if (messageId % 64 === 0) {
@@ -202,12 +205,42 @@ export async function getRecentMessages(env: Env, chatId: number, limit = 30): P
   const lim = Math.max(1, Math.min(200, Math.trunc(limit)));
   const rows = await all<ChatMessageRow>(
     env,
-    "SELECT message_id, user_id, username, display_name, text, created_at FROM messages " +
+    "SELECT message_id, user_id, username, display_name, text, role, created_at FROM messages " +
       "WHERE chat_id = ? AND text IS NOT NULL AND text != '' ORDER BY message_id DESC LIMIT ?",
     chatId,
     lim,
   );
   return rows.reverse();
+}
+
+/**
+ * Chronological context across all chat participants, including the bot's own
+ * replies. Reads a bounded window and trims the oldest lines to a character budget.
+ */
+export async function getRecentChatContext(
+  env: Env,
+  chatId: number,
+  limit = 300,
+  charBudget = 48000,
+): Promise<ChatMessageRow[]> {
+  const lim = Math.max(1, Math.min(500, Math.trunc(limit)));
+  const rows = await all<ChatMessageRow>(
+    env,
+    "SELECT message_id, user_id, username, display_name, text, role, created_at FROM messages " +
+      "WHERE chat_id = ? AND text IS NOT NULL AND text != '' ORDER BY message_id DESC LIMIT ?",
+    chatId,
+    lim,
+  );
+  let total = 0;
+  const kept: ChatMessageRow[] = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]!;
+    const len = (row.text?.length ?? 0) + 48;
+    if (kept.length && total + len > charBudget) break;
+    total += len;
+    kept.push(row);
+  }
+  return kept.reverse();
 }
 
 /**
@@ -223,8 +256,8 @@ export async function getRecentMessagesPerUser(
   const per = Math.max(1, Math.min(100, Math.trunc(perUser)));
   const rows = await all<ChatMessageRow>(
     env,
-    `SELECT message_id, user_id, username, display_name, text, created_at FROM (
-       SELECT message_id, user_id, username, display_name, text, created_at,
+    `SELECT message_id, user_id, username, display_name, text, role, created_at FROM (
+       SELECT message_id, user_id, username, display_name, text, role, created_at,
               ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY message_id DESC) AS rn
        FROM messages
        WHERE chat_id = ? AND text IS NOT NULL AND text != ''
@@ -286,7 +319,7 @@ export async function getLastChatForUser(
 export async function getRecentChatUsers(env: Env, chatId: number, limit = 8): Promise<string[]> {
   const rows = await all<{ username: string }>(
     env,
-    "SELECT username FROM messages WHERE chat_id = ? AND username IS NOT NULL AND username != '' GROUP BY username ORDER BY MAX(message_id) DESC LIMIT ?",
+    "SELECT username FROM messages WHERE chat_id = ? AND username IS NOT NULL AND username != '' AND role = 'user' GROUP BY username ORDER BY MAX(message_id) DESC LIMIT ?",
     chatId,
     Math.max(1, Math.min(50, limit)),
   );
@@ -349,7 +382,7 @@ export async function getChatMemberCandidates(env: Env, chatId: number): Promise
   }
   const msgRows = await all<{ user_id: number; username: string | null }>(
     env,
-    "SELECT user_id, username FROM messages WHERE chat_id = ? AND user_id IS NOT NULL ORDER BY message_id DESC LIMIT 1000",
+    "SELECT user_id, username FROM messages WHERE chat_id = ? AND user_id IS NOT NULL AND role = 'user' ORDER BY message_id DESC LIMIT 1000",
     chatId,
   );
   for (const r of msgRows) {

@@ -828,9 +828,24 @@ function configure(bot: Bot<BotCtx>): void {
       messageId: msg.message_id,
     });
     if (reply) {
-      await ctx
+      const sent = await ctx
         .reply(escapeHtml(reply), { reply_to_message_id: msg.message_id, link_preview_options: { is_disabled: true } })
-        .catch((err) => console.error("ai reply", err));
+        .catch((err) => {
+          console.error("ai reply", err);
+          return null;
+        });
+      if (sent) {
+        await saveMessage(
+          ctx.env,
+          msg.chat.id,
+          sent.message_id,
+          me.id,
+          me.username || "",
+          reply,
+          "Бот",
+          "assistant",
+        ).catch((err) => console.error("save bot reply", err));
+      }
     }
     return true;
   }

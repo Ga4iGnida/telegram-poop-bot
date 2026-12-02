@@ -19,7 +19,7 @@ export async function getChatPeople(env: Env, chatId: number, limit = 20): Promi
     "SELECT m.user_id, m.display_name, m.username, m.message_id AS last_id " +
       "FROM messages m JOIN (" +
       "  SELECT user_id, MAX(message_id) AS last_id FROM messages " +
-      "  WHERE chat_id = ? AND user_id IS NOT NULL GROUP BY user_id" +
+      "  WHERE chat_id = ? AND user_id IS NOT NULL AND role = 'user' GROUP BY user_id" +
       ") t ON t.user_id = m.user_id AND t.last_id = m.message_id " +
       "WHERE m.chat_id = ? ORDER BY m.message_id DESC LIMIT ?",
     chatId,
