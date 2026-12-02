@@ -7,6 +7,7 @@
 # AI_FALLBACK_KEY=...
 # AI_RELAY_SECRET=...
 # AI_FALLBACK_MODEL=auto
+# AI_FALLBACK_TRANSCRIBE_MODEL=auto
 #
 # Non-secret values live in wrangler.jsonc [vars]:
 # PUBLIC_URL, GAME_SHORT_NAME, BOT_USERNAME.

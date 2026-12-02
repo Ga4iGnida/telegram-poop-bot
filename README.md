@@ -137,7 +137,8 @@ npm run webhook:info
 | `BOT_USERNAME` | `wrangler.jsonc` | username бота (кэш) |
 | `AI_FALLBACK_URL` | secret | OpenAI-совместимый резервный endpoint, обычно `https://.../v1` |
 | `AI_FALLBACK_KEY` | secret | ключ FreeLLMAPI для резервного endpoint |
-| `AI_FALLBACK_MODEL` | secret, optional | модель резерва, по умолчанию `auto` |
+| `AI_FALLBACK_MODEL` | secret, optional | модель резерва для чата, по умолчанию `auto` |
+| `AI_FALLBACK_TRANSCRIBE_MODEL` | secret, optional | модель резерва для голоса, по умолчанию `auto` |
 | `AI_RELAY_SECRET` | secret | общий секрет с локальным прокси (`x-relay-secret`) |
 
 ---
@@ -158,8 +159,9 @@ Worker -> https://<pc>.<tailnet>.ts.net/v1/chat/completions
 
 ### 1. Локальный прокси
 
-FreeLLMAPI оставь на `127.0.0.1:31415`. Прокси пускает только `/v1` и
-проверяет секрет, поэтому dashboard наружу не попадает.
+FreeLLMAPI оставь на `127.0.0.1:31415`. Прокси пускает только
+`/v1/chat/completions`, `/v1/audio/transcriptions` и `/v1/models`, проверяет
+секрет, поэтому dashboard наружу не попадает.
 
 ```powershell
 $env:RELAY_SECRET = "<32+ случайных символов>"
@@ -208,7 +210,33 @@ Worker отправляет явный `Content-Length`: без него POST ч
 ```
 
 После `npm run deploy` бот сначала идёт в Workers AI, а при `429`/ошибке —
-в FreeLLMAPI. Если оба недоступны, раз в 10 минут отправляется уведомление.
+в FreeLLMAPI. Текст идёт в `/v1/chat/completions`, голосовые и видеокружки —
+в `/v1/audio/transcriptions`. Если оба недоступны, раз в 10 минут
+отправляется уведомление.
+
+### 4. Автозапуск как служба Windows
+
+Прокси должен работать постоянно. На этой машине он установлен как служба
+`FreeLLMAPIProxy` (Automatic, LocalSystem), а не через папку Startup:
+
+```powershell
+Get-Service FreeLLMAPIProxy
+sc.exe qc FreeLLMAPIProxy
+Get-Content C:\ProgramData\FreeLLMAPIProxy\service.log -Tail 30
+Get-Content C:\ProgramData\FreeLLMAPIProxy\proxy.log -Tail 30
+```
+
+Служба запускает `C:\ProgramData\FreeLLMAPIProxy\start-proxy.ps1`; скрипт
+поднимает Node-прокси и перезапускает его при падении. Для остановки/удаления:
+
+```powershell
+Stop-Service FreeLLMAPIProxy
+sc.exe delete FreeLLMAPIProxy
+```
+
+FreeLLMAPI — GUI-приложение, оно по-прежнему запускается из папки Startup
+(`FreeLLMAPI.vbs`). Служба поднимается при загрузке, но FreeLLMAPI станет
+доступен только после входа пользователя в Windows.
 
 Важно:
 

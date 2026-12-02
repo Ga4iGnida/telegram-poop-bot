@@ -12,4 +12,5 @@ BOT_USERNAME=your_bot_username
 # AI_FALLBACK_URL=https://<machine>.<tailnet>.ts.net/v1
 # AI_FALLBACK_KEY=freellmapi-...
 # AI_FALLBACK_MODEL=auto
+# AI_FALLBACK_TRANSCRIBE_MODEL=auto
 # AI_RELAY_SECRET=change_me_to_a_long_random_string
