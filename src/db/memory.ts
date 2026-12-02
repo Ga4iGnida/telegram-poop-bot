@@ -113,7 +113,7 @@ export async function getBacklogChatIds(
      WHERE m.text IS NOT NULL AND m.text != ''
        AND m.message_id > COALESCE(mem.covered_message_id, 0)
      GROUP BY m.chat_id
-     HAVING COUNT(*) > ?
+     HAVING COUNT(*) >= ?
      ORDER BY MAX(m.message_id) DESC
      LIMIT ?`,
     threshold,
