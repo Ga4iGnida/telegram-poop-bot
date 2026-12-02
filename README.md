@@ -180,15 +180,18 @@ curl http://127.0.0.1:31416/v1/models `
 
 1. Установи Tailscale и войди в бесплатный личный аккаунт.
 2. В admin console включи HTTPS certificates для tailnet.
-3. Опубликуй только прокси:
+3. Опубликуй только прокси. Используй TLS-terminated TCP, а не HTTP reverse
+proxy: в HTTP-режиме Funnel ненадёжно пропускает POST с телом запроса, и
+Cloudflare Worker получает timeout.
 
 ```powershell
-tailscale funnel --bg 31416
+tailscale funnel --bg --tls-terminated-tcp=443 tcp://127.0.0.1:31416
 tailscale funnel status
 ```
 
 Получишь стабильный `https://<machine>.<tailnet>.ts.net`. Проверь с телефона
 по мобильному интернету, что `/v1/models` отвечает, а `/` отдаёт `404`.
+Worker отправляет явный `Content-Length`: без него POST через Funnel зависает.
 
 ### 3. Секреты Worker'а
 
