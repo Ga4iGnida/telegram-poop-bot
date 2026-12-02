@@ -181,6 +181,23 @@ describe("AI answers and action authorization", () => {
     expect(system).toContain("оскорбляй");
   });
 
+  it("feeds the rolling chat memory into the system prompt", async () => {
+    await setup(json({ reply: "ок", action: null }));
+
+    env.__db.exec(
+      "INSERT INTO ai_chat_memory (chat_id, summary, covered_message_id) VALUES (-100777, 'обсуждали переезд и шашлыки', 10)",
+    );
+    await send(mention("@test_bot что было раньше?"));
+
+    const payload = aiRun.mock.calls[0][1];
+    const system = payload.messages
+      .filter((m: any) => m.role === "system")
+      .map((m: any) => m.content)
+      .join("\n");
+    expect(system).toContain("Долговременная память");
+    expect(system).toContain("обсуждали переезд");
+  });
+
   it("lets the owner remember a fact about a participant", async () => {
     await setup(
       json({ reply: "", action: { name: "remember", about: "Лиза", note: "любит пиво" } }),

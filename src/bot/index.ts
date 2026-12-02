@@ -26,6 +26,7 @@ import { MAX_PENDING_PER_CHAT, createScheduledTask, deleteScheduledTask, listSch
 import { formatDelay, parseDelay } from "../lib/time";
 import { findChatPerson, getChatPeople, getPersonNotes, setPersonNote } from "../db/people";
 import { answerWithAi } from "../ai/brain";
+import { compactChatMemory } from "../ai/memory";
 import { transcribeTelegramAudio } from "../ai/transcribe";
 
 export type BotCtx = Context & { env: Env; runtimeCtx: ExecutionContext };
@@ -845,6 +846,7 @@ function configure(bot: Bot<BotCtx>): void {
           "Бот",
           "assistant",
         ).catch((err) => console.error("save bot reply", err));
+        ctx.runtimeCtx.waitUntil(compactChatMemory(ctx.env, msg.chat.id));
       }
     }
     return true;
