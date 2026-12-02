@@ -397,4 +397,15 @@ describe("AI answers and action authorization", () => {
     const reply = tgCalls.find((c) => c.method === "sendMessage");
     expect(String(reply?.body.text)).toContain("не расслышал");
   });
+
+  it("reports an exhausted daily AI quota instead of staying silent", async () => {
+    await setup(null, {}, async () => {
+      throw new Error("AiError: you have used up your daily free allocation of 10,000 neurons");
+    });
+
+    await send(mention("@test_bot ты тут?"));
+
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("дневной лимит");
+  });
 });

@@ -14,6 +14,20 @@ const HISTORY_CHARS = 12000;
 const MAX_POINTS = 999999;
 const COOLDOWN_MS = 3000;
 const lastCallAt = new Map<number, number>();
+const lastQuotaNoticeAt = new Map<number, number>();
+let aiUnavailableUntil = 0;
+
+function isQuotaError(err: unknown): boolean {
+  const e = err as { message?: unknown; code?: unknown } | null;
+  const text = `${String(err)} ${String(e?.message ?? "")} ${String(e?.code ?? "")}`.toLowerCase();
+  return text.includes("daily free allocation") || text.includes("neurons") || text.includes("too many requests") || text.includes("429");
+}
+
+function nextUtcMidnightMs(): number {
+  const d = new Date();
+  d.setUTCHours(24, 0, 0, 0);
+  return d.getTime();
+}
 
 // The model may only act on explicit wording; this is the cheap guard against
 // "привет" accidentally scheduling a reminder.
@@ -166,6 +180,7 @@ function needsFix(text: string, isOwner: boolean): boolean {
 }
 
 async function askModel(env: Env, messages: Array<{ role: string; content: string }>): Promise<AiResponse | null> {
+  if (Date.now() < aiUnavailableUntil) return null;
   try {
     return (await env.AI.run(env.AI_MODEL || DEFAULT_AI_MODEL, {
       messages,
@@ -174,6 +189,7 @@ async function askModel(env: Env, messages: Array<{ role: string; content: strin
       temperature: 0.6,
     })) as unknown as AiResponse;
   } catch (err) {
+    if (isQuotaError(err)) aiUnavailableUntil = nextUtcMidnightMs();
     console.error("ai: inference failed", err);
     return null;
   }
@@ -302,7 +318,14 @@ export async function answerWithAi(env: Env, req: AiRequest): Promise<string | n
   ];
 
   const res = await askModel(env, messages);
-  if (!res) return null;
+  if (!res) {
+    if (aiUnavailableUntil > now && now - (lastQuotaNoticeAt.get(req.chatId) ?? 0) > 10 * 60 * 1000) {
+      if (lastQuotaNoticeAt.size > 500) lastQuotaNoticeAt.clear();
+      lastQuotaNoticeAt.set(req.chatId, now);
+      return "ИИ временно недоступен: закончился дневной лимит запросов. Попробую снова после сброса лимита.";
+    }
+    return null;
+  }
 
   const parsed = toReply(res);
   // The model ignored the JSON contract: still better to send its text than to stay silent.
