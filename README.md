@@ -135,6 +135,88 @@ npm run webhook:info
 | `GAME_URL` | `wrangler.jsonc` | адрес отдельного Worker'а игры |
 | `GAME_SHORT_NAME` | `wrangler.jsonc` | short name игры из BotFather |
 | `BOT_USERNAME` | `wrangler.jsonc` | username бота (кэш) |
+| `AI_FALLBACK_URL` | secret | OpenAI-совместимый резервный endpoint, обычно `https://.../v1` |
+| `AI_FALLBACK_KEY` | secret | ключ FreeLLMAPI для резервного endpoint |
+| `AI_FALLBACK_MODEL` | secret, optional | модель резерва, по умолчанию `auto` |
+| `AI_RELAY_SECRET` | secret | общий секрет с локальным прокси (`x-relay-secret`) |
+
+---
+
+## AI fallback: FreeLLMAPI через Tailscale Funnel
+
+Когда Workers AI исчерпывает дневную квоту, бот пробует
+OpenAI-совместимый `/v1/chat/completions`. Локальный FreeLLMAPI нельзя
+подключить напрямую: Worker не видит `127.0.0.1`.
+
+Схема:
+
+```text
+Worker -> https://<pc>.<tailnet>.ts.net/v1/chat/completions
+       -> локальный прокси 127.0.0.1:31416
+       -> FreeLLMAPI 127.0.0.1:31415
+```
+
+### 1. Локальный прокси
+
+FreeLLMAPI оставь на `127.0.0.1:31415`. Прокси пускает только `/v1` и
+проверяет секрет, поэтому dashboard наружу не попадает.
+
+```powershell
+$env:RELAY_SECRET = "<32+ случайных символов>"
+$env:TARGET = "http://127.0.0.1:31415"
+node scripts/freellmapi-proxy.mjs
+```
+
+Проверка локально:
+
+```powershell
+curl http://127.0.0.1:31416/                                  # 404
+curl http://127.0.0.1:31416/v1/models `
+  -H "x-relay-secret: <RELAY_SECRET>" `
+  -H "Authorization: Bearer <FREELLMAPI_KEY>"
+```
+
+### 2. Tailscale Funnel
+
+1. Установи Tailscale и войди в бесплатный личный аккаунт.
+2. В admin console включи HTTPS certificates для tailnet.
+3. Опубликуй только прокси:
+
+```powershell
+tailscale funnel --bg 31416
+tailscale funnel status
+```
+
+Получишь стабильный `https://<machine>.<tailnet>.ts.net`. Проверь с телефона
+по мобильному интернету, что `/v1/models` отвечает, а `/` отдаёт `404`.
+
+### 3. Секреты Worker'а
+
+```powershell
+.\node_modules\.bin\wrangler secret put AI_FALLBACK_URL
+# https://<machine>.<tailnet>.ts.net/v1
+.\node_modules\.bin\wrangler secret put AI_FALLBACK_KEY
+# ключ FreeLLMAPI
+.\node_modules\.bin\wrangler secret put AI_RELAY_SECRET
+# тот же RELAY_SECRET, что у прокси
+# опционально:
+.\node_modules\.bin\wrangler secret put AI_FALLBACK_MODEL
+# auto
+```
+
+После `npm run deploy` бот сначала идёт в Workers AI, а при `429`/ошибке —
+в FreeLLMAPI. Если оба недоступны, раз в 10 минут отправляется уведомление.
+
+Важно:
+
+- ПК должен быть включён; при выключенном FreeLLMAPI fallback не работает.
+- Tailscale Funnel публичный: защита — `AI_RELAY_SECRET` + ключ FreeLLMAPI.
+  Не публикуй порт `31415` напрямую.
+- FreeLLMAPI всё равно отправляет промпты в выбранные тобой бесплатные
+  LLM-провайдеры. Для чувствительных данных используй локальный Ollama или
+  не отправляй их в AI.
+- ngrok/localhost.run завершают TLS у себя и видят трафик в открытом виде;
+  для приватных чатов их лучше не использовать.
 
 ---
 
@@ -231,7 +313,7 @@ src/
   game/data/config.json
   lib/              # токены, Telegram API
 migrations/0001_init.sql
-scripts/            # dump_game_data.py, export_to_d1.py, webhook.mjs
+scripts/            # dump_game_data.py, export_to_d1.py, webhook.mjs, freellmapi-proxy.mjs
 tests/              # vitest + node:sqlite (D1-совместимый шим)
 ```
 

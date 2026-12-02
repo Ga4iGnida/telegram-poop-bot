@@ -179,20 +179,81 @@ function needsFix(text: string, isOwner: boolean): boolean {
   return RUDE_TO_OWNER.test(text) || TITLE_INSULT.test(text);
 }
 
-async function askModel(env: Env, messages: Array<{ role: string; content: string }>): Promise<AiResponse | null> {
-  if (Date.now() < aiUnavailableUntil) return null;
+const FALLBACK_TIMEOUT_MS = 25_000;
+
+function fallbackEndpoint(env: Env): string | null {
+  const raw = env.AI_FALLBACK_URL?.trim();
+  if (!raw) return null;
   try {
-    return (await env.AI.run(env.AI_MODEL || DEFAULT_AI_MODEL, {
-      messages,
-      response_format: { type: "json_schema", json_schema: REPLY_SCHEMA },
-      max_tokens: 400,
-      temperature: 0.6,
-    })) as unknown as AiResponse;
-  } catch (err) {
-    if (isQuotaError(err)) aiUnavailableUntil = nextUtcMidnightMs();
-    console.error("ai: inference failed", err);
+    const url = new URL(raw);
+    // A public HTTP endpoint would expose the FreeLLMAPI key in transit.
+    if (url.protocol !== "https:") {
+      console.error("ai: fallback URL must use https");
+      return null;
+    }
+    if (!/\/chat\/completions$/i.test(url.pathname)) {
+      url.pathname = `${url.pathname.replace(/\/+$/, "")}/chat/completions`;
+    }
+    return url.toString();
+  } catch {
+    console.error("ai: invalid fallback URL");
     return null;
   }
+}
+
+/** OpenAI-compatible fallback, used when Workers AI is out of quota or unavailable. */
+async function askFallback(env: Env, messages: Array<{ role: string; content: string }>): Promise<AiResponse | null> {
+  const endpoint = fallbackEndpoint(env);
+  const key = env.AI_FALLBACK_KEY?.trim();
+  if (!endpoint || !key) return null;
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${key}`,
+        ...(env.AI_RELAY_SECRET ? { "x-relay-secret": env.AI_RELAY_SECRET } : {}),
+      },
+      body: JSON.stringify({
+        model: env.AI_FALLBACK_MODEL?.trim() || "auto",
+        messages,
+        max_tokens: 400,
+        temperature: 0.6,
+      }),
+      signal: AbortSignal.timeout(FALLBACK_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => "")).slice(0, 200);
+      console.error("ai: fallback HTTP", res.status, detail);
+      return null;
+    }
+    const data = (await res.json()) as { choices?: Array<{ message?: { content?: unknown } }> };
+    const content = data.choices?.[0]?.message?.content;
+    const text = typeof content === "string" ? content.trim() : "";
+    return text ? { response: text } : null;
+  } catch (err) {
+    console.error("ai: fallback failed", err);
+    return null;
+  }
+}
+
+async function askModel(env: Env, messages: Array<{ role: string; content: string }>): Promise<AiResponse | null> {
+  if (env.AI && Date.now() >= aiUnavailableUntil) {
+    try {
+      const res = (await env.AI.run(env.AI_MODEL || DEFAULT_AI_MODEL, {
+        messages,
+        response_format: { type: "json_schema", json_schema: REPLY_SCHEMA },
+        max_tokens: 400,
+        temperature: 0.6,
+      })) as unknown as AiResponse;
+      if (res?.response != null) return res;
+      console.error("ai: Workers AI returned an empty response");
+    } catch (err) {
+      if (isQuotaError(err)) aiUnavailableUntil = nextUtcMidnightMs();
+      console.error("ai: inference failed", err);
+    }
+  }
+  return askFallback(env, messages);
 }
 
 function toReply(res: AiResponse): { reply: string; action: AiAction | null } | null {
@@ -292,7 +353,7 @@ async function buildRoster(env: Env, chatId: number): Promise<string> {
 
 /** Answers a mention/reply/DM with Workers AI. Returns null when there is nothing to say. */
 export async function answerWithAi(env: Env, req: AiRequest): Promise<string | null> {
-  if (!env.AI) return null;
+  if (!env.AI && !env.AI_FALLBACK_URL) return null;
   if (NSFW_ASK.test(req.text)) {
     return NSFW_JOKES[Math.floor(Math.random() * NSFW_JOKES.length)] ?? NSFW_JOKES[0]!;
   }
@@ -319,10 +380,13 @@ export async function answerWithAi(env: Env, req: AiRequest): Promise<string | n
 
   const res = await askModel(env, messages);
   if (!res) {
-    if (aiUnavailableUntil > now && now - (lastQuotaNoticeAt.get(req.chatId) ?? 0) > 10 * 60 * 1000) {
+    const quotaExhausted = aiUnavailableUntil > now;
+    if ((quotaExhausted || env.AI_FALLBACK_URL) && now - (lastQuotaNoticeAt.get(req.chatId) ?? 0) > 10 * 60 * 1000) {
       if (lastQuotaNoticeAt.size > 500) lastQuotaNoticeAt.clear();
       lastQuotaNoticeAt.set(req.chatId, now);
-      return "ИИ временно недоступен: закончился дневной лимит запросов. Попробую снова после сброса лимита.";
+      return quotaExhausted
+        ? "ИИ временно недоступен: закончился дневной лимит запросов. Попробую снова после сброса лимита."
+        : "ИИ временно недоступен: резервная модель не ответила. Попробую позже.";
     }
     return null;
   }

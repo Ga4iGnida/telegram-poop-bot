@@ -7,3 +7,9 @@ PUBLIC_URL=http://127.0.0.1:8787
 GAME_URL=http://127.0.0.1:8788
 GAME_SHORT_NAME=tanya_vs_ex
 BOT_USERNAME=your_bot_username
+
+# Optional: OpenAI-compatible fallback (FreeLLMAPI through Tailscale Funnel).
+# AI_FALLBACK_URL=https://<machine>.<tailnet>.ts.net/v1
+# AI_FALLBACK_KEY=freellmapi-...
+# AI_FALLBACK_MODEL=auto
+# AI_RELAY_SECRET=change_me_to_a_long_random_string

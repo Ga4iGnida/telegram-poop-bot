@@ -1,11 +1,20 @@
 export interface Env {
   DB: D1Database;
-  AI: Ai;
+  /** Optional when AI_FALLBACK_URL is configured. */
+  AI?: Ai;
 
   BOT_TOKEN: string;
   WEBHOOK_SECRET: string;
   /** Workers AI model id; override if the default is retired. */
   AI_MODEL?: string;
+
+  /** OpenAI-compatible fallback endpoint, e.g. https://host/v1 (the worker appends /chat/completions). */
+  AI_FALLBACK_URL?: string;
+  AI_FALLBACK_KEY?: string;
+  /** Model id for the fallback gateway. Default: auto. */
+  AI_FALLBACK_MODEL?: string;
+  /** Optional shared secret sent to the local FreeLLMAPI proxy as x-relay-secret. */
+  AI_RELAY_SECRET?: string;
 
   ADMIN_ID?: string;
   ADMIN_USERNAME?: string;

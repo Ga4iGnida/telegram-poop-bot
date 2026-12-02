@@ -7,11 +7,23 @@ const ctx = {
 } as unknown as ExecutionContext;
 
 const tgCalls: Array<{ method: string; body: any }> = [];
+const fallbackCalls: Array<{ url: string; init?: RequestInit }> = [];
 
 function mockTelegram(): void {
   tgCalls.length = 0;
+  fallbackCalls.length = 0;
   vi.stubGlobal("fetch", vi.fn(async (input: any, init?: RequestInit) => {
-    const method = String(input).split("/").pop() || "";
+    const url = String(input);
+    if (url.startsWith("https://fallback.test/")) {
+      fallbackCalls.push({ url, init });
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({ reply: "резерв ответил", action: null }) } }],
+      }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    const method = url.split("/").pop() || "";
     let body: any = {};
     try { body = JSON.parse(String(init?.body || "{}")); } catch { /* ignore */ }
     tgCalls.push({ method, body });
@@ -407,5 +419,47 @@ describe("AI answers and action authorization", () => {
 
     const reply = tgCalls.find((c) => c.method === "sendMessage");
     expect(String(reply?.body.text)).toContain("дневной лимит");
+  });
+
+  it("falls back to the OpenAI-compatible gateway when Workers AI is out of quota", async () => {
+    await setup(
+      null,
+      {
+        AI_FALLBACK_URL: "https://fallback.test/v1",
+        AI_FALLBACK_KEY: "fallback-key",
+        AI_RELAY_SECRET: "relay-secret",
+      },
+      async () => {
+        throw new Error("AiError: you have used up your daily free allocation of 10,000 neurons");
+      },
+    );
+
+    await send(mention("@test_bot ты тут?"));
+
+    expect(fallbackCalls).toHaveLength(1);
+    expect(fallbackCalls[0]?.url).toBe("https://fallback.test/v1/chat/completions");
+    const headers = fallbackCalls[0]?.init?.headers as Record<string, string>;
+    expect(headers.authorization).toBe("Bearer fallback-key");
+    expect(headers["x-relay-secret"]).toBe("relay-secret");
+    const body = JSON.parse(String(fallbackCalls[0]?.init?.body));
+    expect(body.model).toBe("auto");
+    expect(body.messages.length).toBeGreaterThan(0);
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("резерв ответил");
+  });
+
+  it("uses the fallback when the Workers AI binding is absent", async () => {
+    await setup(null, {
+      AI: undefined,
+      AI_FALLBACK_URL: "https://fallback.test/api/v1/chat/completions",
+      AI_FALLBACK_KEY: "fallback-key",
+    });
+
+    await send(mention("@test_bot ты тут?"));
+
+    expect(fallbackCalls).toHaveLength(1);
+    expect(fallbackCalls[0]?.url).toBe("https://fallback.test/api/v1/chat/completions");
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("резерв ответил");
   });
 });
