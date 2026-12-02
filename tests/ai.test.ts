@@ -504,7 +504,7 @@ describe("AI answers and action authorization", () => {
         throw new Error("AiError: you have used up your daily free allocation of 10,000 neurons");
       },
     );
-    fallbackReply = "We need to respond as Gachignida to the user in the chat.";
+    fallbackReply = "We need to respond as «Гачигнида» to the user. Лиза is a participant.";
     fallbackRaw = true;
 
     await send(mention("@test_bot ты тут?"));

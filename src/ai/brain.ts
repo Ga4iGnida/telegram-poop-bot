@@ -224,7 +224,8 @@ async function askFallback(env: Env, messages: Array<{ role: string; content: st
     for (const text of parts) {
       if (parseReply(text)) return { response: text };
     }
-    const text = parts.find((part) => /[А-Яа-яЁё]/.test(part) && !/^\s*(we need|the user|we should)/i.test(part));
+    const reasoningPrefix = /^\s*(we need|we should|the user|let'?s|i need|we must|we can|we'll|the question|to answer|first,|looking at)\b/i;
+    const text = parts.find((part) => /[А-Яа-яЁё]/.test(part) && !reasoningPrefix.test(part));
     return text ? { response: text } : null;
   } catch (err) {
     console.error("ai: fallback failed", err);
