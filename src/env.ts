@@ -13,6 +13,8 @@ export interface Env {
   AI_FALLBACK_KEY?: string;
   /** Model id for the fallback gateway. Default: auto. */
   AI_FALLBACK_MODEL?: string;
+  /** Transcription model id for the fallback gateway. Default: auto. */
+  AI_FALLBACK_TRANSCRIBE_MODEL?: string;
   /** Optional shared secret sent to the local FreeLLMAPI proxy as x-relay-secret. */
   AI_RELAY_SECRET?: string;
 

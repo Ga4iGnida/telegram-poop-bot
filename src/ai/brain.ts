@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { fallbackEndpoint, fallbackHeaders, fallbackModel } from "./fallback";
 import { nowSec } from "../db/client";
 import { findChatPerson, getChatPeople, getPersonNotes, setPersonNote } from "../db/people";
 import { adminSetPlayerPoints, findPlayerByName } from "../db/scores";
@@ -181,47 +182,25 @@ function needsFix(text: string, isOwner: boolean): boolean {
 
 const FALLBACK_TIMEOUT_MS = 45_000;
 
-function fallbackEndpoint(env: Env): string | null {
-  const raw = env.AI_FALLBACK_URL?.trim();
-  if (!raw) return null;
-  try {
-    const url = new URL(raw);
-    // A public HTTP endpoint would expose the FreeLLMAPI key in transit.
-    if (url.protocol !== "https:") {
-      console.error("ai: fallback URL must use https");
-      return null;
-    }
-    const path = url.pathname.replace(/\/+$/, "");
-    url.pathname = /\/chat\/completions$/i.test(path) ? path : `${path}/chat/completions`;
-    return url.toString();
-  } catch {
-    console.error("ai: invalid fallback URL");
-    return null;
-  }
-}
-
 /** OpenAI-compatible fallback, used when Workers AI is out of quota or unavailable. */
 async function askFallback(env: Env, messages: Array<{ role: string; content: string }>): Promise<AiResponse | null> {
-  const endpoint = fallbackEndpoint(env);
-  const key = env.AI_FALLBACK_KEY?.trim();
-  if (!endpoint || !key) return null;
+  const endpoint = fallbackEndpoint(env, "chat/completions");
+  const headers = fallbackHeaders(env);
+  if (!endpoint || !headers) return null;
   const body = JSON.stringify({
-    model: env.AI_FALLBACK_MODEL?.trim() || "auto",
+    model: fallbackModel(env, "chat"),
     messages,
     max_tokens: 400,
     temperature: 0.6,
   });
+  headers["content-type"] = "application/json";
+  // Tailscale Funnel relays a chunked POST body unreliably; an explicit
+  // length keeps the request from hanging before it reaches the proxy.
+  headers["content-length"] = String(new TextEncoder().encode(body).length);
   try {
     const res = await fetch(endpoint, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        // Tailscale Funnel relays a chunked POST body unreliably; an explicit
-        // length keeps the request from hanging before it reaches the proxy.
-        "content-length": String(new TextEncoder().encode(body).length),
-        authorization: `Bearer ${key}`,
-        ...(env.AI_RELAY_SECRET ? { "x-relay-secret": env.AI_RELAY_SECRET } : {}),
-      },
+      headers,
       body,
       signal: AbortSignal.timeout(FALLBACK_TIMEOUT_MS),
     });

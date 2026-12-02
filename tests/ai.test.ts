@@ -16,9 +16,10 @@ function mockTelegram(): void {
     const url = String(input);
     if (url.startsWith("https://fallback.test/")) {
       fallbackCalls.push({ url, init });
-      return new Response(JSON.stringify({
-        choices: [{ message: { content: JSON.stringify({ reply: "резерв ответил", action: null }) } }],
-      }), {
+      const body = url.endsWith("/audio/transcriptions")
+        ? { text: "голос из резерва" }
+        : { choices: [{ message: { content: JSON.stringify({ reply: "резерв ответил", action: null }) } }] };
+      return new Response(JSON.stringify(body), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
@@ -387,6 +388,43 @@ describe("AI answers and action authorization", () => {
     expect(llamaPrompt).toContain("скажи что-нибудь умное");
     const reply = tgCalls.find((c) => c.method === "sendMessage");
     expect(String(reply?.body.text)).toContain("сам скажи");
+  });
+
+  it("transcribes a voice note through the fallback when Workers AI is out of quota", async () => {
+    await setup(
+      null,
+      {
+        AI_FALLBACK_URL: "https://fallback.test/v1",
+        AI_FALLBACK_KEY: "fallback-key",
+      },
+      async (model: string) => {
+        if (model.includes("whisper")) {
+          throw new Error("AiError: you have used up your daily free allocation of 10,000 neurons");
+        }
+        return { response: { reply: "принял", action: null } };
+      },
+    );
+
+    await send({
+      update_id: 7,
+      message: {
+        message_id: 505,
+        date: Math.floor(Date.now() / 1000),
+        chat: { id: 42, type: "private" },
+        from: { id: 42, is_bot: false, first_name: "Руслан" },
+        voice: { file_id: "voice-2", duration: 4, file_size: 1000 },
+      },
+    });
+
+    const audio = fallbackCalls.find((c) => c.url.endsWith("/audio/transcriptions"));
+    expect(audio).toBeTruthy();
+    const headers = audio?.init?.headers as Record<string, string>;
+    expect(String(headers["content-type"])).toContain("multipart/form-data");
+    expect(Number(headers["content-length"])).toBeGreaterThan(0);
+    const chat = aiRun.mock.calls.find(([model]) => !String(model).includes("whisper"));
+    expect(JSON.stringify(chat?.[1])).toContain("голос из резерва");
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("принял");
   });
 
   it("asks to repeat when a video note cannot be transcribed", async () => {
