@@ -1,8 +1,11 @@
 export interface Env {
   DB: D1Database;
+  AI: Ai;
 
   BOT_TOKEN: string;
   WEBHOOK_SECRET: string;
+  /** Workers AI model id; override if the default is retired. */
+  AI_MODEL?: string;
 
   ADMIN_ID?: string;
   ADMIN_USERNAME?: string;

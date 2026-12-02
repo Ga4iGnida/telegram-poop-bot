@@ -1,0 +1,39 @@
+import type { Env } from "./env";
+import { nowSec } from "./db/client";
+import {
+  dueScheduledTasks,
+  markScheduledTaskAttempt,
+  markScheduledTaskSent,
+  pruneScheduledTasks,
+} from "./db/tasks";
+import { TelegramApiError, tgApi } from "./lib/telegram";
+
+const MAX_ATTEMPTS = 3;
+const PRUNE_AFTER_SEC = 30 * 86400;
+
+/** Sends every due scheduled task. Runs from the per-minute Cron Trigger. */
+export async function runScheduledTasks(env: Env, now: number = nowSec()): Promise<{ sent: number; failed: number }> {
+  const tasks = await dueScheduledTasks(env, now);
+  let sent = 0;
+  let failed = 0;
+  for (const task of tasks) {
+    try {
+      await tgApi(env, "sendMessage", {
+        chat_id: task.chat_id,
+        text: `⏰ ${task.text}`,
+        ...(task.thread_id ? { message_thread_id: task.thread_id } : {}),
+        link_preview_options: { is_disabled: true },
+      });
+      await markScheduledTaskSent(env, task.id);
+      sent += 1;
+    } catch (err) {
+      // Rate limited: leave the task pending, the next tick retries it.
+      if (err instanceof TelegramApiError && err.retryAfter > 0) continue;
+      const failedNow = task.attempts + 1 >= MAX_ATTEMPTS;
+      await markScheduledTaskAttempt(env, task.id, failedNow);
+      if (failedNow) failed += 1;
+    }
+  }
+  await pruneScheduledTasks(env, now - PRUNE_AFTER_SEC).catch(() => undefined);
+  return { sent, failed };
+}

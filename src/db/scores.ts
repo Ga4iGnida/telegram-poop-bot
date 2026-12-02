@@ -352,6 +352,82 @@ export async function adminUpdatePlayerScore(
   return (await getPlayerGameStats(env, uid)) as AnyObj | null;
 }
 
+/** Sets the leaderboard score exactly; creates a row for chat members who never played. */
+export async function adminSetPlayerPoints(
+  env: Env,
+  player: { userId: number; username: string; displayName: string },
+  points: number,
+): Promise<GameStats | null> {
+  const uid = toInt(player.userId);
+  if (!uid) return null;
+  const score = Math.max(0, Math.min(999999, toInt(points)));
+  await run(
+    env,
+    `INSERT INTO game_scores (user_id, username, display_name, best_score, updated_at)
+     VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+     ON CONFLICT(user_id) DO UPDATE SET
+       username = excluded.username,
+       display_name = excluded.display_name,
+       best_score = excluded.best_score,
+       updated_at = CURRENT_TIMESTAMP`,
+    uid,
+    player.username.slice(0, 64),
+    player.displayName.slice(0, 120),
+    score,
+  );
+  return getPlayerGameStats(env, uid);
+}
+
+function normHandle(value: unknown): string {
+  return String(value ?? "").trim().replace(/^@+/, "").toLowerCase();
+}
+
+/**
+ * Resolves a human name to a player: leaderboard rows first, then chat members
+ * who never played. Case-insensitive in JS because SQLite lower() ignores Cyrillic.
+ */
+export async function findPlayerByName(
+  env: Env,
+  query: string,
+): Promise<{ userId: number; username: string; displayName: string } | null> {
+  const q = normHandle(query).slice(0, 64);
+  if (q.length < 2) return null;
+
+  const scores = await all<{ user_id: number; username: string | null; display_name: string | null }>(
+    env,
+    "SELECT user_id, username, display_name FROM game_scores",
+  );
+  const pick = (
+    rows: Array<{ user_id: number; username: string | null; display_name?: string | null; full_name?: string | null }>,
+  ) => {
+    const exact = rows.find((r) => normHandle(r.username) === q || normHandle(r.display_name) === q || normHandle(r.full_name) === q);
+    const loose = exact ?? rows.find((r) => normHandle(r.username).includes(q) || normHandle(r.display_name).includes(q) || normHandle(r.full_name).includes(q));
+    if (!loose) return null;
+    return {
+      userId: Number(loose.user_id),
+      username: String(loose.username || normHandle(query)),
+      displayName: String(loose.display_name || loose.full_name || loose.username || query),
+    };
+  };
+
+  const fromScores = pick(scores);
+  if (fromScores) return fromScores;
+
+  // Users who wrote in chats the bot sees but never played.
+  const chatters = await all<{ user_id: number; username: string | null; display_name: string | null }>(
+    env,
+    "SELECT user_id, MAX(username) AS username, MAX(display_name) AS display_name FROM messages WHERE user_id IS NOT NULL GROUP BY user_id",
+  );
+  const fromChatters = pick(chatters);
+  if (fromChatters) return fromChatters;
+
+  const members = await all<{ user_id: number; username: string | null; full_name: string | null }>(
+    env,
+    "SELECT user_id, MAX(username) AS username, MAX(full_name) AS full_name FROM chat_members WHERE is_bot = 0 GROUP BY user_id",
+  );
+  return pick(members);
+}
+
 export async function getGameAggregateStats(env: Env): Promise<AnyObj> {
   const r =
     (await first<Record<string, unknown>>(

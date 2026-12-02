@@ -153,21 +153,95 @@ export async function setProfileTriggers(env: Env, username: string, triggers: s
   await run(env, "UPDATE target_profiles SET triggers = ? WHERE username = ?", JSON.stringify(triggers), u);
 }
 
+/** How many recent messages are kept per chat; older rows are pruned on the 64th message. */
+export const HISTORY_PER_CHAT = 500;
+
+export interface ChatMessageRow {
+  message_id: number;
+  user_id: number | null;
+  username: string | null;
+  display_name: string | null;
+  text: string | null;
+  created_at: string;
+}
+
 export async function saveMessage(
   env: Env,
   chatId: number,
   messageId: number,
   userId: number,
   username: string | null,
+  text = "",
+  displayName = "",
 ): Promise<void> {
   await run(
     env,
-    "INSERT OR IGNORE INTO messages (chat_id, message_id, user_id, username) VALUES (?, ?, ?, ?)",
+    "INSERT OR IGNORE INTO messages (chat_id, message_id, user_id, username, text, display_name) VALUES (?, ?, ?, ?, ?, ?)",
     chatId,
     messageId,
     userId,
     (username || "").toLowerCase(),
+    (text || "").slice(0, 2000),
+    (displayName || "").slice(0, 128),
   );
+  // Amortized retention: one DELETE per 64 messages per chat.
+  if (messageId % 64 === 0) {
+    await run(
+      env,
+      "DELETE FROM messages WHERE chat_id = ? AND message_id <= (" +
+        "SELECT message_id FROM messages WHERE chat_id = ? ORDER BY message_id DESC LIMIT 1 OFFSET ?)",
+      chatId,
+      chatId,
+      HISTORY_PER_CHAT,
+    );
+  }
+}
+
+/** Oldest-first recent messages with text, for LLM context. */
+export async function getRecentMessages(env: Env, chatId: number, limit = 30): Promise<ChatMessageRow[]> {
+  const lim = Math.max(1, Math.min(200, Math.trunc(limit)));
+  const rows = await all<ChatMessageRow>(
+    env,
+    "SELECT message_id, user_id, username, display_name, text, created_at FROM messages " +
+      "WHERE chat_id = ? AND text IS NOT NULL AND text != '' ORDER BY message_id DESC LIMIT ?",
+    chatId,
+    lim,
+  );
+  return rows.reverse();
+}
+
+/**
+ * Last N messages per author (so the bot knows each participant), trimmed from
+ * the oldest end to a character budget so the prompt stays within the context window.
+ */
+export async function getRecentMessagesPerUser(
+  env: Env,
+  chatId: number,
+  perUser = 50,
+  charBudget = 12000,
+): Promise<ChatMessageRow[]> {
+  const per = Math.max(1, Math.min(100, Math.trunc(perUser)));
+  const rows = await all<ChatMessageRow>(
+    env,
+    `SELECT message_id, user_id, username, display_name, text, created_at FROM (
+       SELECT message_id, user_id, username, display_name, text, created_at,
+              ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY message_id DESC) AS rn
+       FROM messages
+       WHERE chat_id = ? AND text IS NOT NULL AND text != ''
+     ) WHERE rn <= ? ORDER BY message_id ASC`,
+    chatId,
+    per,
+  );
+  let total = 0;
+  const kept: ChatMessageRow[] = [];
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const row = rows[i]!;
+    const len = (row.text?.length ?? 0) + 32;
+    if (kept.length && total + len > charBudget) break;
+    total += len;
+    kept.push(row);
+  }
+  return kept.reverse();
 }
 
 export async function getUserMessages(

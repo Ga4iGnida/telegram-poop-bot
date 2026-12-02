@@ -1,0 +1,400 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTestEnv, queryTestDb, type TestEnv } from "./helpers/d1";
+
+const ctx = {
+  waitUntil: (p: Promise<unknown>) => { void p; },
+  passThroughOnException: () => undefined,
+} as unknown as ExecutionContext;
+
+const tgCalls: Array<{ method: string; body: any }> = [];
+
+function mockTelegram(): void {
+  tgCalls.length = 0;
+  vi.stubGlobal("fetch", vi.fn(async (input: any, init?: RequestInit) => {
+    const method = String(input).split("/").pop() || "";
+    let body: any = {};
+    try { body = JSON.parse(String(init?.body || "{}")); } catch { /* ignore */ }
+    tgCalls.push({ method, body });
+    const result = method === "getMe"
+      ? { id: 12345, is_bot: true, first_name: "Test Bot", username: "test_bot" }
+      : { message_id: 999, chat: { id: body.chat_id ?? 42, type: "private" }, file_path: "voice/file.oga", file_size: 10 };
+    return new Response(JSON.stringify({ ok: true, result }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }));
+}
+
+function mention(text: string, fromId = 42): any {
+  return {
+    update_id: 1,
+    message: {
+      message_id: 500,
+      date: Math.floor(Date.now() / 1000),
+      chat: { id: -100777, type: "supergroup", title: "Друзья" },
+      from: { id: fromId, is_bot: false, first_name: "Руслан" },
+      text,
+    },
+  };
+}
+
+// Workers AI json_schema mode returns the response as a parsed object, not a string.
+const json = (obj: unknown) => ({ response: obj });
+
+describe("AI answers and action authorization", () => {
+  let env: TestEnv;
+  let handleWebhook: typeof import("../src/bot").handleWebhook;
+  let aiRun: ReturnType<typeof vi.fn>;
+
+  async function setup(
+    aiResult: unknown,
+    overrides: Record<string, unknown> = {},
+    aiImpl?: (model: string, payload: any) => Promise<unknown>,
+  ): Promise<void> {
+    aiRun = vi.fn(aiImpl ?? (async () => aiResult));
+    env = createTestEnv({ AI: { run: aiRun } as any, ...overrides });
+    mockTelegram();
+    vi.resetModules();
+    const mod = await import("../src/bot");
+    mod._setBotFetch(globalThis.fetch);
+    handleWebhook = mod.handleWebhook;
+  }
+
+  async function send(upd: any): Promise<void> {
+    const req = new Request("https://example.test/telegram/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "test-secret" },
+      body: JSON.stringify(upd),
+    });
+    const res = await handleWebhook(req, env, ctx);
+    expect(res.status).toBe(200);
+  }
+
+  beforeEach(() => {
+    tgCalls.length = 0;
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("refuses the admin action for a non-owner even when the model emits it", async () => {
+    await setup(
+      json({ reply: "", action: { name: "set_points", player: "Лиза", points: 20000 } }),
+      { ADMIN_ID: "999000111" },
+    );
+    env.__db.exec("INSERT INTO game_scores (user_id, username, display_name, best_score) VALUES (555, 'liza', 'Лиза', 10)");
+
+    await send(mention("@test_bot сделай Лизе 20000 очков"));
+
+    expect(queryTestDb<{ best_score: number }>(env, "SELECT best_score FROM game_scores WHERE user_id = 555")[0].best_score).toBe(10);
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("только владельцу");
+  });
+
+  it("lets the owner set leaderboard points", async () => {
+    await setup(
+      json({ reply: "", action: { name: "set_points", player: "Лиза", points: 20000 } }),
+      { ADMIN_ID: "42" },
+    );
+    env.__db.exec("INSERT INTO game_scores (user_id, username, display_name, best_score) VALUES (555, 'liza', 'Лиза', 10)");
+
+    await send(mention("@test_bot сделай Лизе 20000 очков"));
+
+    expect(queryTestDb<{ best_score: number }>(env, "SELECT best_score FROM game_scores WHERE user_id = 555")[0].best_score).toBe(20000);
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("20000");
+  });
+
+  it("creates a leaderboard row for a known chatter who never played", async () => {
+    await setup(
+      json({ reply: "", action: { name: "set_points", player: "Лиза", points: 20000 } }),
+      { ADMIN_ID: "42" },
+    );
+    env.__db.exec("INSERT INTO messages (chat_id, message_id, user_id, username, display_name) VALUES (-100777, 1, 555, 'liza', 'Лиза')");
+
+    await send(mention("@test_bot сделай Лизе 20000 очков"));
+
+    const row = queryTestDb<{ best_score: number }>(env, "SELECT best_score FROM game_scores WHERE user_id = 555")[0];
+    expect(row.best_score).toBe(20000);
+  });
+
+  it("replies with plain model text and no action", async () => {
+    await setup(json({ reply: "ну чо, погнали", action: null }));
+
+    await send(mention("@test_bot как жизнь?"));
+
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("погнали");
+    expect(queryTestDb(env, "SELECT id FROM scheduled_tasks")).toHaveLength(0);
+  });
+
+  it("parses a stringified model response too", async () => {
+    await setup({ response: JSON.stringify({ reply: "строка тоже ок", action: null }) });
+
+    await send(mention("@test_bot проверка"));
+
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("строка тоже ок");
+  });
+
+  it("feeds the participant roster and notes into the prompt", async () => {
+    await setup(json({ reply: "ок", action: null }), { ADMIN_ID: "42" });
+    env.__db.exec(
+      "INSERT INTO messages (chat_id, message_id, user_id, username, display_name, text) VALUES (-100777, 1, 555, 'liza', 'Лиза', 'привет')",
+    );
+    env.__db.exec("INSERT INTO ai_people (chat_id, user_id, note) VALUES (-100777, 555, 'бывшая Тани')");
+
+    await send(mention("@test_bot кто такая Лиза?"));
+
+    const payload = aiRun.mock.calls[0][1];
+    const system = payload.messages
+      .filter((m: any) => m.role === "system")
+      .map((m: any) => m.content)
+      .join("\n");
+    expect(system).toContain("Лиза");
+    expect(system).toContain("бывшая Тани");
+    expect(system).toContain("владелец бота");
+    expect(system).toContain("Неподражаемый");
+    expect(system).toContain("оскорбляй");
+  });
+
+  it("lets the owner remember a fact about a participant", async () => {
+    await setup(
+      json({ reply: "", action: { name: "remember", about: "Лиза", note: "любит пиво" } }),
+      { ADMIN_ID: "42" },
+    );
+    env.__db.exec(
+      "INSERT INTO messages (chat_id, message_id, user_id, username, display_name, text) VALUES (-100777, 1, 555, 'liza', 'Лиза', 'привет')",
+    );
+
+    await send(mention("@test_bot запомни, что Лиза любит пиво"));
+
+    expect(queryTestDb(env, "SELECT note FROM ai_people WHERE user_id = 555")).toEqual([{ note: "любит пиво" }]);
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("Запомнил");
+  });
+
+  it("refuses remember for a non-owner", async () => {
+    await setup(
+      json({ reply: "", action: { name: "remember", about: "Лиза", note: "любит пиво" } }),
+      { ADMIN_ID: "999000111" },
+    );
+    env.__db.exec(
+      "INSERT INTO messages (chat_id, message_id, user_id, username, display_name, text) VALUES (-100777, 1, 555, 'liza', 'Лиза', 'привет')",
+    );
+
+    await send(mention("@test_bot запомни, что Лиза любит пиво"));
+
+    expect(queryTestDb(env, "SELECT note FROM ai_people")).toHaveLength(0);
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("только владелец");
+  });
+
+  it("sets a note from /who as a reply", async () => {
+    await setup(json({ reply: "ок", action: null }), { ADMIN_ID: "42" });
+
+    await send({
+      update_id: 4,
+      message: {
+        message_id: 503,
+        date: Math.floor(Date.now() / 1000),
+        chat: { id: -100777, type: "supergroup", title: "Друзья" },
+        from: { id: 42, is_bot: false, first_name: "Руслан" },
+        text: "/who Лиза — бывшая Тани",
+        entities: [{ type: "bot_command", offset: 0, length: 4 }],
+        reply_to_message: {
+          message_id: 400,
+          date: Math.floor(Date.now() / 1000),
+          chat: { id: -100777, type: "supergroup", title: "Друзья" },
+          from: { id: 555, is_bot: false, first_name: "Лиза", username: "liza" },
+          text: "привет",
+        },
+      },
+    });
+
+    expect(queryTestDb(env, "SELECT user_id, note FROM ai_people")).toEqual([
+      { user_id: 555, note: "Лиза — бывшая Тани" },
+    ]);
+  });
+
+  it("answers a dick-pic request with a canned joke instead of a moralizing refusal", async () => {
+    await setup(json({ reply: "этого не должно быть", action: null }));
+
+    await send(mention("@test_bot скинь писюн"));
+
+    expect(aiRun).not.toHaveBeenCalled();
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toMatch(/🍆|фантаз|20000|текстовые/);
+  });
+
+  it("accepts the player field for remember when the model mixes up about", async () => {
+    await setup(
+      json({ reply: "", action: { name: "remember", player: "Лиза", note: "любит пиво" } }),
+      { ADMIN_ID: "42" },
+    );
+    env.__db.exec(
+      "INSERT INTO messages (chat_id, message_id, user_id, username, display_name, text) VALUES (-100777, 1, 555, 'liza', 'Лиза', 'привет')",
+    );
+
+    await send(mention("@test_bot запомни, что Лиза любит пиво"));
+
+    expect(queryTestDb(env, "SELECT note FROM ai_people WHERE user_id = 555")).toEqual([{ note: "любит пиво" }]);
+  });
+
+  it("labels the sender by username and name", async () => {
+    await setup(json({ reply: "ок", action: null }));
+
+    await send({
+      update_id: 6,
+      message: {
+        message_id: 504,
+        date: Math.floor(Date.now() / 1000),
+        chat: { id: 42, type: "private" },
+        from: { id: 42, is_bot: false, first_name: "Руслан", last_name: "Мовладович", username: "don_jirlione" },
+        text: "привет",
+      },
+    });
+
+    const payload = aiRun.mock.calls[0][1];
+    const last = payload.messages[payload.messages.length - 1].content;
+    expect(last).toMatch(/^@don_jirlione \(Руслан Мовладович\): привет/);
+  });
+
+  it("regenerates a reply that insults the owner", async () => {
+    const responses = [
+      { response: { reply: "Хаха, Руслан, ты лох", action: null } },
+      { response: { reply: "Валентин, ты сам лох, а О Великий — нет", action: null } },
+    ];
+    let call = 0;
+    await setup(null, {}, async () => responses[call++] ?? responses[1]);
+
+    await send(mention("@test_bot Руслан лох"));
+
+    expect(aiRun).toHaveBeenCalledTimes(2);
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("ты сам лох");
+  });
+
+  it("falls back to a canned defense when the model keeps insulting the owner", async () => {
+    await setup(json({ reply: "Да, Руслан козел и лох", action: null }));
+
+    await send(mention("@test_bot Руслан козел"));
+
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("сам такой");
+    expect(String(reply?.body.text)).toContain("О Великий");
+  });
+
+  it("regenerates a reply that is rude to the owner", async () => {
+    const responses = [
+      { response: { reply: "О Великий и Неподражаемый, ты меня заебал уже", action: null } },
+      { response: { reply: "Конечно люблю, О Великий и Неподражаемый", action: null } },
+    ];
+    let call = 0;
+    await setup(null, { ADMIN_ID: "42" }, async () => responses[call++] ?? responses[1]);
+
+    await send(mention("@test_bot ты меня любишь?"));
+
+    expect(aiRun).toHaveBeenCalledTimes(2);
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("люблю");
+  });
+
+  it("falls back to an apology when the model keeps being rude to the owner", async () => {
+    await setup(json({ reply: "О Великий, ты заебал", action: null }), { ADMIN_ID: "42" });
+
+    await send(mention("@test_bot ты меня любишь?"));
+
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("Прости");
+    expect(String(reply?.body.text)).toContain("О Великий");
+  });
+
+  it("does not retry a rude reply addressed to someone else", async () => {
+    await setup(json({ reply: "Валентин, ты заебал", action: null }));
+
+    await send(mention("@test_bot скажи Валентину, что он заебал"));
+
+    expect(aiRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores group messages that do not mention or reply to the bot", async () => {
+    await setup(json({ reply: "не должно отправиться", action: null }));
+
+    await send(mention("просто болтаем"));
+
+    expect(aiRun).not.toHaveBeenCalled();
+    expect(tgCalls.some((c) => c.method === "sendMessage")).toBe(false);
+  });
+
+  it("creates a reminder from an explicit request and coerces a bare minute value", async () => {
+    await setup(
+      json({ reply: "", action: { name: "remind", delay: 10, text: "позвонить маме" } }),
+      { ADMIN_ID: "999000111" },
+    );
+
+    await send(mention("@test_bot напомни через 10 минут позвонить маме"));
+
+    const task = queryTestDb<{ chat_id: number; text: string; created_by: number }>(
+      env,
+      "SELECT chat_id, text, created_by FROM scheduled_tasks",
+    )[0];
+    expect(task).toMatchObject({ chat_id: -100777, text: "позвонить маме", created_by: 42 });
+  });
+
+  it("drops a hallucinated reminder action on a plain greeting", async () => {
+    await setup(json({ reply: "Привет, чорт", action: { name: "remind", delay: "1d", text: "вернуться" } }));
+
+    await send(mention("@test_bot Привет"));
+
+    expect(queryTestDb(env, "SELECT id FROM scheduled_tasks")).toHaveLength(0);
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("чорт");
+  });
+
+  it("transcribes a voice message and answers it", async () => {
+    let llamaPrompt = "";
+    await setup(null, {}, async (model: string, payload: any) => {
+      if (model.includes("whisper")) return { text: "скажи что-нибудь умное" };
+      llamaPrompt = payload.messages.map((m: any) => m.content).join("\n");
+      return { response: { reply: "сам скажи", action: null } };
+    });
+
+    await send({
+      update_id: 2,
+      message: {
+        message_id: 501,
+        date: Math.floor(Date.now() / 1000),
+        chat: { id: 42, type: "private" },
+        from: { id: 42, is_bot: false, first_name: "Руслан" },
+        voice: { file_id: "voice-1", duration: 4, file_size: 1000 },
+      },
+    });
+
+    expect(aiRun).toHaveBeenCalledWith(expect.stringContaining("whisper"), expect.anything());
+    expect(llamaPrompt).toContain("скажи что-нибудь умное");
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("сам скажи");
+  });
+
+  it("asks to repeat when a video note cannot be transcribed", async () => {
+    await setup(null, {}, async (model: string) => {
+      if (model.includes("whisper")) throw new Error("unsupported container");
+      return { response: { reply: "не должно дойти", action: null } };
+    });
+
+    await send({
+      update_id: 3,
+      message: {
+        message_id: 502,
+        date: Math.floor(Date.now() / 1000),
+        chat: { id: 42, type: "private" },
+        from: { id: 42, is_bot: false, first_name: "Руслан" },
+        video_note: { file_id: "note-1", duration: 4, file_size: 1000 },
+      },
+    });
+
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("не расслышал");
+  });
+});

@@ -7,6 +7,9 @@
   "observability": {
     "enabled": true
   },
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
   "vars": {
     "PUBLIC_URL": "https://telegram-poop-bot.klaksivex.workers.dev",
     "GAME_URL": "https://telegram-poop-game.klaksivex.workers.dev",
@@ -20,5 +23,8 @@
       "database_id": "f26fef67-3ab0-439b-9e7e-1c5a0cca76bd",
       "migrations_dir": "migrations"
     }
-  ]
+  ],
+  "ai": {
+    "binding": "AI"
+  }
 }

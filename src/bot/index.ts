@@ -21,6 +21,12 @@ import {
 import { applyReactions, matchesProfileTriggers, scheduleDelete, sendProfileMedia } from "./reactions";
 import { handleAdminCallback, handleAdminInput, renderAdminHomeText } from "./admin";
 import { wait } from "../lib/wait";
+import { nowSec } from "../db/client";
+import { MAX_PENDING_PER_CHAT, createScheduledTask, deleteScheduledTask, listScheduledTasks } from "../db/tasks";
+import { formatDelay, parseDelay } from "../lib/time";
+import { findChatPerson, getChatPeople, getPersonNotes, setPersonNote } from "../db/people";
+import { answerWithAi } from "../ai/brain";
+import { transcribeTelegramAudio } from "../ai/transcribe";
 
 export type BotCtx = Context & { env: Env; runtimeCtx: ExecutionContext };
 
@@ -362,9 +368,139 @@ function configure(bot: Bot<BotCtx>): void {
     const text = "ℹ️ <b>Помощь</b>\n\n" +
       "🎮 /game — открыть игру «Таня vs Бывшие»\n" +
       "🏆 /top — глобальный рейтинг\n" +
+      "⏰ /remind 10m текст — напоминание\n" +
+      "🧠 /who — кто есть кто (владелец)\n" +
       "💩 Реакции и стикеры — в личке у владельца\n" +
       "📣 /everyone — тегнуть всех (админы группы)";
     await ctx.reply(text, { reply_markup: (await isAdmin(ctx.env, ctx.from!.id)) ? rootKeyboard() : undefined });
+  });
+
+  const REMIND_USAGE =
+    "⏰ <b>Напоминания</b>\n\n" +
+    "<code>/remind 10m текст</code> — через 10 минут\n" +
+    "<code>/remind 2h30m текст</code> — через 2ч 30м\n" +
+    "<code>/remind 1d текст</code> — через день\n" +
+    "Для владельца: <code>/remind 1h @channel текст</code> — постинг в другой чат\n\n" +
+    "<code>/remind list</code> — список\n" +
+    "<code>/remind del 5</code> — удалить";
+
+  bot.command("remind", async (ctx) => {
+    const raw = (ctx.message?.text || "").replace(/^\/remind(@\w+)?/i, "").trim();
+    const [arg, ...restTokens] = raw.split(/\s+/);
+    const chatId = ctx.chat!.id;
+    const uid = ctx.from!.id;
+
+    if (!arg) {
+      await ctx.reply(REMIND_USAGE);
+      return;
+    }
+
+    if (arg.toLowerCase() === "list") {
+      const tasks = await listScheduledTasks(ctx.env, uid);
+      if (!tasks.length) {
+        await ctx.reply("📭 Активных напоминаний нет.");
+        return;
+      }
+      const now = nowSec();
+      const lines = tasks.map((t) => {
+        const where = t.chat_id === chatId ? "" : ` → <code>${t.chat_id}</code>`;
+        return `#${t.id} через ${formatDelay(Math.max(1, t.run_at - now))}${where}: ${escapeHtml(t.text.slice(0, 60))}`;
+      });
+      await ctx.reply(`⏰ <b>Напоминания</b>\n\n${lines.join("\n")}\n\nУдалить: <code>/remind del id</code>`);
+      return;
+    }
+
+    if (arg.toLowerCase() === "del") {
+      const id = Number(restTokens[0] || 0);
+      const ok = Number.isInteger(id) && id > 0 && (await deleteScheduledTask(ctx.env, id, uid));
+      await ctx.reply(ok ? `🗑 Напоминание #${id} удалено.` : "❌ Не нашёл такое напоминание.");
+      return;
+    }
+
+    const delay = parseDelay(arg);
+    if (!delay || delay < 60 || delay > 30 * 86400) {
+      await ctx.reply(REMIND_USAGE);
+      return;
+    }
+
+    let to: number | string = chatId;
+    let text = raw.slice(arg.length).trim();
+    // Owner-only escape hatch: /remind 1h @channel|chat_id text
+    const explicit = text.match(/^(@[A-Za-z0-9_]{4,}|-?\d{5,})\s+([\s\S]+)$/);
+    if (explicit) {
+      if (!(await isAdmin(ctx.env, uid))) {
+        await ctx.reply("🚫 Планировать в другой чат может только владелец.");
+        return;
+      }
+      to = explicit[1].startsWith("@") ? explicit[1] : Number(explicit[1]);
+      text = explicit[2].trim();
+    }
+    if (!text) {
+      await ctx.reply(REMIND_USAGE);
+      return;
+    }
+
+    const created = await createScheduledTask(ctx.env, {
+      chatId: to,
+      threadId: to === chatId ? (ctx.message?.message_thread_id ?? null) : null,
+      text,
+      runAt: nowSec() + delay,
+      createdBy: uid,
+    });
+    if (!created) {
+      await ctx.reply(`❌ Слишком много активных напоминаний в этом чате (лимит ${MAX_PENDING_PER_CHAT}).`);
+      return;
+    }
+    await ctx.reply(`⏰ Запомнил: через ${formatDelay(delay)}${to === chatId ? "" : ` в <code>${to}</code>`}.`);
+  });
+
+  bot.command("who", async (ctx) => {
+    if (!(await isAdmin(ctx.env, ctx.from!.id))) {
+      await ctx.reply("🚫 Только владельцу.");
+      return;
+    }
+    const chatId = ctx.chat!.id;
+    const raw = (ctx.message?.text || "").replace(/^\/who(@\w+)?/i, "").trim();
+
+    if (!raw) {
+      const [people, notes] = await Promise.all([getChatPeople(ctx.env, chatId, 20), getPersonNotes(ctx.env, chatId)]);
+      if (!people.length) {
+        await ctx.reply("Пока никого не знаю — пусть кто-нибудь напишет.");
+        return;
+      }
+      const lines = people.map((p) => {
+        const name = escapeHtml(p.display_name || p.username || String(p.user_id));
+        const handle = p.username ? ` (@${escapeHtml(p.username)})` : "";
+        const note = notes.get(Number(p.user_id));
+        return `- ${name}${handle}${note ? `: ${escapeHtml(note)}` : ""}`;
+      });
+      await ctx.reply(
+        `🧠 <b>Кто есть кто</b>\n\n${lines.join("\n")}\n\n` +
+          "<code>/who @user заметка</code> — записать\nРеплай на сообщение + <code>/who заметка</code> — записать автору",
+      );
+      return;
+    }
+
+    const replied = ctx.message?.reply_to_message?.from;
+    if (replied && !replied.is_bot) {
+      await setPersonNote(ctx.env, chatId, replied.id, raw);
+      const name = [replied.first_name, replied.last_name].filter(Boolean).join(" ") || "него";
+      await ctx.reply(`🧠 Запомнил про ${escapeHtml(name)}.`);
+      return;
+    }
+
+    const parsed = raw.match(/^(@\w+|\d+)\s+([\s\S]+)$/);
+    if (!parsed) {
+      await ctx.reply("Формат: <code>/who @user заметка</code> или реплай на сообщение + <code>/who заметка</code>.");
+      return;
+    }
+    const person = await findChatPerson(ctx.env, chatId, parsed[1] || "");
+    if (!person) {
+      await ctx.reply("❌ Не нашёл такого в этом чате.");
+      return;
+    }
+    await setPersonNote(ctx.env, chatId, Number(person.user_id), parsed[2] || "");
+    await ctx.reply(`🧠 Запомнил про ${escapeHtml(person.display_name || person.username || "него")}.`);
   });
 
   bot.hears(["ℹ️ Помощь", "Помощь", "help"], async (ctx) => {
@@ -668,10 +804,71 @@ function configure(bot: Bot<BotCtx>): void {
     }
   });
 
+  async function maybeAnswerWithAi(ctx: BotCtx, textOverride?: string): Promise<boolean> {
+    const msg = ctx.message!;
+    const text = (textOverride ?? msg.text ?? msg.caption ?? "").trim();
+    if (!text) return false;
+    const me = ctx.me;
+    const isPrivate = msg.chat.type === "private";
+    const mentioned = !!me.username && new RegExp(`@${me.username}\\b`, "i").test(text);
+    const repliedToBot = msg.reply_to_message?.from?.id === me.id;
+    if (!isPrivate && !mentioned && !repliedToBot) return false;
+    const clean = me.username ? text.replace(new RegExp(`@${me.username}\\b`, "gi"), "").trim() : text;
+    if (!clean) return false;
+    const from = msg.from!;
+    const reply = await answerWithAi(ctx.env, {
+      chatId: msg.chat.id,
+      userId: from.id,
+      displayName:
+        [from.first_name, from.last_name].filter(Boolean).join(" ") ||
+        (from.username ? `@${from.username}` : "кто-то"),
+      username: from.username || null,
+      text: clean,
+      isOwner: await isAdmin(ctx.env, from.id),
+      messageId: msg.message_id,
+    });
+    if (reply) {
+      await ctx
+        .reply(escapeHtml(reply), { reply_to_message_id: msg.message_id, link_preview_options: { is_disabled: true } })
+        .catch((err) => console.error("ai reply", err));
+    }
+    return true;
+  }
+
   bot.on("message", async (ctx) => {
     const msg = ctx.message;
     const user = msg.from;
     if (!user || user.is_bot) return;
+
+    let logged = msg.text || msg.caption || "";
+    const audio = msg.voice ?? msg.video_note;
+    if (audio && !logged) {
+      const addressed = msg.chat.type === "private" || msg.reply_to_message?.from?.id === ctx.me.id;
+      if (addressed) {
+        const transcript = await transcribeTelegramAudio(ctx.env, audio.file_id, audio.file_size);
+        if (!transcript) {
+          await ctx
+            .reply("не расслышал, повтори", { reply_to_message_id: msg.message_id })
+            .catch(() => undefined);
+          return;
+        }
+        logged = `[${msg.voice ? "голосовое" : "кружок"}] ${transcript}`;
+      }
+    }
+
+    // Chat history for LLM memory later; commands and empty updates are skipped.
+    if (logged && !msg.text?.startsWith("/")) {
+      await saveMessage(
+        ctx.env,
+        msg.chat.id,
+        msg.message_id,
+        user.id,
+        user.username || "",
+        logged,
+        [user.first_name, user.last_name].filter(Boolean).join(" "),
+      );
+    }
+    if (await maybeAnswerWithAi(ctx, logged)) return;
     if (msg.chat.type === "private" && (msg.sticker || msg.photo || msg.document || msg.animation || msg.video || msg.video_note)) {
       if (!(await isAdmin(ctx.env, user.id))) return;
       let item = "";
@@ -699,7 +896,6 @@ function configure(bot: Bot<BotCtx>): void {
     const profiles = await targetsCached(ctx.env);
     const prof = profiles[username];
     if (!prof) return;
-    if (msg.chat.type !== "private") await saveMessage(ctx.env, msg.chat.id, msg.message_id, user.id, user.username || "");
     const textContent = msg.text || msg.caption || "";
     if (prof.triggers.length && matchesProfileTriggers(textContent, prof.triggers) && prof.stickers.length) {
       const item = prof.stickers[Math.floor(Math.random() * prof.stickers.length)];
