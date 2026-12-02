@@ -10,7 +10,7 @@ const PORT = Number(process.env.PORT || 31416);
 const TARGET = new URL(process.env.TARGET || "http://127.0.0.1:31415");
 const SECRET = (process.env.RELAY_SECRET || "").trim();
 const MAX_BODY = 1024 * 1024;
-const TIMEOUT_MS = 25_000;
+const TIMEOUT_MS = 60_000;
 const ALLOWED = new Map([
   ["/v1/chat/completions", "POST"],
   ["/v1/models", "GET"],

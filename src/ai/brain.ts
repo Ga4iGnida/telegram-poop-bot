@@ -179,7 +179,7 @@ function needsFix(text: string, isOwner: boolean): boolean {
   return RUDE_TO_OWNER.test(text) || TITLE_INSULT.test(text);
 }
 
-const FALLBACK_TIMEOUT_MS = 25_000;
+const FALLBACK_TIMEOUT_MS = 45_000;
 
 function fallbackEndpoint(env: Env): string | null {
   const raw = env.AI_FALLBACK_URL?.trim();
