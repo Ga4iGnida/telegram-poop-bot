@@ -8,17 +8,25 @@ const ctx = {
 
 const tgCalls: Array<{ method: string; body: any }> = [];
 const fallbackCalls: Array<{ url: string; init?: RequestInit }> = [];
+let fallbackReply = "резерв ответил";
+let fallbackRaw = false;
 
 function mockTelegram(): void {
   tgCalls.length = 0;
   fallbackCalls.length = 0;
+  fallbackReply = "резерв ответил";
+  fallbackRaw = false;
   vi.stubGlobal("fetch", vi.fn(async (input: any, init?: RequestInit) => {
     const url = String(input);
     if (url.startsWith("https://fallback.test/")) {
       fallbackCalls.push({ url, init });
       const body = url.endsWith("/audio/transcriptions")
         ? { text: "голос из резерва" }
-        : { choices: [{ message: { content: JSON.stringify({ reply: "резерв ответил", action: null }) } }] };
+        : {
+            choices: [{
+              message: { content: fallbackRaw ? fallbackReply : JSON.stringify({ reply: fallbackReply, action: null }) },
+            }],
+          };
       return new Response(JSON.stringify(body), {
         status: 200,
         headers: { "content-type": "application/json" },
@@ -482,9 +490,28 @@ describe("AI answers and action authorization", () => {
     expect(Number(headers["content-length"])).toBeGreaterThan(0);
     const body = JSON.parse(String(fallbackCalls[0]?.init?.body));
     expect(body.model).toBe("auto");
+    expect(body.response_format).toEqual({ type: "json_object" });
     expect(body.messages.length).toBeGreaterThan(0);
     const reply = tgCalls.find((c) => c.method === "sendMessage");
     expect(String(reply?.body.text)).toContain("резерв ответил");
+  });
+
+  it("does not send an English reasoning trace from the fallback model", async () => {
+    await setup(
+      null,
+      { AI_FALLBACK_URL: "https://fallback.test/v1", AI_FALLBACK_KEY: "fallback-key" },
+      async () => {
+        throw new Error("AiError: you have used up your daily free allocation of 10,000 neurons");
+      },
+    );
+    fallbackReply = "We need to respond as Gachignida to the user in the chat.";
+    fallbackRaw = true;
+
+    await send(mention("@test_bot ты тут?"));
+
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).not.toContain("We need");
+    expect(String(reply?.body.text)).toContain("временно недоступен");
   });
 
   it("uses the fallback when the Workers AI binding is absent", async () => {
