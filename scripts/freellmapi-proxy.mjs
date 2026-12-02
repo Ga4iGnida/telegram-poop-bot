@@ -100,13 +100,17 @@ function forward(req, res, body) {
 
 const server = http.createServer((req, res) => {
   const path = new URL(req.url || "/", "http://127.0.0.1").pathname;
+  console.log(`[freellmapi-proxy] request ${req.method} ${path} len=${req.headers["content-length"] ?? "-"} te=${req.headers["transfer-encoding"] ?? "-"}`);
   if (!path.startsWith("/v1/")) return reply(res, 404, "not found");
   const method = ALLOWED.get(path);
   if (!method || method !== req.method) return reply(res, 404, "not found");
   if (!authorized(req)) return reply(res, 401, "unauthorized");
 
   readBody(req)
-    .then((body) => forward(req, res, body))
+    .then((body) => {
+      console.log(`[freellmapi-proxy] body ${path} bytes=${body.length}`);
+      forward(req, res, body);
+    })
     .catch((err) => {
       const status = err.status === 413 ? 413 : 400;
       reply(res, status, status === 413 ? "payload too large" : "bad request");

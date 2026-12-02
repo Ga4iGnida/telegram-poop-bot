@@ -205,20 +205,24 @@ async function askFallback(env: Env, messages: Array<{ role: string; content: st
   const endpoint = fallbackEndpoint(env);
   const key = env.AI_FALLBACK_KEY?.trim();
   if (!endpoint || !key) return null;
+  const body = JSON.stringify({
+    model: env.AI_FALLBACK_MODEL?.trim() || "auto",
+    messages,
+    max_tokens: 400,
+    temperature: 0.6,
+  });
   try {
     const res = await fetch(endpoint, {
       method: "POST",
       headers: {
         "content-type": "application/json",
+        // Tailscale Funnel relays a chunked POST body unreliably; an explicit
+        // length keeps the request from hanging before it reaches the proxy.
+        "content-length": String(new TextEncoder().encode(body).length),
         authorization: `Bearer ${key}`,
         ...(env.AI_RELAY_SECRET ? { "x-relay-secret": env.AI_RELAY_SECRET } : {}),
       },
-      body: JSON.stringify({
-        model: env.AI_FALLBACK_MODEL?.trim() || "auto",
-        messages,
-        max_tokens: 400,
-        temperature: 0.6,
-      }),
+      body,
       signal: AbortSignal.timeout(FALLBACK_TIMEOUT_MS),
     });
     if (!res.ok) {

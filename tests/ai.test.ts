@@ -441,6 +441,7 @@ describe("AI answers and action authorization", () => {
     const headers = fallbackCalls[0]?.init?.headers as Record<string, string>;
     expect(headers.authorization).toBe("Bearer fallback-key");
     expect(headers["x-relay-secret"]).toBe("relay-secret");
+    expect(Number(headers["content-length"])).toBeGreaterThan(0);
     const body = JSON.parse(String(fallbackCalls[0]?.init?.body));
     expect(body.model).toBe("auto");
     expect(body.messages.length).toBeGreaterThan(0);
