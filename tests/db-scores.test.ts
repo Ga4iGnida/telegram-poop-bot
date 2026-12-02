@@ -171,6 +171,39 @@ describe("leaderboards", () => {
     expect(lb[0].display_name).toBe("Игрок 2");
   });
 
+  it("ranks by Act I plus Act II and exposes per-act difficulty when available", async () => {
+    const env = createTestEnv();
+    exec(env, "ALTER TABLE game_scores ADD COLUMN act1_best_score INTEGER DEFAULT 0");
+    exec(env, "ALTER TABLE game_scores ADD COLUMN act1_best_difficulty INTEGER DEFAULT 0");
+    exec(env, "ALTER TABLE game_scores ADD COLUMN act1_max_stage INTEGER DEFAULT 0");
+    exec(env, "ALTER TABLE game_scores ADD COLUMN act2_best_score INTEGER DEFAULT 0");
+    exec(env, "ALTER TABLE game_scores ADD COLUMN act2_best_difficulty INTEGER DEFAULT 0");
+    exec(env, "ALTER TABLE game_scores ADD COLUMN act2_max_stage INTEGER DEFAULT 0");
+    exec(env, `INSERT INTO game_scores
+      (user_id, username, display_name, best_score, max_stage, wins_count, best_turns,
+       act1_best_score, act1_best_difficulty, act1_max_stage,
+       act2_best_score, act2_best_difficulty, act2_max_stage)
+      VALUES (1, 'one', 'One', 52221, 12, 2, 122, 42000, 0, 12, 30580, 1, 4)`);
+    exec(env, `INSERT INTO game_scores
+      (user_id, username, display_name, best_score, max_stage, wins_count, best_turns,
+       act1_best_score, act1_best_difficulty, act1_max_stage,
+       act2_best_score, act2_best_difficulty, act2_max_stage)
+      VALUES (2, 'two', 'Two', 50000, 10, 0, 9999, 50000, 0, 10, 0, 0, 0)`);
+
+    const lb = await getGameLeaderboard(env, 10);
+    expect(lb.map((r) => r.user_id)).toEqual([1, 2]);
+    expect(lb[0]).toMatchObject({
+      leaderboard_score: 72580,
+      act1_best_score: 42000,
+      act1_best_difficulty: 0,
+      act2_best_score: 30580,
+      act2_best_difficulty: 1,
+    });
+    expect(lb[1].leaderboard_score).toBe(50000);
+    expect(await getGameLeaderboardMeta(env, 1)).toEqual({ total_players: 2, player_rank: 1 });
+    expect(await getGameLeaderboardMeta(env, 2)).toEqual({ total_players: 2, player_rank: 2 });
+  });
+
   it("hides the 9999 best_turns sentinel in output", async () => {
     const env = createTestEnv();
     await submitGameRun(env, story(1, { score: 10, won: false, turns: 5 }));

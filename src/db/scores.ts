@@ -24,6 +24,31 @@ const SCORE_CONFLICT = `ON CONFLICT(user_id) DO UPDATE SET
 
 const SCORE_UPSERT = `INSERT INTO game_scores ${SCORE_COLUMNS} VALUES (${SCORE_VALUES}) ${SCORE_CONFLICT}`;
 
+// The game Worker owns the Act I/II score columns. Bot tests and older local
+// databases may not have them yet, so read them only when the shared schema
+// actually provides them and fall back to the legacy best_score otherwise.
+const actSchemaCache = new WeakMap<Env, Promise<boolean>>();
+
+const ACT_LEADERBOARD_SCORE = `(CASE
+  WHEN COALESCE(act1_best_score, 0) = 0 AND COALESCE(act2_best_score, 0) = 0 AND best_score > 0
+  THEN best_score
+  ELSE COALESCE(act1_best_score, 0) + COALESCE(act2_best_score, 0)
+END)`;
+
+function hasActScoreColumns(env: Env): Promise<boolean> {
+  let cached = actSchemaCache.get(env);
+  if (!cached) {
+    cached = first(
+      env,
+      `SELECT act1_best_score, act1_best_difficulty, act1_max_stage,
+              act2_best_score, act2_best_difficulty, act2_max_stage
+       FROM game_scores LIMIT 1`,
+    ).then(() => true).catch(() => false);
+    actSchemaCache.set(env, cached);
+  }
+  return cached;
+}
+
 // A run can submit progress after each battle and again at the end. Once the
 // receipt exists, keep improving the run's records without counting the run,
 // its wins or its damage twice.
@@ -158,12 +183,25 @@ export async function getPlayerGameStats(env: Env, userId: number): Promise<Game
 }
 
 export async function getGameLeaderboard(env: Env, limit = 50): Promise<AnyObj[]> {
+  const actScores = await hasActScoreColumns(env);
   const rows = await all<Record<string, unknown>>(
     env,
-    `SELECT user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage
-     FROM game_scores
-     ORDER BY best_score DESC, wins_count DESC, best_turns ASC, max_stage DESC, user_id ASC
-     LIMIT ?`,
+    actScores
+      ? `SELECT user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage,
+                COALESCE(act1_best_score, 0) AS act1_best_score,
+                COALESCE(act1_best_difficulty, 0) AS act1_best_difficulty,
+                COALESCE(act1_max_stage, 0) AS act1_max_stage,
+                COALESCE(act2_best_score, 0) AS act2_best_score,
+                COALESCE(act2_best_difficulty, 0) AS act2_best_difficulty,
+                COALESCE(act2_max_stage, 0) AS act2_max_stage,
+                ${ACT_LEADERBOARD_SCORE} AS leaderboard_score
+         FROM game_scores
+         ORDER BY leaderboard_score DESC, wins_count DESC, best_turns ASC, max_stage DESC, user_id ASC
+         LIMIT ?`
+      : `SELECT user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage
+         FROM game_scores
+         ORDER BY best_score DESC, wins_count DESC, best_turns ASC, max_stage DESC, user_id ASC
+         LIMIT ?`,
     Math.max(1, toInt(limit) || 50),
   );
   const crowns = await getRaidTop3Ids(env, RAID_EVENT_ID);
@@ -178,6 +216,17 @@ export async function getGameLeaderboard(env: Env, limit = 50): Promise<AnyObj[]
     best_turns: bestTurns(row),
     total_runs: Number(row.total_runs || 0),
     total_damage: Number(row.total_damage || 0),
+    leaderboard_score: actScores
+      ? Number(row.leaderboard_score || 0)
+      : Number(row.best_score || 0),
+    ...(actScores ? {
+      act1_best_score: Number(row.act1_best_score || 0),
+      act1_best_difficulty: Number(row.act1_best_difficulty || 0),
+      act1_max_stage: Number(row.act1_max_stage || 0),
+      act2_best_score: Number(row.act2_best_score || 0),
+      act2_best_difficulty: Number(row.act2_best_difficulty || 0),
+      act2_max_stage: Number(row.act2_max_stage || 0),
+    } : {}),
     raid_crown: crownFor(crowns, Number(row.user_id)),
   }));
 }
@@ -216,27 +265,33 @@ export async function getGameLeaderboardMeta(
   const uid = toInt(userId);
   if (!uid) return { total_players: totalPlayers, player_rank: null };
 
+  const actScores = await hasActScoreColumns(env);
   const me = await first<Record<string, unknown>>(
     env,
-    `SELECT best_score, wins_count, COALESCE(best_turns, ${TURN_RECORD_NONE}) AS best_turns, max_stage
-     FROM game_scores WHERE user_id = ?`,
+    actScores
+      ? `SELECT ${ACT_LEADERBOARD_SCORE} AS leaderboard_score,
+                wins_count, COALESCE(best_turns, ${TURN_RECORD_NONE}) AS best_turns, max_stage
+         FROM game_scores WHERE user_id = ?`
+      : `SELECT best_score, wins_count, COALESCE(best_turns, ${TURN_RECORD_NONE}) AS best_turns, max_stage
+         FROM game_scores WHERE user_id = ?`,
     uid,
   );
   if (!me) return { total_players: totalPlayers, player_rank: null };
 
-  const bs = Number(me.best_score || 0);
+  const bs = Number((actScores ? me.leaderboard_score : me.best_score) || 0);
   const wc = Number(me.wins_count || 0);
   const bt = Number(me.best_turns ?? TURN_RECORD_NONE);
   const ms = Number(me.max_stage || 0);
+  const scoreExpr = actScores ? ACT_LEADERBOARD_SCORE : "best_score";
   const ahead = await first<{ n: number }>(
     env,
     `SELECT COUNT(*) AS n FROM game_scores
      WHERE (
-       best_score > ?
-       OR (best_score = ? AND wins_count > ?)
-       OR (best_score = ? AND wins_count = ? AND COALESCE(best_turns, ${TURN_RECORD_NONE}) < ?)
-       OR (best_score = ? AND wins_count = ? AND COALESCE(best_turns, ${TURN_RECORD_NONE}) = ? AND max_stage > ?)
-       OR (best_score = ? AND wins_count = ? AND COALESCE(best_turns, ${TURN_RECORD_NONE}) = ? AND max_stage = ? AND user_id < ?)
+       ${scoreExpr} > ?
+       OR (${scoreExpr} = ? AND wins_count > ?)
+       OR (${scoreExpr} = ? AND wins_count = ? AND COALESCE(best_turns, ${TURN_RECORD_NONE}) < ?)
+       OR (${scoreExpr} = ? AND wins_count = ? AND COALESCE(best_turns, ${TURN_RECORD_NONE}) = ? AND max_stage > ?)
+       OR (${scoreExpr} = ? AND wins_count = ? AND COALESCE(best_turns, ${TURN_RECORD_NONE}) = ? AND max_stage = ? AND user_id < ?)
      )`,
     bs,
     bs,
@@ -259,10 +314,20 @@ export async function getGameLeaderboardMeta(
 
 export async function resetAllGameScoresKeepNames(env: Env): Promise<number> {
   const countRow = await first<{ n: number }>(env, "SELECT COUNT(*) AS n FROM game_scores");
+  const actScores = await hasActScoreColumns(env);
+  const actReset = actScores
+    ? `act1_best_score = 0,
+         act2_best_score = 0,
+         act1_best_difficulty = 0,
+         act2_best_difficulty = 0,
+         act1_max_stage = 0,
+         act2_max_stage = 0,`
+    : "";
   await run(
     env,
     `UPDATE game_scores
      SET best_score = 0,
+         ${actReset}
          max_stage = 0,
          wins_count = 0,
          best_turns = ${TURN_RECORD_NONE},
@@ -299,10 +364,16 @@ export async function resetAllPlayerProgressKeepNames(env: Env): Promise<void> {
 
 export async function adminResetSinglePlayerKeepName(env: Env, userId: number): Promise<AnyObj | null> {
   const uid = toInt(userId);
+  const actScores = await hasActScoreColumns(env);
+  const actReset = actScores
+    ? `act1_best_score = 0, act2_best_score = 0,
+         act1_best_difficulty = 0, act2_best_difficulty = 0,
+         act1_max_stage = 0, act2_max_stage = 0,`
+    : "";
   await run(
     env,
     `UPDATE game_scores
-     SET best_score = 0, max_stage = 0, wins_count = 0,
+     SET best_score = 0, ${actReset} max_stage = 0, wins_count = 0,
          best_turns = ${TURN_RECORD_NONE}, total_runs = 0, total_damage = 0,
          endless_best_score = 0, endless_best_wave = 0,
          updated_at = CURRENT_TIMESTAMP
@@ -361,19 +432,30 @@ export async function adminSetPlayerPoints(
   const uid = toInt(player.userId);
   if (!uid) return null;
   const score = Math.max(0, Math.min(999999, toInt(points)));
+  const actScores = await hasActScoreColumns(env);
   await run(
     env,
-    `INSERT INTO game_scores (user_id, username, display_name, best_score, updated_at)
-     VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-     ON CONFLICT(user_id) DO UPDATE SET
-       username = excluded.username,
-       display_name = excluded.display_name,
-       best_score = excluded.best_score,
-       updated_at = CURRENT_TIMESTAMP`,
+    actScores
+      ? `INSERT INTO game_scores (user_id, username, display_name, best_score, act1_best_score, act2_best_score, updated_at)
+         VALUES (?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP)
+         ON CONFLICT(user_id) DO UPDATE SET
+           username = excluded.username,
+           display_name = excluded.display_name,
+           best_score = excluded.best_score,
+           act1_best_score = excluded.act1_best_score,
+           act2_best_score = excluded.act2_best_score,
+           updated_at = CURRENT_TIMESTAMP`
+      : `INSERT INTO game_scores (user_id, username, display_name, best_score, updated_at)
+         VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+         ON CONFLICT(user_id) DO UPDATE SET
+           username = excluded.username,
+           display_name = excluded.display_name,
+           best_score = excluded.best_score,
+           updated_at = CURRENT_TIMESTAMP`,
     uid,
     player.username.slice(0, 64),
     player.displayName.slice(0, 120),
-    score,
+    ...(actScores ? [score, score] : [score]),
   );
   return getPlayerGameStats(env, uid);
 }

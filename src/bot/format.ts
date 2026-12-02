@@ -2,6 +2,29 @@ import { InlineKeyboard, Keyboard } from "grammy";
 import { escapeHtml } from "../lib/http";
 import type { AnyObj } from "../types";
 
+function formatInt(value: unknown): string {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "0";
+  return Math.trunc(n).toLocaleString("ru-RU").replace(/\u00A0/g, " ");
+}
+
+function difficultyLabel(value: unknown): string {
+  const d = Math.max(0, Math.trunc(Number(value) || 0));
+  return d > 0 ? `+${d}` : "Обычный";
+}
+
+function actProgress(row: AnyObj): string {
+  // Act fields are absent when the bot reads a database that predates the
+  // shared game migration; then keep the legacy single-score display.
+  if (!Object.prototype.hasOwnProperty.call(row, "act1_best_score")) return "";
+  const act = (score: unknown, difficulty: unknown): string => {
+    const value = Number(score || 0);
+    return value > 0 ? `${formatInt(value)} (${difficultyLabel(difficulty)})` : "не начат";
+  };
+  return ` · Акт I: ${act(row.act1_best_score, row.act1_best_difficulty)}` +
+    ` · Акт II: ${act(row.act2_best_score, row.act2_best_difficulty)}`;
+}
+
 export function rootKeyboard(): Keyboard {
   return new Keyboard().text("💩 Реакции").text("🎮 Игры").row().text("ℹ️ Помощь").resized();
 }
@@ -100,7 +123,11 @@ export function leaderboardText(rows: AnyObj[], requesterId: number | null, tota
     const label = stage >= 8 && Number(r.wins_count) > 0 ? "👑 ВСЕХ РАЗЪЕБАЛА" : stage > 0 ? `стадия ${stage}` : "старт";
     const turns = r.best_turns ? ` · ⚡ ${r.best_turns} х.` : "";
     const you = requesterId && Number(r.user_id) === requesterId ? " ⬅️ ТЫ" : "";
-    lines.push(`${medals[Number(r.rank)] || `${r.rank}.`} <b>${name}</b> — <b>${r.best_score}</b> очк. (${label}, побед: ${r.wins_count}${turns})${you}`);
+    const total = Number(r.leaderboard_score ?? r.best_score ?? 0);
+    lines.push(
+      `${medals[Number(r.rank)] || `${r.rank}.`} <b>${name}</b> — <b>${formatInt(total)}</b> очк.` +
+      `${actProgress(r)} · ${label}, побед: ${Number(r.wins_count || 0)}${turns}${you}`,
+    );
   }
   return lines.join("\n");
 }

@@ -145,7 +145,11 @@ async function showLeaderboard(ctx: BotCtx, tab = "global", withArt = false): Pr
       caption: "🏆 <b>Топ крутышек</b>",
     }).catch(() => undefined);
   }
-  const playUrl = ctx.from ? await buildGameUrl(env, ctx.from, { cid: ctx.chat?.id, mid: ctx.message?.message_id }) : "";
+  // Never publish the message author's signed game token in a group: anyone
+  // clicking it would enter as the author. A bot deep link identifies the clicker.
+  const playUrl = ctx.chat?.type === "private" && ctx.from
+    ? await buildGameUrl(env, ctx.from, { cid: ctx.chat?.id, mid: ctx.message?.message_id })
+    : botStartUrl(env, "game");
   await editOrSend(ctx, text, leaderboardInline(tab, playUrl));
 }
 

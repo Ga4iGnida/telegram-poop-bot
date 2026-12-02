@@ -2,6 +2,7 @@
 import { createTestEnv, type TestEnv } from "./helpers/d1";
 import { createTargetProfile, toggleProfileAutoPoop, upsertChatMember } from "../src/db/targets";
 import { submitGameRun } from "../src/db/scores";
+import { leaderboardText } from "../src/bot/format";
 
 let handleWebhook: typeof import("../src/bot").handleWebhook;
 
@@ -132,6 +133,39 @@ describe("bot webhook", () => {
     const buttons = (msg?.body?.reply_markup?.inline_keyboard || []).flat();
     const url = buttons.find((b: any) => typeof b?.url === "string")?.url;
     expect(url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
+  });
+
+  it("uses a clicker-safe bot link in a group leaderboard", async () => {
+    await send(env, update(
+      "/top",
+      { id: 42, is_bot: false, first_name: "Author", username: "author" },
+      { id: -100123, type: "supergroup", title: "Test group" },
+    ));
+    const msg = tgCalls.find((c) => c.method === "sendMessage" && c.body?.reply_markup);
+    const buttons = (msg?.body?.reply_markup?.inline_keyboard || []).flat();
+    const urls = buttons.map((b: any) => b?.url).filter(Boolean);
+    expect(urls).toContain("https://t.me/test_bot?start=game");
+    expect(urls.join(" ")).not.toContain("token=");
+  });
+
+  it("renders Act I and Act II totals with per-act difficulty", () => {
+    const text = leaderboardText([{
+      rank: 1,
+      user_id: 1,
+      display_name: "One",
+      best_score: 52221,
+      leaderboard_score: 72580,
+      act1_best_score: 42000,
+      act1_best_difficulty: 0,
+      act2_best_score: 30580,
+      act2_best_difficulty: 1,
+      max_stage: 12,
+      wins_count: 2,
+      best_turns: 122,
+    }], null, 1);
+    expect(text).toContain("72 580");
+    expect(text).toContain("Акт I: 42 000 (Обычный)");
+    expect(text).toContain("Акт II: 30 580 (+1)");
   });
 
   it("shares a game card inline", async () => {
