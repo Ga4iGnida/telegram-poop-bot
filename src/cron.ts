@@ -7,6 +7,7 @@ import {
   pruneScheduledTasks,
 } from "./db/tasks";
 import { TelegramApiError, tgApi } from "./lib/telegram";
+import { retryPaymentEvents, retryRefundEvents } from "./db/payment_events";
 
 const MAX_ATTEMPTS = 3;
 const PRUNE_AFTER_SEC = 30 * 86400;
@@ -35,5 +36,7 @@ export async function runScheduledTasks(env: Env, now: number = nowSec()): Promi
     }
   }
   await pruneScheduledTasks(env, now - PRUNE_AFTER_SEC).catch(() => undefined);
+  await retryPaymentEvents(env).catch((e) => console.error("payment retry", e));
+  await retryRefundEvents(env).catch((e) => console.error("refund retry", e));
   return { sent, failed };
 }

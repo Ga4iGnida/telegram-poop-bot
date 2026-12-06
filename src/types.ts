@@ -29,6 +29,10 @@ export interface GameStats {
   total_damage: number;
   endless_best_score: number;
   endless_best_wave: number;
+  verified_battles?: number;
+  verified_damage?: number;
+  verified_score?: number;
+  verification_status?: "legacy" | "mixed" | "verified" | "unverified";
 }
 
 export interface RaidEvent {

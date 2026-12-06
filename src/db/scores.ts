@@ -28,6 +28,7 @@ const SCORE_UPSERT = `INSERT INTO game_scores ${SCORE_COLUMNS} VALUES (${SCORE_V
 // databases may not have them yet, so read them only when the shared schema
 // actually provides them and fall back to the legacy best_score otherwise.
 const actSchemaCache = new WeakMap<Env, Promise<boolean>>();
+const verificationSchemaCache = new WeakMap<Env, Promise<boolean>>();
 
 const ACT_LEADERBOARD_SCORE = `(CASE
   WHEN COALESCE(act1_best_score, 0) = 0 AND COALESCE(act2_best_score, 0) = 0 AND best_score > 0
@@ -45,6 +46,18 @@ function hasActScoreColumns(env: Env): Promise<boolean> {
        FROM game_scores LIMIT 1`,
     ).then(() => true).catch(() => false);
     actSchemaCache.set(env, cached);
+  }
+  return cached;
+}
+
+function hasVerificationColumns(env: Env): Promise<boolean> {
+  let cached = verificationSchemaCache.get(env);
+  if (!cached) {
+    cached = first(
+      env,
+      "SELECT verified_battles, verified_damage, verified_score, verification_status FROM game_scores LIMIT 1",
+    ).then(() => true).catch(() => false);
+    verificationSchemaCache.set(env, cached);
   }
   return cached;
 }
@@ -159,10 +172,18 @@ export async function submitGameRun(env: Env, args: SubmitGameRunArgs): Promise<
 }
 
 export async function getPlayerGameStats(env: Env, userId: number): Promise<GameStats | null> {
+  const verified = await hasVerificationColumns(env);
+  const verifySelect = verified
+    ? `, COALESCE(verified_battles, 0) AS verified_battles,
+         COALESCE(verified_damage, 0) AS verified_damage,
+         COALESCE(verified_score, 0) AS verified_score,
+         COALESCE(verification_status, 'legacy') AS verification_status`
+    : "";
   const row = await first<Record<string, unknown>>(
     env,
     `SELECT user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage,
             COALESCE(endless_best_score, 0) AS endless_best_score, COALESCE(endless_best_wave, 0) AS endless_best_wave
+            ${verifySelect}
      FROM game_scores WHERE user_id = ?`,
     toInt(userId),
   );
@@ -179,11 +200,24 @@ export async function getPlayerGameStats(env: Env, userId: number): Promise<Game
     total_damage: Number(row.total_damage || 0),
     endless_best_score: Number(row.endless_best_score || 0),
     endless_best_wave: Number(row.endless_best_wave || 0),
+    ...(verified ? {
+      verified_battles: Number(row.verified_battles || 0),
+      verified_damage: Number(row.verified_damage || 0),
+      verified_score: Number(row.verified_score || 0),
+      verification_status: String(row.verification_status || "legacy") as GameStats["verification_status"],
+    } : {}),
   };
 }
 
 export async function getGameLeaderboard(env: Env, limit = 50): Promise<AnyObj[]> {
   const actScores = await hasActScoreColumns(env);
+  const verified = await hasVerificationColumns(env);
+  const verifySelect = verified
+    ? `, COALESCE(verified_battles, 0) AS verified_battles,
+         COALESCE(verified_damage, 0) AS verified_damage,
+         COALESCE(verified_score, 0) AS verified_score,
+         COALESCE(verification_status, 'legacy') AS verification_status`
+    : "";
   const rows = await all<Record<string, unknown>>(
     env,
     actScores
@@ -194,11 +228,13 @@ export async function getGameLeaderboard(env: Env, limit = 50): Promise<AnyObj[]
                 COALESCE(act2_best_score, 0) AS act2_best_score,
                 COALESCE(act2_best_difficulty, 0) AS act2_best_difficulty,
                 COALESCE(act2_max_stage, 0) AS act2_max_stage,
+                ${verified ? verifySelect.replace(/^,\s*/, "") + "," : ""}
                 ${ACT_LEADERBOARD_SCORE} AS leaderboard_score
          FROM game_scores
          ORDER BY leaderboard_score DESC, wins_count DESC, best_turns ASC, max_stage DESC, user_id ASC
          LIMIT ?`
       : `SELECT user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage
+         ${verifySelect}
          FROM game_scores
          ORDER BY best_score DESC, wins_count DESC, best_turns ASC, max_stage DESC, user_id ASC
          LIMIT ?`,
@@ -227,16 +263,30 @@ export async function getGameLeaderboard(env: Env, limit = 50): Promise<AnyObj[]
       act2_best_difficulty: Number(row.act2_best_difficulty || 0),
       act2_max_stage: Number(row.act2_max_stage || 0),
     } : {}),
+    ...(verified ? {
+      verified_battles: Number(row.verified_battles || 0),
+      verified_damage: Number(row.verified_damage || 0),
+      verified_score: Number(row.verified_score || 0),
+      verification_status: String(row.verification_status || "legacy") as GameStats["verification_status"],
+    } : {}),
     raid_crown: crownFor(crowns, Number(row.user_id)),
   }));
 }
 
 export async function getEndlessLeaderboard(env: Env, limit = 50): Promise<AnyObj[]> {
+  const verified = await hasVerificationColumns(env);
+  const verifySelect = verified
+    ? `, COALESCE(verified_battles, 0) AS verified_battles,
+         COALESCE(verified_endless_score, 0) AS verified_endless_score,
+         COALESCE(verified_endless_wave, 0) AS verified_endless_wave,
+         COALESCE(verification_status, 'legacy') AS verification_status`
+    : "";
   const rows = await all<Record<string, unknown>>(
     env,
     `SELECT user_id, username, display_name,
             COALESCE(endless_best_score, 0) AS endless_best_score,
             COALESCE(endless_best_wave, 0) AS endless_best_wave
+            ${verifySelect}
      FROM game_scores
      WHERE COALESCE(endless_best_score, 0) > 0 OR COALESCE(endless_best_wave, 0) > 0
      ORDER BY endless_best_wave DESC, endless_best_score DESC, user_id ASC
@@ -251,6 +301,12 @@ export async function getEndlessLeaderboard(env: Env, limit = 50): Promise<AnyOb
     display_name: String(row.display_name || "Игрок"),
     endless_best_score: Number(row.endless_best_score || 0),
     endless_best_wave: Number(row.endless_best_wave || 0),
+    ...(verified ? {
+      verified_battles: Number(row.verified_battles || 0),
+      verified_endless_score: Number(row.verified_endless_score || 0),
+      verified_endless_wave: Number(row.verified_endless_wave || 0),
+      verification_status: String(row.verification_status || "legacy") as GameStats["verification_status"],
+    } : {}),
     raid_crown: crownFor(crowns, Number(row.user_id)),
   }));
 }

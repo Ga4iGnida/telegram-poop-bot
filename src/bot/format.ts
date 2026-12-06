@@ -8,6 +8,12 @@ function formatInt(value: unknown): string {
   return Math.trunc(n).toLocaleString("ru-RU").replace(/\u00A0/g, " ");
 }
 
+function proofMark(row: AnyObj): string {
+  if (row.verification_status === "verified") return " \u2705";
+  if (row.verification_status === "mixed") return " \u26a0\ufe0f";
+  return " \u26a0\ufe0f legacy";
+}
+
 function difficultyLabel(value: unknown): string {
   const d = Math.max(0, Math.trunc(Number(value) || 0));
   return d > 0 ? `+${d}` : "Обычный";
@@ -125,7 +131,7 @@ export function leaderboardText(rows: AnyObj[], requesterId: number | null, tota
     const you = requesterId && Number(r.user_id) === requesterId ? " ⬅️ ТЫ" : "";
     const total = Number(r.leaderboard_score ?? r.best_score ?? 0);
     lines.push(
-      `${medals[Number(r.rank)] || `${r.rank}.`} <b>${name}</b> — <b>${formatInt(total)}</b> очк.` +
+      `${medals[Number(r.rank)] || `${r.rank}.`} <b>${name}${proofMark(r)}</b> — <b>${formatInt(total)}</b> очк.` +
       `${actProgress(r)} · ${label}, побед: ${Number(r.wins_count || 0)}${turns}${you}`,
     );
   }
@@ -140,7 +146,7 @@ export function endlessLeaderboardText(rows: AnyObj[], requesterId: number | nul
   for (const r of rows.slice(0, 15)) {
     const name = escapeHtml((r.display_name || "Игрок").trim() || "Игрок") + (r.username ? ` (@${escapeHtml(r.username)})` : "");
     const you = requesterId && Number(r.user_id) === requesterId ? " ⬅️ ТЫ" : "";
-    lines.push(`${medals[Number(r.rank)] || `${r.rank}.`} <b>${name}</b> — Волна <b>${r.endless_best_wave || 0}</b> · <b>${r.endless_best_score || 0}</b> очк.${you}`);
+    lines.push(`${medals[Number(r.rank)] || `${r.rank}.`} <b>${name}${proofMark(r)}</b> — Волна <b>${r.endless_best_wave || 0}</b> · <b>${r.endless_best_score || 0}</b> очк.${you}`);
   }
   return lines.join("\n");
 }
@@ -156,7 +162,7 @@ export function raidLeaderboardText(rows: AnyObj[], requesterId: number | null, 
   for (const r of rows.slice(0, 15)) {
     const name = escapeHtml((r.display_name || "Игрок").trim() || "Игрок") + (r.username ? ` (@${escapeHtml(r.username)})` : "");
     const you = requesterId && Number(r.user_id) === requesterId ? " ⬅️ ТЫ" : "";
-    lines.push(`${medals[Number(r.rank)] || `${r.rank}.`} <b>${name}</b> — <b>${Number(r.total_damage || 0).toLocaleString("ru-RU").replaceAll(",", " ")}</b> урона (макс: ${Number(r.best_run_damage || 0).toLocaleString("ru-RU").replaceAll(",", " ")}, кентов: ${r.kents_killed || 0})${you}`);
+    lines.push(`${medals[Number(r.rank)] || `${r.rank}.`} <b>${name}${proofMark(r)}</b> — <b>${Number(r.total_damage || 0).toLocaleString("ru-RU").replaceAll(",", " ")}</b> урона (макс: ${Number(r.best_run_damage || 0).toLocaleString("ru-RU").replaceAll(",", " ")}, кентов: ${r.kents_killed || 0})${you}`);
   }
   return lines.join("\n");
 }

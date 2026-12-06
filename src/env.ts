@@ -28,4 +28,7 @@ export interface Env {
   GAME_URL?: string;
   GAME_SHORT_NAME?: string;
   BOT_USERNAME?: string;
+
+  /** Shared with the Game Worker; never exposed to the Mini App. */
+  PAYMENTS_WEBHOOK_SECRET?: string;
 }

@@ -1,4 +1,4 @@
-﻿import { Bot, Context, InlineKeyboard } from "grammy";
+﻿import { Bot, Context, InlineKeyboard, InputFile } from "grammy";
 import type { Env } from "../env";
 import { escapeHtml, safeInt } from "../lib/http";
 import { tgApi } from "../lib/telegram";
@@ -28,6 +28,8 @@ import { findChatPerson, getChatPeople, getPersonNotes, setPersonNote } from "..
 import { answerWithAi } from "../ai/brain";
 import { compactChatMemory } from "../ai/memory";
 import { transcribeTelegramAudio } from "../ai/transcribe";
+import { registerPaymentHandlers } from "./payments";
+import { deleteBotUser, exportBotUser } from "../privacy";
 
 export type BotCtx = Context & { env: Env; runtimeCtx: ExecutionContext };
 
@@ -344,6 +346,8 @@ function configure(bot: Bot<BotCtx>): void {
     await next();
   });
 
+  registerPaymentHandlers(bot);
+
   bot.command(["start", "menu"], async (ctx) => {
     await clearFlow(ctx.env, ctx.from!.id);
     if (ctx.chat.type === "private") await markDmReachable(ctx.env, ctx.from!.id);
@@ -378,6 +382,31 @@ function configure(bot: Bot<BotCtx>): void {
       "💩 Реакции и стикеры — в личке у владельца\n" +
       "📣 /everyone — тегнуть всех (админы группы)";
     await ctx.reply(text, { reply_markup: (await isAdmin(ctx.env, ctx.from!.id)) ? rootKeyboard() : undefined });
+  });
+
+  bot.command("mydata", async (ctx) => {
+    const userId = ctx.from!.id;
+    const data = await exportBotUser(ctx.env, userId);
+    const bytes = new TextEncoder().encode(JSON.stringify(data, null, 2));
+    await ctx.replyWithDocument(new InputFile(bytes, `poop-data-${userId}.json`), {
+      caption: "Экспорт данных бота. Игровые данные экспортируются отдельно в мини-приложении.",
+    });
+  });
+
+  bot.command("deletedata", async (ctx) => {
+    if ((ctx.message?.text || "").split(/\s+/)[1]?.toLowerCase() !== "confirm") {
+      return void await ctx.reply(
+        "Удаление данных бота: сообщения, заметки ИИ, напоминания и участия в чатах.\n" +
+        "Платёжные записи сохраняются для бухгалтерии и споров.\n\n" +
+        "Для подтверждения: /deletedata confirm",
+      );
+    }
+    const result = await deleteBotUser(ctx.env, ctx.from!.id);
+    await ctx.reply(
+      `Удалено: сообщений ${result.messages}, заметок ${result.ai_notes}, ` +
+      `напоминаний ${result.scheduled_tasks}, участий ${result.chat_memberships}, ` +
+      `сводок чатов ${result.chat_summaries}.\nИгровые данные удаляются отдельно в мини-приложении.`,
+    );
   });
 
   const REMIND_USAGE =
@@ -1001,6 +1030,9 @@ export function getBot(env: Env): Bot<BotCtx> {
     configure(bot);
     bot.catch((err) => {
       console.error("bot error", err.error);
+      // Re-throw so handleWebhook can return 500 and Telegram retries the
+      // update instead of treating a failed durable write as delivered.
+      throw err.error;
     });
     bots.set(env.BOT_TOKEN, bot);
   }
@@ -1024,7 +1056,12 @@ export async function handleWebhook(req: Request, env: Env, ctx: ExecutionContex
   await bot.init();
   (update as any).__env = env;
   (update as any).__ctx = ctx;
-  await bot.handleUpdate(update, { env, runtimeCtx: ctx } as any);
+  try {
+    await bot.handleUpdate(update, { env, runtimeCtx: ctx } as any);
+  } catch (err) {
+    console.error("webhook update failed", err);
+    return new Response("error", { status: 500 });
+  }
   return new Response("ok");
 }
 

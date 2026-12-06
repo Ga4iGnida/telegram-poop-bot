@@ -273,6 +273,7 @@ python scripts/export_to_d1.py --out data.sql
 - бомбардировка реакциями `💩` и снятие реакций (5–100 сообщений);
 - личные стикеры/фото/видео, привязка к цели;
 - `/everyone` (админы группы + известные участники, без 100 `getChatMember`);
+- `/mydata` — экспорт данных бота, `/deletedata confirm` — удаление сообщений, заметок ИИ, напоминаний и участий;
 - inline-режим, кнопка HTML5-игры, лидерборды;
 - админка: статистика, игроки, сброс/удаление, рейд, техработы, заморозка
   рейтинга, тестеры, анонс, сброс рейтинга, вайп прогресса.
@@ -397,3 +398,7 @@ python main.py
 
 Но тогда нужен PostgreSQL (`DATABASE_URL`) или локальный `history.db`, а
 long polling не совместим с Workers. Это только аварийный вариант.
+
+## Payments / D1
+
+Shared D1 schema is owned by the game repository (`telegram-poop-game/migrations`). This repository's `0008_payment_events.sql` only owns the bot payment inbox. Do not add new game tables here; add them to the game migration chain.

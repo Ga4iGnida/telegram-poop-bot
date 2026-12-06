@@ -7,6 +7,8 @@ PUBLIC_URL=http://127.0.0.1:8787
 GAME_URL=http://127.0.0.1:8788
 GAME_SHORT_NAME=tanya_vs_ex
 BOT_USERNAME=your_bot_username
+# Must match the Game Worker secret; keep payments disabled until tested.
+PAYMENTS_WEBHOOK_SECRET=change_me_to_a_long_random_string
 
 # Optional: OpenAI-compatible fallback (FreeLLMAPI through Tailscale Funnel).
 # AI_FALLBACK_URL=https://<machine>.<tailnet>.ts.net/v1
