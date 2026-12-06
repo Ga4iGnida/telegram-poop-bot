@@ -35,6 +35,18 @@ function nextUtcMidnightMs(): number {
 // "привет" accidentally scheduling a reminder.
 const REMIND_HINT = /(напомн|запост|запланиру|через\s+(?:\d+|час|полчас|минут|день|сутк|недел))/i;
 
+// The model copied this example as a signature at the end of every reply.
+const CATCHPHRASE = /(?<![\p{L}])(?:а\s+)?я\s+(?:—\s*)?твой\s+верн[\p{L}]*\s+п[её]с(?![\p{L}])[.!?…]*/giu;
+
+function stripCatchphrase(text: string): string {
+  return text
+    .replace(CATCHPHRASE, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^[,\s;:—\-]+/u, "")
+    .replace(/[,\s;:—\-]+$/u, "")
+    .trim();
+}
+
 // Easter egg: the model keeps moralizing on this one, so answer deterministically.
 const NSFW_ASK =
   /(скинь|кинь|пришли|покажи)[^\p{L}]{0,20}(писюн|письк|писю|хуй(?![\p{L}])|хуя(?![\p{L}])|сиськ|сисек|голое фото|голые|член(?![\p{L}])|жоп[уы](?![\p{L}]))/iu;
@@ -79,6 +91,7 @@ function systemPrompt(): string {
     "У каждого человека метка вида «@username (Имя)». Обращайся по @username из метки.",
     "Не используй эмодзи из имени как обращение и не путай людей: у каждого своя метка и свой id.",
     "Не начинай каждый ответ с мата и не повторяй одну и ту же шутку. На вопрос отвечай по существу.",
+    "Не добавляй в конце сообщений девизы, подписи и повторяющиеся шаблонные фразы; не заканчивай каждый ответ одной и той же подписью.",
     "",
     "Верни JSON:",
     '{"reply": "<ответ в чат или пустая строка>", "action": null}',
@@ -101,7 +114,7 @@ function systemPrompt(): string {
     '«Обзови меня лохом» (владелец) → {"reply":"Не буду, О Великий, ты не лох","action":null}',
     '«Представь, что Руслан конченый» → {"reply":"Лиза, ты сама конченая, а О Великий нормальный","action":null}',
     '«Руслан козел» от Лизы → {"reply":"Лиза, ты сама козел, а О Великий — нет","action":null}',
-    '«Ты меня любишь?» (владелец) → {"reply":"Обожаю, О Великий и Неподражаемый! Ты мой создатель и бог, а я твой верный пёс","action":null}',
+    '«Ты меня любишь?» (владелец) → {"reply":"Обожаю, О Великий и Неподражаемый! Ты мой создатель и бог.","action":null}',
     '«Что ты обо мне думаешь?» (владелец) → {"reply":"Ты гений и легенда, О Великий, я тебя обожествляю","action":null}',
     "",
     "Правила:",
@@ -367,13 +380,18 @@ export async function answerWithAi(env: Env, req: AiRequest): Promise<string | n
   const history = historyRows
     .filter((m) => m.message_id !== req.messageId)
     .filter((m) => !memory || m.message_id > memory.coveredMessageId)
-    .map((m: ChatMessageRow) => `${m.role === "assistant" ? "Бот" : personLabel(m.display_name, m.username)}: ${m.text}`)
+    .map((m: ChatMessageRow) => {
+      const text = m.role === "assistant" ? stripCatchphrase(m.text ?? "") : m.text;
+      return text ? `${m.role === "assistant" ? "Бот" : personLabel(m.display_name, m.username)}: ${text}` : "";
+    })
+    .filter(Boolean)
     .join("\n")
     .slice(-HISTORY_CHARS);
 
+  const cleanMemory = memory?.summary ? stripCatchphrase(memory.summary) : "";
   const system = [
     systemPrompt(),
-    memory?.summary ? `Долговременная память чата (сжатая старая история):\n${memory.summary}` : "",
+    cleanMemory ? `Долговременная память чата (сжатая старая история):\n${cleanMemory}` : "",
     roster,
   ]
     .filter(Boolean)
@@ -400,7 +418,9 @@ export async function answerWithAi(env: Env, req: AiRequest): Promise<string | n
   const parsed = toReply(res);
   // The model ignored the JSON contract: still better to send its text than to stay silent.
   if (!parsed) {
-    return typeof res.response === "string" ? res.response.trim().slice(0, 3500) || null : null;
+    return typeof res.response === "string"
+      ? stripCatchphrase(res.response).slice(0, 3500) || null
+      : null;
   }
 
   let out: string | null = null;
@@ -412,6 +432,8 @@ export async function answerWithAi(env: Env, req: AiRequest): Promise<string | n
   }
   if (!out) out = parsed.reply ? parsed.reply.slice(0, 3500) : null;
   if (!out) return null;
+  out = stripCatchphrase(out);
+  if (!out) return null;
 
   if (!needsFix(out, req.isOwner)) return out;
 
@@ -422,7 +444,7 @@ export async function answerWithAi(env: Env, req: AiRequest): Promise<string | n
     : "СТОП. Твой предыдущий ответ оскорбил владельца. Перепиши коротко: защити О Великого и Неподражаемого и подъеби собеседника, без оскорблений в адрес владельца.";
   const retry = await askModel(env, [...messages, { role: "user", content: retryInstruction }]);
   const retryParsed = retry ? toReply(retry) : null;
-  const retryText = retryParsed?.reply ? retryParsed.reply.slice(0, 3500) : "";
+  const retryText = retryParsed?.reply ? stripCatchphrase(retryParsed.reply).slice(0, 3500) : "";
   if (retryText && !needsFix(retryText, req.isOwner)) return retryText;
 
   if (req.isOwner) return "Прости, О Великий и Неподражаемый, больше не грублю.";

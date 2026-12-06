@@ -151,6 +151,22 @@ describe("AI answers and action authorization", () => {
       .toEqual([{ role: "assistant", text: "ну чо, погнали" }]);
   });
 
+  it("strips the repeated dog signature from the reply and prompt", async () => {
+    await setup(json({ reply: "Норм, брат, а я твой верный пёс", action: null }));
+
+    await send(mention("@test_bot как дела?"));
+
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("Норм");
+    expect(String(reply?.body.text)).not.toMatch(/верный\s+п[её]с/i);
+
+    const system = aiRun.mock.calls[0][1].messages
+      .filter((m: any) => m.role === "system")
+      .map((m: any) => m.content)
+      .join("\n");
+    expect(system).not.toMatch(/верный\s+п[её]с/i);
+  });
+
   it("parses a stringified model response too", async () => {
     await setup({ response: JSON.stringify({ reply: "строка тоже ок", action: null }) });
 
