@@ -413,18 +413,21 @@ def render_admin_home() -> tuple[str, InlineKeyboardMarkup]:
             text += f"\n• {ts_txt} {html.escape(who)}: {html.escape(r['action'])}{detail}"
 
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="💩 Цели и реакции", callback_data="menu_mode:reactions"),
-         InlineKeyboardButton(text=f"👥 Игроки ({agg['total_players']})", callback_data="gadmin:players:0")],
+        [InlineKeyboardButton(text=f"👥 Игроки ({agg['total_players']})", callback_data="gadmin:players:0"),
+         InlineKeyboardButton(text="🏆 Рейтинг", callback_data="game_leaderboard")],
         [InlineKeyboardButton(text="⚔️ Ивенты и рейды", callback_data="adm:events"),
-         InlineKeyboardButton(text="⚖️ Баланс игры", callback_data="gadmin:balance")],
-        [InlineKeyboardButton(text="♾ Бесконечный", callback_data="gadmin:endless:0"),
-         InlineKeyboardButton(text="📈 Статистика", callback_data="gadmin:stats")],
-        [InlineKeyboardButton(text="📣 Рассылка", callback_data="gadmin:broadcast"),
+         InlineKeyboardButton(text="♾ Бесконечный", callback_data="gadmin:endless:0")],
+        [InlineKeyboardButton(text="⚖️ Баланс игры", callback_data="gadmin:balance"),
          InlineKeyboardButton(text="⚙️ Настройки игры", callback_data="gadmin:settings")],
-        [InlineKeyboardButton(text=f"🧪 Тестеры ({len(testers)})", callback_data="gadmin:testers:0"),
-         InlineKeyboardButton(text="🧰 Инструменты", callback_data="adm:tools")],
-        [InlineKeyboardButton(text="🎮 Запустить в чат", callback_data="gadmin:launch_here"),
-         InlineKeyboardButton(text="🔄 Обновить", callback_data="adm")],
+        [InlineKeyboardButton(text="📈 Статистика", callback_data="gadmin:stats"),
+         InlineKeyboardButton(text="📣 Рассылка", callback_data="gadmin:broadcast")],
+        [InlineKeyboardButton(text="💩 Цели и реакции", callback_data="menu_mode:reactions"),
+         InlineKeyboardButton(text=f"🧪 Тестеры ({len(testers)})", callback_data="gadmin:testers:0")],
+        [InlineKeyboardButton(text=f"🚧 Техработы: {'ВКЛ' if st['maintenance'] else 'ВЫКЛ'}", callback_data="adm:toggle_maint"),
+         InlineKeyboardButton(text=f"❄️ Топ: {'ЗАМОР.' if st['freeze_leaderboard'] else 'ОТКР.'}", callback_data="adm:toggle_freeze")],
+        [InlineKeyboardButton(text="🧰 Диагностика и БД", callback_data="adm:tools"),
+         InlineKeyboardButton(text="🎮 Запустить в чат", callback_data="gadmin:launch_here")],
+        [InlineKeyboardButton(text="🔄 Обновить панель", callback_data="adm")],
     ])
     return text, kb
 
@@ -612,6 +615,18 @@ async def cb_adm_router(callback: CallbackQuery, state: FSMContext):
 
     try:
         if action in ("", "home"):
+            text, kb = render_admin_home()
+        elif action == "toggle_maint":
+            from game_data import set_game_override
+            cur = bool(get_admin_settings().get("maintenance"))
+            set_game_override("settings", "maintenance", not cur)
+            log_admin_action(callback.from_user.id, callback.from_user.username, "toggle_maintenance", str(not cur))
+            text, kb = render_admin_home()
+        elif action == "toggle_freeze":
+            from game_data import set_game_override
+            cur = bool(get_admin_settings().get("freeze_leaderboard"))
+            set_game_override("settings", "freeze_leaderboard", not cur)
+            log_admin_action(callback.from_user.id, callback.from_user.username, "toggle_freeze_leaderboard", str(not cur))
             text, kb = render_admin_home()
         elif action == "events":
             text, kb = render_events()
