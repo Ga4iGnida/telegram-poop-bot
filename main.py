@@ -2197,14 +2197,19 @@ async def _fetch_worker_leaderboard() -> dict | None:
 
 
 def _normalize_worker_rows(rows: list | None) -> list[dict]:
+    from db.game_scores import is_hidden_from_leaderboard
     out = []
-    for idx, r in enumerate(rows or [], 1):
+    for r in rows or []:
         if not isinstance(r, dict):
             continue
+        uid_val = int(r.get("user_id") or 0)
+        uname_val = str(r.get("username") or "")
+        if is_hidden_from_leaderboard(uid_val, uname_val):
+            continue
         out.append({
-            "rank": int(r.get("rank") or idx),
-            "user_id": int(r.get("user_id") or 0),
-            "username": str(r.get("username") or ""),
+            "rank": len(out) + 1,
+            "user_id": uid_val,
+            "username": uname_val,
             "display_name": str(r.get("display_name") or "Игрок"),
             "best_score": int(r.get("leaderboard_score") or r.get("best_score") or 0),
             "leaderboard_score": int(r.get("leaderboard_score") or r.get("best_score") or 0),
@@ -3056,13 +3061,16 @@ def _render_gadmin_player_detail(uid: int) -> tuple[str, InlineKeyboardMarkup]:
     turns = p["best_turns"] if p.get("best_turns") else "—"
     mp = get_or_create_meta_profile(uid)
     tl = get_talents_state(uid)
+    from db.game_scores import is_hidden_from_leaderboard
     is_tester = is_maintenance_tester(uid, p.get("username", ""))
+    is_hidden = is_hidden_from_leaderboard(uid, p.get("username", ""))
     tester_lbl = "✅ ВКЛ" if is_tester else "❌ ВЫКЛ"
+    hidden_lbl = "🙈 СКРЫТ" if is_hidden else "👁 В ТОПЕ"
     endless_w = int(p.get("endless_best_wave") or 0)
     endless_s = int(p.get("endless_best_score") or 0)
     text = (
         f"👤 <b>{html.escape(p['display_name'])}</b> ({uname})\n"
-        f"🆔 ID: <code>{p['user_id']}</code> · 🧪 Тест-доступ: <b>{tester_lbl}</b>\n\n"
+        f"🆔 ID: <code>{p['user_id']}</code> · 🧪 Тест-доступ: <b>{tester_lbl}</b> · <b>{hidden_lbl}</b>\n\n"
         f"🏆 Лучшие очки: <b>{p['best_score']}</b>\n"
         f"📍 Макс. этап: <b>{p['max_stage']} / 12</b>\n"
         f"👑 Побед: <b>{p['wins_count']}</b> · Лучший забег: <b>{turns}</b> х.\n"
@@ -3073,6 +3081,7 @@ def _render_gadmin_player_detail(uid: int) -> tuple[str, InlineKeyboardMarkup]:
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="💎 Мета V2.0 (Тугрики, Ур, SP, Карты)", callback_data=f"gadmin:plmeta:{uid}")],
         [InlineKeyboardButton(text=f"🧪 Тест-доступ в техработы: {'УБРАТЬ' if is_tester else 'ВЫДАТЬ'}", callback_data=f"gadmin:pl_tester:{uid}")],
+        [InlineKeyboardButton(text=f"{'👁 Вернуть в таблицу лидеров' if is_hidden else '🙈 Скрыть из таблицы лидеров'}", callback_data=f"gadmin:pl_hide:{uid}")],
         [
             InlineKeyboardButton(text="-100 очк.", callback_data=f"gadmin:pladd:{uid}:-100"),
             InlineKeyboardButton(text="+100 очк.", callback_data=f"gadmin:pladd:{uid}:100"),
@@ -3790,6 +3799,40 @@ async def cb_game_admin(callback: CallbackQuery, state: FSMContext):
         text, kb = _render_gadmin_player_detail(uid)
         await _edit_callback_screen(callback, text, kb)
         await callback.answer(f"{'Выдан' if added else 'Забран'} тест-доступ!")
+        return
+
+    if action == "pl_hide":
+        from db.game_scores import toggle_hidden_from_leaderboard
+        import urllib.request
+        uid = int(parts[2])
+        p = get_player_game_stats(uid) or {}
+        un = p.get("username") or ""
+        now_hidden = toggle_hidden_from_leaderboard(uid, un)
+        base = (get_public_url() or "").rstrip("/")
+        if base.startswith("http") and callback.from_user:
+            adm_tok = sign_game_token({
+                "uid": callback.from_user.id,
+                "un": callback.from_user.username or "",
+                "fn": callback.from_user.full_name or "Admin",
+            })
+            payload = json.dumps({"token": adm_tok, "user_id": uid, "username": un, "hidden": now_hidden}).encode("utf-8")
+            def _sync_hide():
+                req = urllib.request.Request(
+                    f"{base}/api/game/admin/leaderboard/hide",
+                    data=payload,
+                    headers={"Content-Type": "application/json", "Authorization": f"Bearer {adm_tok}"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=4):
+                    pass
+            try:
+                await asyncio.to_thread(_sync_hide)
+            except Exception as e:
+                logging.debug(f"worker pl_hide sync note: {e}")
+        log_admin_action(callback.from_user.id, callback.from_user.username, "pl_hide", f"uid={uid} hidden={now_hidden}")
+        text, kb = _render_gadmin_player_detail(uid)
+        await _edit_callback_screen(callback, text, kb)
+        await callback.answer("🙈 Игрок скрыт из топа!" if now_hidden else "👁 Игрок возвращён в топ!")
         return
 
     if action == "endless":

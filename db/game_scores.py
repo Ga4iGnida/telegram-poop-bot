@@ -167,12 +167,17 @@ def get_game_leaderboard(limit: int = 50) -> list[dict]:
     except Exception as e:
         logging.error(f"Ошибка чтения рейтинга игры: {e}")
 
-    from db.events import get_active_event_id
+    from db.raid import get_active_event_id
     top3_crowns = get_raid_top3_ids(get_active_event_id())
+    hidden_uids, hidden_unames = get_hidden_leaderboard_sets()
     res = []
-    for idx, row in enumerate(rows, 1):
+    for row in rows:
+        uid = row[0]
+        uname = str(row[1] or "").strip().lstrip("@").lower()
+        if uid in hidden_uids or (uname and uname in hidden_unames):
+            continue
         res.append({
-            "rank": idx,
+            "rank": len(res) + 1,
             "user_id": row[0],
             "username": row[1] or "",
             "display_name": row[2] or "Игрок",
@@ -185,6 +190,72 @@ def get_game_leaderboard(limit: int = 50) -> list[dict]:
             "raid_crown": top3_crowns.get(row[0], 0),
         })
     return res
+
+
+def get_hidden_leaderboard_sets() -> tuple[set[int], set[str]]:
+    import json as _json
+    from db.settings import get_setting
+    raw = get_setting("hidden_leaderboard_users", "") or ""
+    uids: set[int] = set()
+    unames: set[str] = {"sofia_z378"}
+    try:
+        data = _json.loads(raw) if raw else {}
+        if isinstance(data, dict):
+            for x in data.get("uids") or []:
+                if str(x).isdigit():
+                    uids.add(int(x))
+            for x in data.get("unames") or []:
+                u = str(x or "").strip().lstrip("@").lower()
+                if u:
+                    unames.add(u)
+            for x in data.get("unhidden_unames") or []:
+                unames.discard(str(x or "").strip().lstrip("@").lower())
+    except Exception:
+        pass
+    return uids, unames
+
+
+def is_hidden_from_leaderboard(uid: int | None = None, username: str = "") -> bool:
+    uids, unames = get_hidden_leaderboard_sets()
+    if uid is not None and int(uid) in uids:
+        return True
+    u = str(username or "").strip().lstrip("@").lower()
+    return bool(u and u in unames)
+
+
+def toggle_hidden_from_leaderboard(uid: int, username: str = "") -> bool:
+    import json as _json
+    from db.settings import get_setting, set_setting
+    raw = get_setting("hidden_leaderboard_users", "") or ""
+    try:
+        data = _json.loads(raw) if raw else {}
+        if not isinstance(data, dict):
+            data = {}
+    except Exception:
+        data = {}
+    uids = {int(x) for x in (data.get("uids") or []) if str(x).isdigit()}
+    unames = {str(x).strip().lstrip("@").lower() for x in (data.get("unames") or ["sofia_z378"]) if x}
+    unhidden = {str(x).strip().lstrip("@").lower() for x in (data.get("unhidden_unames") or []) if x}
+    uname = str(username or "").strip().lstrip("@").lower()
+    currently_hidden = (int(uid) in uids) or (uname and uname in unames and uname not in unhidden)
+    if currently_hidden:
+        uids.discard(int(uid))
+        if uname:
+            unames.discard(uname)
+            unhidden.add(uname)
+        new_state = False
+    else:
+        uids.add(int(uid))
+        if uname:
+            unames.add(uname)
+            unhidden.discard(uname)
+        new_state = True
+    set_setting("hidden_leaderboard_users", _json.dumps({
+        "uids": sorted(uids),
+        "unames": sorted(unames),
+        "unhidden_unames": sorted(unhidden),
+    }))
+    return new_state
 
 
 def get_endless_leaderboard(limit: int = 50) -> list[dict]:
@@ -216,12 +287,17 @@ def get_endless_leaderboard(limit: int = 50) -> list[dict]:
     except Exception as e:
         logging.error(f"Ошибка чтения рейтинга бесконечного режима: {e}")
 
-    from db.events import get_active_event_id
+    from db.raid import get_active_event_id
     top3_crowns = get_raid_top3_ids(get_active_event_id())
+    hidden_uids, hidden_unames = get_hidden_leaderboard_sets()
     res = []
-    for idx, row in enumerate(rows, 1):
+    for row in rows:
+        uid = row[0]
+        uname = str(row[1] or "").strip().lstrip("@").lower()
+        if uid in hidden_uids or (uname and uname in hidden_unames):
+            continue
         res.append({
-            "rank": idx,
+            "rank": len(res) + 1,
             "user_id": row[0],
             "username": row[1] or "",
             "display_name": row[2] or "Игрок",
