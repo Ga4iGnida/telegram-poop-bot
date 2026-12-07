@@ -1907,13 +1907,14 @@ def build_user_game_url(user: types.User, chat_id: int | None = None, message_id
 
 
 def build_game_reply_markup(user: types.User | None = None, private: bool = False) -> InlineKeyboardMarkup:
-    # В личке web_app-кнопка открывает игру сразу с подписанным токеном: initData
-    # в браузере нет, поэтому без токена вход через Telegram не срабатывает.
+    # В личке web_app-кнопка открывает игру без зашитого token=: Telegram передаёт
+    # актуальный initData того, кто нажал кнопку, а браузерная ссылка выдаётся
+    # персонально нажавшему через callback_data.
     if user and private:
-        game_url = build_user_game_url(user)
+        game_url = f"{get_public_url()}/game/"
         rows = [
             [InlineKeyboardButton(text="🎮 Играть: Таня vs Бывшие", web_app=WebAppInfo(url=game_url))],
-            [InlineKeyboardButton(text="🌐 Открыть в браузере", url=game_url)],
+            [InlineKeyboardButton(text="🌐 Открыть в браузере", callback_data="game_open_browser")],
             [InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")],
         ]
         return InlineKeyboardMarkup(inline_keyboard=rows)

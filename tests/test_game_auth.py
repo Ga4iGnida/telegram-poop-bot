@@ -25,8 +25,9 @@ def test_private_game_markup_opens_signed_webapp():
     kb = main.build_game_reply_markup(user, private=True)
     game_btn = kb.inline_keyboard[0][0]
     browser_btn = kb.inline_keyboard[1][0]
-    assert game_btn.web_app and "token=" in game_btn.web_app.url
-    assert "token=" in browser_btn.url
+    assert game_btn.web_app and game_btn.web_app.url.endswith("/game/")
+    assert "token=" not in game_btn.web_app.url
+    assert browser_btn.callback_data == "game_open_browser"
 
 
 def test_group_game_markup_keeps_callback_game():
