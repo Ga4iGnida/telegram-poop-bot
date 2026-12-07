@@ -167,7 +167,7 @@ def get_game_leaderboard(limit: int = 50) -> list[dict]:
     except Exception as e:
         logging.error(f"Ошибка чтения рейтинга игры: {e}")
 
-    from db.raid import get_active_event_id
+    from db.events import get_active_event_id
     top3_crowns = get_raid_top3_ids(get_active_event_id())
     res = []
     for idx, row in enumerate(rows, 1):
@@ -216,7 +216,7 @@ def get_endless_leaderboard(limit: int = 50) -> list[dict]:
     except Exception as e:
         logging.error(f"Ошибка чтения рейтинга бесконечного режима: {e}")
 
-    from db.raid import get_active_event_id
+    from db.events import get_active_event_id
     top3_crowns = get_raid_top3_ids(get_active_event_id())
     res = []
     for idx, row in enumerate(rows, 1):
