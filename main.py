@@ -1917,10 +1917,11 @@ def build_game_reply_markup(user: types.User | None = None, private: bool = Fals
             [InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")],
         ]
         return InlineKeyboardMarkup(inline_keyboard=rows)
-    site_url = build_user_game_url(user) if user else f"{get_public_url()}/game/"
+    # В группе и инлайн-сообщениях никогда не зашиваем чужой token= в общую URL-кнопку:
+    # каждый нажавший получает свою личную ссылку через callback_data.
     rows = [
         [InlineKeyboardButton(text="🎮 Играть: Таня vs Бывшие", callback_game=CallbackGame())],
-        [InlineKeyboardButton(text="🌐 Открыть на сайте", url=site_url)],
+        [InlineKeyboardButton(text="🌐 Открыть в браузере", callback_data="game_open_browser")],
         [InlineKeyboardButton(text="🏆 Глобальный рейтинг", callback_data="game_leaderboard")],
     ]
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -2146,12 +2147,104 @@ async def cb_launch_html5_game(callback: CallbackQuery):
     await callback.answer(url=url)
 
 
+@dp.callback_query(F.data == "game_open_browser")
+async def cb_game_open_browser(callback: CallbackQuery):
+    if not callback.from_user:
+        await callback.answer()
+        return
+    cfg = get_client_game_config()
+    st = cfg.get("admin_settings", {})
+    if st.get("maintenance") and not has_maintenance_user_access(callback.from_user):
+        await callback.answer(f"🛠 {st.get('maintenance_msg') or 'Игра на техобслуживании!'}"[:200], show_alert=True)
+        return
+    personal_url = build_user_game_url(
+        user=callback.from_user,
+        chat_id=callback.message.chat.id if callback.message else None,
+        message_id=callback.message.message_id if callback.message else None,
+        inline_message_id=callback.inline_message_id,
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🌐 Запустить со своего профиля", url=personal_url)],
+    ])
+    try:
+        await bot.send_message(
+            chat_id=callback.from_user.id,
+            text="🌐 <b>Твоя личная ссылка для игры в браузере:</b>\n(привязана только к твоему профилю)",
+            reply_markup=kb,
+        )
+        await callback.answer("Отправил твою личную ссылку в ЛС!")
+    except Exception:
+        await callback.answer("Напиши боту /start в личку, чтобы получить свою ссылку!", show_alert=True)
+
+
+async def _fetch_worker_leaderboard() -> dict | None:
+    """Читает актуальный рейтинг с Cloudflare Worker D1, чтобы бот совпадал с игрой."""
+    import urllib.request
+    base = (get_public_url() or "").rstrip("/")
+    if not base.startswith("http"):
+        return None
+    url = f"{base}/api/game/leaderboard"
+    def _get():
+        req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "telegram-poop-bot/1.0"})
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    try:
+        data = await asyncio.to_thread(_get)
+        return data if isinstance(data, dict) and data.get("ok") else None
+    except Exception as e:
+        logging.debug(f"worker leaderboard fetch fallback: {e}")
+        return None
+
+
+def _normalize_worker_rows(rows: list | None) -> list[dict]:
+    out = []
+    for idx, r in enumerate(rows or [], 1):
+        if not isinstance(r, dict):
+            continue
+        out.append({
+            "rank": int(r.get("rank") or idx),
+            "user_id": int(r.get("user_id") or 0),
+            "username": str(r.get("username") or ""),
+            "display_name": str(r.get("display_name") or "Игрок"),
+            "best_score": int(r.get("leaderboard_score") or r.get("best_score") or 0),
+            "leaderboard_score": int(r.get("leaderboard_score") or r.get("best_score") or 0),
+            "max_stage": int(r.get("max_stage") or 0),
+            "wins_count": int(r.get("wins_count") or 0),
+            "best_turns": r.get("best_turns"),
+            "endless_best_wave": int(r.get("endless_best_wave") or 0),
+            "endless_best_score": int(r.get("endless_best_score") or 0),
+            "best_run_damage": int(r.get("best_run_damage") or 0),
+            "total_damage": int(r.get("total_damage") or 0),
+        })
+    return out
+
+
+async def _load_leaderboard_data(tab: str, uid: int | None):
+    live = await _fetch_worker_leaderboard()
+    if live:
+        total_players = int(live.get("total_players") or 0)
+        if tab == "raid":
+            rows = _normalize_worker_rows(live.get("raid_leaderboard"))
+            ev = live.get("raid") or get_raid_event()
+            return rows, {"total_players": total_players, "player_rank": None}, ev
+        if tab == "endless":
+            rows = _normalize_worker_rows(live.get("endless_leaderboard"))
+            return rows, {"total_players": total_players, "player_rank": None}, None
+        rows = _normalize_worker_rows(live.get("leaderboard"))
+        p_rank = next((r["rank"] for r in rows if uid and r["user_id"] == uid), None)
+        return rows, {"total_players": total_players or len(rows), "player_rank": p_rank}, None
+    if tab == "raid":
+        return get_raid_leaderboard(limit=15), {}, get_raid_event()
+    if tab == "endless":
+        return get_endless_leaderboard(limit=15), {}, None
+    return get_game_leaderboard(limit=15), get_game_leaderboard_meta(uid), None
+
+
 @dp.inline_query()
 async def inline_game_query(inline_query: InlineQuery):
     short_name = get_game_short_name()
     uid = inline_query.from_user.id if inline_query.from_user else None
-    rows = get_game_leaderboard(limit=15)
-    meta = get_game_leaderboard_meta(uid)
+    rows, meta, _ = await _load_leaderboard_data("global", uid)
     lb_text = format_leaderboard_text(rows, requester_id=uid, meta=meta)
 
     if rows:
@@ -2188,8 +2281,7 @@ async def inline_game_query(inline_query: InlineQuery):
 async def cmd_game_leaderboard(message: types.Message, state: FSMContext):
     await state.clear()
     uid = message.from_user.id if message.from_user else None
-    rows = get_game_leaderboard(limit=15)
-    meta = get_game_leaderboard_meta(uid)
+    rows, meta, _ = await _load_leaderboard_data("global", uid)
     text = format_leaderboard_text(rows, requester_id=uid, meta=meta)
     await message.reply(text, reply_markup=_build_leaderboard_refresh_markup())
 
@@ -2197,8 +2289,7 @@ async def cmd_game_leaderboard(message: types.Message, state: FSMContext):
 @dp.callback_query(F.data == "game_leaderboard")
 async def cb_game_leaderboard(callback: CallbackQuery):
     uid = callback.from_user.id
-    rows = get_game_leaderboard(limit=15)
-    meta = get_game_leaderboard_meta(uid)
+    rows, meta, _ = await _load_leaderboard_data("global", uid)
     if callback.message:
         text = format_leaderboard_text(rows, requester_id=uid, meta=meta)
         await callback.message.answer(text, reply_markup=_build_leaderboard_refresh_markup())
@@ -2214,16 +2305,12 @@ async def cb_game_leaderboard_refresh(callback: CallbackQuery):
     data = getattr(callback, "data", "") or ""
     tab = "raid" if data.endswith(":raid") else ("endless" if data.endswith(":endless") else "global")
     is_tab_switch = data.startswith("game_leaderboard_tab:")
+    rows, meta, ev = await _load_leaderboard_data(tab, uid)
     if tab == "raid":
-        rows = get_raid_leaderboard(limit=15)
-        ev = get_raid_event()
-        text = format_raid_leaderboard_text(rows, requester_id=uid, ev=ev)
+        text = format_raid_leaderboard_text(rows, requester_id=uid, ev=ev or get_raid_event())
     elif tab == "endless":
-        rows = get_endless_leaderboard(limit=15)
         text = format_endless_leaderboard_text(rows, requester_id=uid)
     else:
-        rows = get_game_leaderboard(limit=15)
-        meta = get_game_leaderboard_meta(uid)
         text = format_leaderboard_text(rows, requester_id=uid, meta=meta)
     kb = _build_leaderboard_refresh_markup(tab)
     try:
