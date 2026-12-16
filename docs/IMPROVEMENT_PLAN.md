@@ -1,6 +1,6 @@
 # План улучшений бота «Гачигнида»
 
-Аудит: `telegram-poop-bot-master`, ветка `cloudflare-worker`, версия v90 (`4d1dd008`), 16.12.2026.
+Аудит: `telegram-poop-bot-master`, ветка `cloudflare-worker`, версия v91 (`352ffdb3`), 16.12.2026.
 Критерии: надёжность, стоимость (D1 free tier), UX, безопасность, поддерживаемость.
 
 ## 1. Метод
@@ -48,7 +48,7 @@ now: /help /game /top /remind /ai /style /memory /sum /everyone /mydata
 o11y за последний час: 59 служебных событий, 9×302, 7×200, **ни одного 5xx**.
 Ограничение: отправить сообщение от лица пользователя из этой среды нельзя, поэтому ответы команд проверены тестами (165/165), а не живой перепиской. Меню команд установлено вживую.
 
-После P0 (v90 `4d1dd008`): созданы очереди `poop-bot-updates` и `poop-bot-updates-dlq`, миграция `0010_processed_updates` применена удалённо, деплой подтвердил `Producer for poop-bot-updates` / `Consumer for poop-bot-updates`. Тесты: 168/168.
+После P0 (финальный деплой v91 `352ffdb3`): созданы очереди `poop-bot-updates` и `poop-bot-updates-dlq`, миграция `0010_processed_updates` применена удалённо, деплой подтвердил `Producer for poop-bot-updates` / `Consumer for poop-bot-updates`. Тесты: 168/168.
 
 ## 5. Roadmap: что осталось
 
@@ -85,7 +85,7 @@ npm run typecheck   # tsc --noEmit, чисто
 npm test            # 14 файлов, 165/165
 ```
 
-Деплой: `.\node_modules\.bin\wrangler.cmd deploy` (v90 `4d1dd008`).
+Деплой: `.\node_modules\.bin\wrangler.cmd deploy` (v91 `352ffdb3`).
 
 ## Источники
 
