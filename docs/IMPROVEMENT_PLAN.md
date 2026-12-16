@@ -101,6 +101,8 @@ npm test            # 18 файлов, 197/197
 
 Замер скорости 16.12.2026 (o11y, 29 ответов за 2 часа): Workers AI — медиана 15.3 с, среднее 15.9 с; FreeLLMAPI — медиана 16.2 с, среднее 17.2 с. Скорость не является аргументом за переезд: узкое место — модель и длинный контекст, а не провайдер.
 
+Замер `reasoning_effort` 16.12.2026 на реальном размере промпта (7.9k токенов входа, gpt-oss-120b): default — 2.9 с и 5.8 с, reasoning 316–407 токенов; `low` — 1.7 с и 5.2 с, reasoning 59–60 токенов. Для ответов в чате включён `low`; сводки памяти остаются на полном режиме, потому что память — долговременный контекст.
+
 ## Источники
 
 - grammY: [Long Polling vs. Webhooks](https://grammy.dev/guide/deployment-types), [Cloudflare Workers](https://grammy.dev/hosting/cloudflare-workers-nodejs)
