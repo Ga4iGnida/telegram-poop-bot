@@ -7,6 +7,8 @@ export interface Env {
   WEBHOOK_SECRET: string;
   /** Workers AI model id; override if the default is retired. */
   AI_MODEL?: string;
+  /** Workers AI vision model for photos; default @cf/google/gemma-4-26b-a4b-it. */
+  AI_VISION_MODEL?: string;
 
   /** OpenAI-compatible fallback endpoint, e.g. https://host/v1 (the worker appends /chat/completions). */
   AI_FALLBACK_URL?: string;

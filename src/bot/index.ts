@@ -29,6 +29,7 @@ import { answerWithAi } from "../ai/brain";
 import { compactChatMemory } from "../ai/memory";
 import { deleteChatMemory, getChatMemory } from "../db/memory";
 import { transcribeTelegramAudio } from "../ai/transcribe";
+import { describeTelegramPhoto } from "../ai/vision";
 import { registerPaymentHandlers } from "./payments";
 import { deleteBotUser, exportBotUser } from "../privacy";
 import { NAV_TEXTS } from "./nav";
@@ -1021,6 +1022,18 @@ function configure(bot: Bot<BotCtx>): void {
           return;
         }
         logged = `[${msg.voice ? "голосовое" : "кружок"}] ${transcript}`;
+      }
+    }
+    const photo = msg.photo?.[msg.photo.length - 1];
+    if (photo) {
+      // Same rule as the answer itself: private, reply to the bot, or called by name/@.
+      const addressed =
+        msg.chat.type === "private" ||
+        msg.reply_to_message?.from?.id === ctx.me.id ||
+        (!!logged && (mentionsWord(logged, ctx.me.first_name) || (!!ctx.me.username && new RegExp(`@${ctx.me.username}\\b`, "i").test(logged))));
+      if (addressed) {
+        const description = await describeTelegramPhoto(ctx.env, photo.file_id);
+        if (description) logged = `[фото] ${description}${logged ? `\n${logged}` : ""}`;
       }
     }
 

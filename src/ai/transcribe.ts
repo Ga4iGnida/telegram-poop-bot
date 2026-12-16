@@ -1,19 +1,11 @@
 import type { Env } from "../env";
+import { bytesToBase64 } from "../lib/base64";
 import { downloadTelegramFile, tgApi } from "../lib/telegram";
 import { fallbackEndpoint, fallbackHeaders, fallbackModel } from "./fallback";
 
 export const WHISPER_MODEL = "@cf/openai/whisper-large-v3-turbo";
 const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
 const FALLBACK_TIMEOUT_MS = 45_000;
-
-function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(binary);
-}
 
 function mimeFor(path: string): string {
   const ext = path.toLowerCase().match(/\.[a-z0-9]+$/)?.[0] ?? ".ogg";
@@ -85,7 +77,7 @@ export async function transcribeTelegramAudio(env: Env, fileId: string, sizeHint
     if (env.AI) {
       try {
         const res = (await env.AI.run(WHISPER_MODEL, {
-          audio: toBase64(bytes),
+          audio: bytesToBase64(bytes),
           language: "ru",
           vad_filter: true,
         })) as unknown as { text?: unknown };

@@ -456,6 +456,46 @@ describe("AI answers and action authorization", () => {
     expect(prompt).toMatch(/отвечает \(реплаем\)/);
   });
 
+  it("describes a photo with the vision model before answering", async () => {
+    await setup(null, {}, async (model: string) => {
+      if (model.includes("gemma")) return { choices: [{ message: { content: "красный квадрат с котом" } }] };
+      return json({ reply: "вижу кота", action: null });
+    });
+
+    await send({
+      update_id: 2,
+      message: {
+        message_id: 501,
+        date: Math.floor(Date.now() / 1000),
+        chat: { id: 42, type: "private" },
+        from: { id: 42, is_bot: false, first_name: "Руслан" },
+        photo: [{ file_id: "photo-1", file_unique_id: "u1", width: 100, height: 100 }],
+      },
+    });
+
+    expect(aiRun).toHaveBeenCalledTimes(2);
+    const chatPrompt = aiRun.mock.calls[1][1].messages.map((m: any) => String(m.content)).join("\n");
+    expect(chatPrompt).toContain("красный квадрат с котом");
+    expect(String(tgCalls.find((c) => c.method === "sendMessage")?.body.text)).toContain("вижу кота");
+  });
+
+  it("does not spend vision on an unaddressed group photo", async () => {
+    await setup(json({ reply: "не должно отправиться", action: null }));
+
+    await send({
+      update_id: 3,
+      message: {
+        message_id: 502,
+        date: Math.floor(Date.now() / 1000),
+        chat: { id: -100777, type: "supergroup", title: "Друзья" },
+        from: { id: 777, is_bot: false, first_name: "Лиза" },
+        photo: [{ file_id: "photo-2", file_unique_id: "u2", width: 100, height: 100 }],
+      },
+    });
+
+    expect(aiRun).not.toHaveBeenCalled();
+  });
+
   it("stays silent when the owner disabled AI for the chat", async () => {
     await setup(json({ reply: "не должно отправиться", action: null }));
     env.__db.exec(`INSERT INTO settings (key, value) VALUES ('ai_cfg:-100777', '{"off":true}')`);
