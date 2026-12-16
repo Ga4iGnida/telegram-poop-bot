@@ -1,6 +1,6 @@
 # План улучшений бота «Гачигнида»
 
-Аудит: `telegram-poop-bot-master`, ветка `cloudflare-worker`, версия v91 (`352ffdb3`), 16.12.2026.
+Аудит: `telegram-poop-bot-master`, ветка `cloudflare-worker`, версия v92 (`733b3ae9`), 16.12.2026.
 Критерии: надёжность, стоимость (D1 free tier), UX, безопасность, поддерживаемость.
 
 ## 1. Метод
@@ -85,7 +85,7 @@ npm run typecheck   # tsc --noEmit, чисто
 npm test            # 14 файлов, 165/165
 ```
 
-Деплой: `.\node_modules\.bin\wrangler.cmd deploy` (v91 `352ffdb3`).
+Деплой: `.\node_modules\.bin\wrangler.cmd deploy` (v92 `733b3ae9`).
 
 ## Источники
 
