@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="330" viewBox="0 0 1200 330">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#111b22"/><stop offset="1" stop-color="#252a25"/></linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#68b6d2"/><stop offset="1" stop-color="#9eaf93"/></linearGradient>
+    <radialGradient id="glow"><stop offset="0" stop-color="#68b6d2" stop-opacity=".22"/><stop offset="1" stop-color="#68b6d2" stop-opacity="0"/></radialGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#d7ddce" stroke-opacity=".055" stroke-width="1"/></pattern>
+  </defs>
+  <rect width="1200" height="330" rx="22" fill="url(#bg)"/>
+  <rect width="1200" height="330" rx="22" fill="url(#grid)"/>
+  <circle cx="1010" cy="160" r="285" fill="url(#glow)"/>
+  <path d="M0 292H1200" stroke="url(#edge)" stroke-opacity=".8" stroke-width="2"/>
+  <rect x="70" y="62" width="7" height="31" rx="3" fill="#68b6d2"/>
+  <text x="98" y="82" fill="#68b6d2" font-size="15" font-weight="700" letter-spacing="3" font-family="Arial, sans-serif">TELEGRAM BOT  /  CLOUDFLARE WORKERS</text>
+  <text x="94" y="158" fill="#f1eee5" font-size="53" font-weight="700" letter-spacing="-1.5" font-family="Arial, 'Segoe UI', sans-serif">Таня vs Бывшие</text>
+  <text x="98" y="205" fill="#c1c5bb" font-size="19" font-family="Arial, 'Segoe UI', sans-serif">Webhook, conversations and game services in one bot</text>
+  <rect x="98" y="249" width="126" height="3" rx="2" fill="#68b6d2"/>
+  <text x="98" y="273" fill="#8f9a8f" font-size="12" letter-spacing="3" font-family="monospace">GA4IGNIDA  /  OPEN SOURCE PROJECT</text>
+  <g transform="translate(798 56)">
+      <rect x="20" y="25" width="250" height="66" rx="15" fill="#20333c" stroke="#68b6d2" stroke-width="2"/>
+      <circle cx="47" cy="58" r="8" fill="#68b6d2"/><path d="M67 48h150M67 63h112" stroke="#b8d3d9" stroke-width="5" stroke-linecap="round" opacity=".8"/>
+      <rect x="76" y="111" width="223" height="61" rx="15" fill="#2b342e" stroke="#9eaf93" stroke-width="2"/>
+      <path d="M100 133h135M100 149h95" stroke="#d3ddc8" stroke-width="5" stroke-linecap="round" opacity=".8"/>
+      <rect x="12" y="190" width="292" height="48" rx="10" fill="#17252c" stroke="#587984" stroke-width="1.5"/>
+      <text x="158" y="220" text-anchor="middle" fill="#9dc6d0" font-size="13" letter-spacing="3" font-family="monospace">BOT  →  GAME WORKER  →  D1</text>
+      <path d="M145 91v19M190 172v18" stroke="#68b6d2" stroke-width="2" stroke-dasharray="4 5"/>
+    </g>
+  <rect x="1" y="1" width="1198" height="328" rx="21" fill="none" stroke="#ffffff" stroke-opacity=".12"/>
+</svg>
