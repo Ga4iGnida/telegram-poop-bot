@@ -40,7 +40,7 @@ async function setWebhook() {
     url: `${PUBLIC_URL}/telegram/webhook`,
     secret_token: SECRET,
     drop_pending_updates: false,
-    allowed_updates: ["message", "callback_query", "inline_query", "chat_member", "message_reaction", "my_chat_member"],
+    allowed_updates: ["message", "callback_query", "inline_query", "chat_member", "message_reaction", "my_chat_member", "pre_checkout_query"],
   });
   console.log("webhook set:", result ? "ok" : result);
 
@@ -52,6 +52,7 @@ async function setWebhook() {
       { command: "stickers", description: "Управление стикерами" },
       { command: "game", description: "Игра: Таня vs Бывшие" },
       { command: "top", description: "Глобальный рейтинг" },
+      { command: "paysupport", description: "Поддержка по оплате Stars" },
     ],
   });
   await call("setMyCommands", {
@@ -60,6 +61,7 @@ async function setWebhook() {
       { command: "everyone", description: "Тегнуть всех (админы группы)" },
       { command: "game", description: "Игра: Таня vs Бывшие" },
       { command: "top", description: "Глобальный рейтинг" },
+      { command: "paysupport", description: "Поддержка по оплате Stars" },
       { command: "menu", description: "Панель управления (владелец)" },
     ],
   });
