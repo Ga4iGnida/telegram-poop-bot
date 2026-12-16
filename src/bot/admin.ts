@@ -18,6 +18,7 @@ import { baseGameConfig } from "../game/config";
 import { clearFlow, getFlow, setFlow } from "./flow";
 import { NAV_TEXTS } from "./nav";
 import { chatLang, t, type Lang, type StringKey } from "./i18n";
+import { clip } from "../lib/text";
 
 export async function renderAdminHomeText(env: Env, targets: number, autoTargets: number, agg: Record<string, any>, lang: Lang = "ru"): Promise<string> {
   const ov = await getGameOverrides(env);
@@ -242,7 +243,7 @@ async function showPlayers(ctx: BotCtx, page = 0): Promise<void> {
   const slice = rows.slice(p * per, p * per + per);
   const kb = new InlineKeyboard();
   for (const r of slice) {
-    kb.text(`${r.rank}. ${String(r.display_name || r.username || r.user_id).slice(0, 20)} — ${r.best_score}`, `gadmin:pl:${r.user_id}`).row();
+    kb.text(`${r.rank}. ${clip(String(r.display_name || r.username || r.user_id), 20)} — ${r.best_score}`, `gadmin:pl:${r.user_id}`).row();
   }
   if (p > 0) kb.text("⬅️", `gadmin:players:${p - 1}`);
   if ((p + 1) * per < rows.length) kb.text("➡️", `gadmin:players:${p + 1}`);
@@ -348,7 +349,7 @@ async function showTesters(ctx: BotCtx): Promise<void> {
   const kb = new InlineKeyboard();
   list.slice(0, 20).forEach((tester, i) => {
     const label = typeof tester === "string" ? tester : tester.label || tester.username || tester.uid;
-    kb.text(`❌ ${String(label).slice(0, 24)}`, `gadmin:tester_del:${i}`).row();
+    kb.text(`❌ ${clip(String(label), 24)}`, `gadmin:tester_del:${i}`).row();
   });
   kb.text(t(lang, "adm_btn_tester_add"), "gadmin:tester_add").row().text(t(lang, "adm_settings_back"), "gadmin:settings");
   await edit(ctx, `${t(lang, "adm_testers_title")}\n\n${list.length ? t(lang, "adm_testers_delete_hint") : t(lang, "adm_testers_empty")}`, kb);

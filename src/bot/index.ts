@@ -1,6 +1,7 @@
 ﻿import { Bot, Context, InlineKeyboard, InputFile } from "grammy";
 import type { Env } from "../env";
 import { escapeHtml, safeInt } from "../lib/http";
+import { clip } from "../lib/text";
 import { tgApi } from "../lib/telegram";
 import { alertAdmin } from "../lib/alert";
 import { signGameToken, timingSafeEqual } from "../lib/token";
@@ -502,7 +503,7 @@ function configure(bot: Bot<BotCtx>): void {
           id: tk.id,
           when: formatDelay(Math.max(1, tk.run_at - now)),
           where,
-          text: escapeHtml(tk.text.slice(0, 60)),
+          text: escapeHtml(clip(tk.text, 60)),
         });
       });
       await ctx.reply(t(lang, "remind_list", { lines: lines.join("\n") }));

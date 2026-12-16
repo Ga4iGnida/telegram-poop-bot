@@ -1,9 +1,25 @@
 import { createHash, createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { signGameToken, verifyGameToken } from "../src/lib/token";
+import { clip } from "../src/lib/text";
 import { buildGameConfig } from "../src/game/config";
 
 const BOT_TOKEN = "123456:TEST_TOKEN";
+
+const hasLoneSurrogate = (s: string) =>
+  [...s].some((ch) => ch.length === 1 && ch.charCodeAt(0) >= 0xd800 && ch.charCodeAt(0) <= 0xdfff);
+
+describe("clip", () => {
+  it("never splits an emoji into a lone surrogate", () => {
+    // The real leaderboard name that broke the players screen.
+    const name = "𝕾𝖋_𝕾𝖔𝖗𝖈𝖎𝖊𝖗𝖊";
+    expect(hasLoneSurrogate(name.slice(0, 20))).toBe(true);
+    expect(hasLoneSurrogate(clip(name, 20))).toBe(false);
+    expect(clip("🩰", 20)).toBe("🩰");
+    expect(clip("Кристиша🤍", 20)).toBe("Кристиша🤍");
+    expect(clip("abcdef", 3)).toBe("abc");
+  });
+});
 
 describe("game token", () => {
   it("round-trips payload", async () => {
