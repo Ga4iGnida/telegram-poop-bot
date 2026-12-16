@@ -146,6 +146,8 @@ describe("Telegram Stars bot integration", () => {
     expect(saved?.attempts).toBe(1);
 
     gameStatus = 200;
+    // The cron retries with a 5-minute backoff so an outage does not rewrite rows every minute.
+    env.__db.prepare("UPDATE bot_payment_events SET updated_at = datetime('now', '-10 minutes')").run();
     const result = await retryPaymentEvents(env);
     expect(result.processed).toBe(1);
     saved = queryTestDb<{ status: string; attempts: number }>(env, "SELECT status, attempts FROM bot_payment_events WHERE id = 'sp:charge-1'")[0];
@@ -193,6 +195,7 @@ describe("Telegram Stars bot integration", () => {
     expect(queryTestDb<{ status: string }>(env, "SELECT status FROM bot_payment_events WHERE id = 'refund:order-1:charge-1'")[0]?.status).toBe("revocation_pending");
 
     gameRefundStatus = 200;
+    env.__db.prepare("UPDATE bot_payment_events SET updated_at = datetime('now', '-10 minutes')").run();
     const result = await retryRefundEvents(env);
     expect(result.completed).toBe(1);
     expect(queryTestDb<{ status: string }>(env, "SELECT status FROM bot_payment_events WHERE id = 'refund:order-1:charge-1'")[0]?.status).toBe("completed");

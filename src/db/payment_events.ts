@@ -35,9 +35,10 @@ export async function paymentEvent(env: Env, id: string): Promise<PaymentEventRo
 }
 
 export async function pendingPaymentEvents(env: Env, limit = 20): Promise<PaymentEventRow[]> {
+  // Five-minute backoff: a game outage would otherwise rewrite the same rows every cron minute.
   return all<PaymentEventRow>(
     env,
-    "SELECT * FROM bot_payment_events WHERE status = 'pending' ORDER BY created_at LIMIT ?",
+    "SELECT * FROM bot_payment_events WHERE status = 'pending' AND updated_at <= datetime('now', '-5 minutes') ORDER BY created_at LIMIT ?",
     limit,
   );
 }
@@ -87,7 +88,7 @@ export async function processPaymentEvent(env: Env, row: PaymentEventRow): Promi
 export async function retryRefundEvents(env: Env): Promise<{ completed: number; pending: number }> {
   const rows = await all<PaymentEventRow>(
     env,
-    "SELECT * FROM bot_payment_events WHERE kind = 'refund' AND status IN ('telegram_refunded', 'revocation_pending') ORDER BY created_at LIMIT 20",
+    "SELECT * FROM bot_payment_events WHERE kind = 'refund' AND status IN ('telegram_refunded', 'revocation_pending') AND updated_at <= datetime('now', '-5 minutes') ORDER BY created_at LIMIT 20",
   );
   let completed = 0;
   let pending = 0;
