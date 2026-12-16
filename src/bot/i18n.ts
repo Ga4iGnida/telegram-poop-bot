@@ -1,9 +1,18 @@
+import type { Env } from "../env";
+import { getJsonSetting } from "../db/settings";
+
 export type Lang = "ru" | "en";
 
 export const LANGS: Lang[] = ["ru", "en"];
 
 export function normalizeLang(value: unknown): Lang {
   return value === "en" ? "en" : "ru";
+}
+
+/** UI language of the chat, stored next to the other AI settings. */
+export async function chatLang(env: Env, chatId: number): Promise<Lang> {
+  const cfg = await getJsonSetting<{ lang?: string }>(env, `ai_cfg:${chatId}`, {}).catch((): { lang?: string } => ({}));
+  return normalizeLang(cfg.lang);
 }
 
 const RU = {
@@ -94,6 +103,26 @@ const RU = {
     "Удалено: сообщений {messages}, заметок {ai_notes}, " +
     "напоминаний {scheduled_tasks}, участий {chat_memberships}, " +
     "сводок чатов {chat_summaries}.\nИгровые данные удаляются отдельно в мини-приложении.",
+  game_play: "🎮 Играть",
+  game_rating: "🏆 Рейтинг",
+  game_browser: "🌐 Открыть в браузере",
+  game_fallback: "🎮 <b>Таня vs Бывшие</b>\n\nЖми «Играть», чтобы открыть игру:",
+  admin_home_title: "🎛 <b>Главное меню управления ботом</b>",
+  admin_home_reactions: "💩 <b>Реакции:</b> целей {targets} (авто-💩: {auto})",
+  admin_home_game: "🎮 <b>Игра:</b> {state} · игроков {players} · побед {wins}",
+  admin_maintenance: "🔴 ТЕХРАБОТЫ",
+  admin_online: "🟢 онлайн",
+  admin_choose: "👇 Выбери раздел:",
+  admin_btn_stats: "📊 Статистика",
+  admin_btn_players: "👥 Игроки",
+  admin_btn_cases_all: "🎁 Кейсы всем",
+  admin_btn_raid: "👑 Рейд",
+  admin_btn_settings: "⚙️ Настройки",
+  admin_btn_balance: "⚖️ Баланс",
+  admin_btn_announce: "📣 Анонс",
+  admin_btn_reset_scores: "🧹 Сбросить рейтинг",
+  admin_btn_wipe: "💣 Вайп прогресса",
+  admin_btn_back_modes: "⬅️ Выбор режима",
 };
 
 export type StringKey = keyof typeof RU;
@@ -186,6 +215,26 @@ const EN: Record<StringKey, string> = {
     "Deleted: messages {messages}, notes {ai_notes}, " +
     "reminders {scheduled_tasks}, memberships {chat_memberships}, " +
     "chat summaries {chat_summaries}.\nGame data is deleted separately in the Mini App.",
+  game_play: "🎮 Play",
+  game_rating: "🏆 Leaderboard",
+  game_browser: "🌐 Open in browser",
+  game_fallback: "🎮 <b>Tanya vs Exes</b>\n\nTap «Play» to open the game:",
+  admin_home_title: "🎛 <b>Bot control panel</b>",
+  admin_home_reactions: "💩 <b>Reactions:</b> targets {targets} (auto-💩: {auto})",
+  admin_home_game: "🎮 <b>Game:</b> {state} · players {players} · wins {wins}",
+  admin_maintenance: "🔴 MAINTENANCE",
+  admin_online: "🟢 online",
+  admin_choose: "👇 Pick a section:",
+  admin_btn_stats: "📊 Stats",
+  admin_btn_players: "👥 Players",
+  admin_btn_cases_all: "🎁 Cases for all",
+  admin_btn_raid: "👑 Raid",
+  admin_btn_settings: "⚙️ Settings",
+  admin_btn_balance: "⚖️ Balance",
+  admin_btn_announce: "📣 Announce",
+  admin_btn_reset_scores: "🧹 Reset leaderboard",
+  admin_btn_wipe: "💣 Wipe progress",
+  admin_btn_back_modes: "⬅️ Mode select",
 };
 
 const STRINGS: Record<Lang, Record<StringKey, string>> = { ru: RU, en: EN };

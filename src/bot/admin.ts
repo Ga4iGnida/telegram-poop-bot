@@ -17,28 +17,33 @@ import {
 import { baseGameConfig } from "../game/config";
 import { clearFlow, getFlow, setFlow } from "./flow";
 import { NAV_TEXTS } from "./nav";
+import { chatLang, t, type Lang } from "./i18n";
 
-export async function renderAdminHomeText(env: Env, targets: number, autoTargets: number, agg: Record<string, any>): Promise<string> {
+export async function renderAdminHomeText(env: Env, targets: number, autoTargets: number, agg: Record<string, any>, lang: Lang = "ru"): Promise<string> {
   const ov = await getGameOverrides(env);
   const settings = ov.settings || {};
-  return "🎛 <b>Главное меню управления ботом</b>\n\n" +
-    `💩 <b>Реакции:</b> целей ${targets} (авто-💩: ${autoTargets})\n` +
-    `🎮 <b>Игра:</b> ${settings.maintenance ? "🔴 ТЕХРАБОТЫ" : "🟢 онлайн"} · игроков ${agg.total_players || 0} · побед ${agg.total_wins || 0}\n\n` +
-    "👇 Выбери раздел:";
+  return `${t(lang, "admin_home_title")}\n\n` +
+    `${t(lang, "admin_home_reactions", { targets, auto: autoTargets })}\n` +
+    `${t(lang, "admin_home_game", {
+      state: t(lang, settings.maintenance ? "admin_maintenance" : "admin_online"),
+      players: agg.total_players || 0,
+      wins: agg.total_wins || 0,
+    })}\n\n` +
+    t(lang, "admin_choose");
 }
 
-function adminHomeKb(): InlineKeyboard {
+function adminHomeKb(lang: Lang = "ru"): InlineKeyboard {
   return new InlineKeyboard()
-    .text("📊 Статистика", "gadmin:stats")
-    .text("👥 Игроки", "gadmin:players").row()
-    .text("🎁 Кейсы всем", "gadmin:cases_all")
-    .text("👑 Рейд", "gadmin:raid").row()
-    .text("⚙️ Настройки", "gadmin:settings")
-    .text("⚖️ Баланс", "gadmin:balance").row()
-    .text("📣 Анонс", "gadmin:announce")
-    .text("🧹 Сбросить рейтинг", "gadmin:reset_scores").row()
-    .text("💣 Вайп прогресса", "gadmin:wipe").row()
-    .text("⬅️ Выбор режима", "menu_mode:root");
+    .text(t(lang, "admin_btn_stats"), "gadmin:stats")
+    .text(t(lang, "admin_btn_players"), "gadmin:players").row()
+    .text(t(lang, "admin_btn_cases_all"), "gadmin:cases_all")
+    .text(t(lang, "admin_btn_raid"), "gadmin:raid").row()
+    .text(t(lang, "admin_btn_settings"), "gadmin:settings")
+    .text(t(lang, "admin_btn_balance"), "gadmin:balance").row()
+    .text(t(lang, "admin_btn_announce"), "gadmin:announce")
+    .text(t(lang, "admin_btn_reset_scores"), "gadmin:reset_scores").row()
+    .text(t(lang, "admin_btn_wipe"), "gadmin:wipe").row()
+    .text(t(lang, "admin_btn_back_modes"), "menu_mode:root");
 }
 
 async function edit(ctx: BotCtx, text: string, kb?: InlineKeyboard): Promise<void> {
@@ -390,7 +395,8 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
   try {
     if (data === "gadmin:home") {
       const [agg, profiles] = await Promise.all([getGameAggregateStats(env), import("../db/targets").then((m) => m.getAllTargetProfiles(env))]);
-      await edit(ctx, await renderAdminHomeText(env, Object.keys(profiles).length, Object.values(profiles).filter((p) => p.auto_poop).length, agg), adminHomeKb());
+      const lang = await chatLang(env, ctx.chat!.id);
+      await edit(ctx, await renderAdminHomeText(env, Object.keys(profiles).length, Object.values(profiles).filter((p) => p.auto_poop).length, agg, lang), adminHomeKb(lang));
       return;
     }
     if (data === "gadmin:stats") return await showStats(ctx);

@@ -35,8 +35,7 @@ import { describeTelegramPhoto } from "../ai/vision";
 import { registerPaymentHandlers } from "./payments";
 import { deleteBotUser, exportBotUser } from "../privacy";
 import { NAV_TEXTS } from "./nav";
-import { normalizeLang, t } from "./i18n";
-
+import { chatLang, normalizeLang, t } from "./i18n";
 export type BotCtx = Context & { env: Env; runtimeCtx: ExecutionContext };
 
 
@@ -153,12 +152,6 @@ async function requireAdmin(ctx: BotCtx): Promise<boolean> {
   return false;
 }
 
-/** UI language of the chat, stored next to the other AI settings. */
-async function chatLang(env: Env, chatId: number): Promise<"ru" | "en"> {
-  const cfg = await getJsonSetting<{ lang?: string }>(env, `ai_cfg:${chatId}`, {}).catch((): { lang?: string } => ({}));
-  return normalizeLang(cfg.lang);
-}
-
 async function editOrSend(ctx: BotCtx, text: string, kb?: InlineKeyboard): Promise<void> {
   if (ctx.callbackQuery?.message) {
     await ctx.editMessageText(text, { reply_markup: kb }).catch(async () => {
@@ -171,24 +164,25 @@ async function editOrSend(ctx: BotCtx, text: string, kb?: InlineKeyboard): Promi
 
 async function sendGameCard(ctx: BotCtx): Promise<void> {
   const env = ctx.env;
+  const lang = await chatLang(env, ctx.chat?.id ?? ctx.from?.id ?? 0);
   const isPrivate = ctx.chat?.type === "private" && !!ctx.from;
   const browserUrl = isPrivate
     ? await buildGameUrl(env, ctx.from!, { cid: ctx.chat?.id, mid: ctx.message?.message_id })
     : "";
   const kb = new InlineKeyboard()
-    .game("🎮 Играть").row()
-    .url("🏆 Рейтинг", ratingUrl(env)).row();
-  if (isPrivate) kb.url("🌐 Открыть в браузере", browserUrl);
-  else kb.text("🌐 Открыть в браузере", "open_browser");
+    .game(t(lang, "game_play")).row()
+    .url(t(lang, "game_rating"), ratingUrl(env)).row();
+  if (isPrivate) kb.url(t(lang, "game_browser"), browserUrl);
+  else kb.text(t(lang, "game_browser"), "open_browser");
   try {
     await ctx.replyWithGame(env.GAME_SHORT_NAME || "tanya_vs_ex", { reply_markup: kb });
   } catch {
     const fallbackKb = new InlineKeyboard()
-      .url("🎮 Играть", botStartUrl(env, "game")).row()
-      .url("🏆 Рейтинг", ratingUrl(env)).row();
-    if (isPrivate) fallbackKb.url("🌐 Открыть в браузере", browserUrl);
-    else fallbackKb.text("🌐 Открыть в браузере", "open_browser");
-    await ctx.reply("🎮 <b>Таня vs Бывшие</b>\n\nЖми «Играть», чтобы открыть игру:", {
+      .url(t(lang, "game_play"), botStartUrl(env, "game")).row()
+      .url(t(lang, "game_rating"), ratingUrl(env)).row();
+    if (isPrivate) fallbackKb.url(t(lang, "game_browser"), browserUrl);
+    else fallbackKb.text(t(lang, "game_browser"), "open_browser");
+    await ctx.reply(t(lang, "game_fallback"), {
       reply_markup: fallbackKb,
     });
   }
@@ -437,7 +431,7 @@ function configure(bot: Bot<BotCtx>): void {
     }
     if (await isAdmin(ctx.env, ctx.from!.id)) {
       const [profiles, agg] = await Promise.all([getAllTargetProfiles(ctx.env), getGameAggregateStats(ctx.env)]);
-      const text = await renderAdminHomeText(ctx.env, Object.keys(profiles).length, Object.values(profiles).filter((p) => p.auto_poop).length, agg);
+      const text = await renderAdminHomeText(ctx.env, Object.keys(profiles).length, Object.values(profiles).filter((p) => p.auto_poop).length, agg, await chatLang(ctx.env, ctx.chat.id));
       try {
         await ctx.replyWithPhoto(assetUrl(ctx.env, "/game/assets/bot_cover_v3.jpg"), { caption: text, reply_markup: rootKeyboard() });
       } catch {
