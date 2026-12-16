@@ -455,6 +455,26 @@ describe("AI answers and action authorization", () => {
     expect(prompt).toMatch(/отвечает \(реплаем\)/);
   });
 
+  it("stays silent when the owner disabled AI for the chat", async () => {
+    await setup(json({ reply: "не должно отправиться", action: null }));
+    env.__db.exec(`INSERT INTO settings (key, value) VALUES ('ai_cfg:-100777', '{"off":true}')`);
+
+    await send(mention("@test_bot ты тут?"));
+
+    expect(aiRun).not.toHaveBeenCalled();
+    expect(tgCalls.some((c) => c.method === "sendMessage")).toBe(false);
+  });
+
+  it("feeds the per-chat style into the prompt", async () => {
+    await setup(json({ reply: "йо-хо-хо", action: null }));
+    env.__db.exec(`INSERT INTO settings (key, value) VALUES ('ai_cfg:-100777', '{"style":"говори как пират"}')`);
+
+    await send(mention("@test_bot привет"));
+
+    const prompt = aiRun.mock.calls[0][1].messages.map((m: any) => String(m.content)).join("\n");
+    expect(prompt).toContain("говори как пират");
+  });
+
   it("creates a reminder from an explicit request and coerces a bare minute value", async () => {
     await setup(
       json({ reply: "", action: { name: "remind", delay: 10, text: "позвонить маме" } }),

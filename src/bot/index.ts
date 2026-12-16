@@ -3,7 +3,7 @@ import type { Env } from "../env";
 import { escapeHtml, safeInt } from "../lib/http";
 import { tgApi } from "../lib/telegram";
 import { signGameToken, timingSafeEqual } from "../lib/token";
-import { isAdmin } from "../db/settings";
+import { getJsonSetting, isAdmin, setJsonSetting } from "../db/settings";
 import {
   addProfileSticker, clearProfileStickers, createTargetProfile, deleteTargetProfile,
   getAllTargetProfiles, getChatMemberCandidates,
@@ -387,6 +387,8 @@ function configure(bot: Bot<BotCtx>): void {
       "🏆 /top — глобальный рейтинг\n" +
       "⏰ /remind 10m текст — напоминание\n" +
       "🧠 /who — кто есть кто (владелец)\n" +
+      "🤖 /ai on|off — включить/выключить ИИ в чате (владелец)\n" +
+      "🎭 /style текст — характер ответов ИИ (владелец)\n" +
       "💩 Реакции и стикеры — в личке у владельца\n" +
       "📣 /everyone — тегнуть всех (админы группы)";
     await ctx.reply(text, { reply_markup: (await isAdmin(ctx.env, ctx.from!.id)) ? rootKeyboard() : undefined });
@@ -543,6 +545,31 @@ function configure(bot: Bot<BotCtx>): void {
     }
     await setPersonNote(ctx.env, chatId, Number(person.user_id), parsed[2] || "");
     await ctx.reply(`🧠 Запомнил про ${escapeHtml(person.display_name || person.username || "него")}.`);
+  });
+
+  async function updateAiConfig(ctx: BotCtx, patch: Record<string, unknown>): Promise<void> {
+    const key = `ai_cfg:${ctx.chat!.id}`;
+    const cfg = await getJsonSetting<Record<string, unknown>>(ctx.env, key, {});
+    await setJsonSetting(ctx.env, key, { ...cfg, ...patch });
+  }
+
+  bot.command("ai", async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    const arg = (ctx.message?.text || "").split(/\s+/)[1]?.toLowerCase();
+    if (arg !== "on" && arg !== "off") {
+      await ctx.reply("Использование: <code>/ai on|off</code>");
+      return;
+    }
+    await updateAiConfig(ctx, { off: arg === "off" });
+    await ctx.reply(arg === "off" ? "🤖 ИИ в этом чате выключен." : "🤖 ИИ в этом чате включён.");
+  });
+
+  bot.command("style", async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    const raw = (ctx.message?.text || "").replace(/^\/style(@\w+)?/i, "").trim();
+    const style = raw === "-" ? "" : raw.slice(0, 300);
+    await updateAiConfig(ctx, { style });
+    await ctx.reply(style ? "🎭 Характер ответов обновлён." : "🎭 Характер ответов сброшен.");
   });
 
   bot.hears(["ℹ️ Помощь", "Помощь", "help"], async (ctx) => {

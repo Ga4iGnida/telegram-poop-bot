@@ -67,6 +67,24 @@ describe("bot webhook", () => {
     vi.unstubAllGlobals();
   });
 
+  it("turns AI off for the chat from /ai", async () => {
+    const adminEnv = createTestEnv({ ADMIN_ID: "42" });
+
+    await send(adminEnv, update("/ai off"));
+
+    const row = adminEnv.__db.prepare("SELECT value FROM settings WHERE key = ?").get("ai_cfg:42") as { value: string };
+    expect(JSON.parse(row.value)).toMatchObject({ off: true });
+  });
+
+  it("stores a per-chat style from /style", async () => {
+    const adminEnv = createTestEnv({ ADMIN_ID: "42" });
+
+    await send(adminEnv, update("/style говори как пират"));
+
+    const row = adminEnv.__db.prepare("SELECT value FROM settings WHERE key = ?").get("ai_cfg:42") as { value: string };
+    expect(JSON.parse(row.value)).toMatchObject({ style: "говори как пират" });
+  });
+
   it("keeps the plain message path within a D1 query budget", async () => {
     await send(env, update("просто текст"));
 

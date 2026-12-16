@@ -3,7 +3,7 @@ import { fallbackEndpoint, fallbackHeaders, fallbackModel } from "./fallback";
 import { nowSec } from "../db/client";
 import { findChatPerson, getPersonNotes, setPersonNote } from "../db/people";
 import { adminSetPlayerPoints, findPlayerByName } from "../db/scores";
-import { getAdminData, logAdminAction } from "../db/settings";
+import { getAdminData, getJsonSetting, logAdminAction } from "../db/settings";
 import { createScheduledTask } from "../db/tasks";
 import { getChatMemory } from "../db/memory";
 import { getRecentChatContext, type ChatMessageRow } from "../db/targets";
@@ -275,7 +275,7 @@ async function askModel(env: Env, messages: Array<{ role: string; content: strin
         messages,
         response_format: { type: "json_schema", json_schema: REPLY_SCHEMA },
         // gpt-oss counts reasoning tokens toward max_tokens; leave room for the JSON reply.
-        max_tokens: 600,
+        max_tokens: 800,
         temperature: 0.6,
       })) as unknown as AiResponse;
       if (aiResponseText(res) != null) return res;
@@ -404,6 +404,11 @@ async function buildRoster(env: Env, chatId: number, historyRows: ChatMessageRow
 /** Answers a mention/reply/DM with Workers AI or the configured fallback. Returns null when there is nothing to say. */
 export async function answerWithAi(env: Env, req: AiRequest): Promise<string | null> {
   if (!env.AI && !env.AI_FALLBACK_URL) return null;
+  // Per-chat switch and persona, set by the owner with /ai and /style.
+  const cfg = await getJsonSetting<{ off?: boolean; style?: string }>(env, `ai_cfg:${req.chatId}`, {})
+    .catch(() => ({} as { off?: boolean; style?: string }));
+  if (cfg.off) return null;
+  const style = String(cfg.style || "").trim().slice(0, 300);
   if (NSFW_ASK.test(req.text)) {
     return NSFW_JOKES[Math.floor(Math.random() * NSFW_JOKES.length)] ?? NSFW_JOKES[0]!;
   }
@@ -442,6 +447,7 @@ export async function answerWithAi(env: Env, req: AiRequest): Promise<string | n
   const nowLine = `Сейчас: ${new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Krasnoyarsk" }).format(new Date())} (Красноярск)`;
   const system = [
     systemPrompt(),
+    style ? `Как отвечать в этом чате (просьба владельца, соблюдай):\n${style}` : "",
     cleanMemory ? `Долговременная память чата (сжатая старая история):\n${cleanMemory}` : "",
     roster,
     nowLine,
@@ -493,7 +499,10 @@ export async function answerWithAi(env: Env, req: AiRequest): Promise<string | n
   out = stripCatchphrase(out);
   if (!out) return null;
 
-  if (!needsFix(out, req.isOwner)) return out;
+  if (!needsFix(out, req.isOwner)) {
+    console.log("ai: reply", { chatId: req.chatId, ms: Date.now() - startedAt });
+    return out;
+  }
 
   // The model insulted or was rude to the owner: regenerate once, then fall back.
   console.warn("ai: owner insult filtered", { chatId: req.chatId, userId: req.userId });
