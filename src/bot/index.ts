@@ -136,7 +136,8 @@ async function buildGameUrl(env: Env, user: { id: number; username?: string; fir
 
 async function requireAdmin(ctx: BotCtx): Promise<boolean> {
   if (await isAdmin(ctx.env, ctx.from?.id)) return true;
-  await ctx.reply("⛔ Доступ только для владельца бота.").catch(() => undefined);
+  const lang = await chatLang(ctx.env, ctx.chat?.id ?? ctx.from?.id ?? 0);
+  await ctx.reply(t(lang, "owner_only")).catch(() => undefined);
   return false;
 }
 
@@ -601,37 +602,39 @@ function configure(bot: Bot<BotCtx>): void {
 
   bot.command("memory", async (ctx) => {
     if (!(await requireAdmin(ctx))) return;
+    const lang = await chatLang(ctx.env, ctx.chat.id);
     if ((ctx.message?.text || "").split(/\s+/)[1]?.toLowerCase() === "clear") {
       const removed = await deleteChatMemory(ctx.env, ctx.chat.id);
-      await ctx.reply(removed ? "🧹 Сводка памяти удалена, новая соберётся из оставшейся истории." : "🧠 Память этого чата и так пуста.");
+      await ctx.reply(t(lang, removed ? "memory_cleared_history" : "memory_empty_reply"));
       return;
     }
     const mem = await getChatMemory(ctx.env, ctx.chat.id);
     if (!mem) {
-      await ctx.reply("🧠 Память этого чата пока пуста.");
+      await ctx.reply(t(lang, "memory_empty_reply"));
       return;
     }
     await ctx.reply(
-      `🧠 <b>Память чата</b> (сжато до сообщения ${mem.coveredMessageId}):\n\n${escapeHtml(mem.summary.slice(0, 3500))}`,
+      `${t(lang, "memory_title_upto", { id: mem.coveredMessageId })}\n\n${escapeHtml(mem.summary.slice(0, 3500))}`,
     );
   });
 
   bot.command("sum", async (ctx) => {
     const chatId = ctx.chat.id;
+    const lang = await chatLang(ctx.env, chatId);
     const now = Date.now();
     if ((sumCooldown.get(chatId) ?? 0) > now) {
-      await ctx.reply("⏳ Сводка уже была недавно, подожди минуту.");
+      await ctx.reply(t(lang, "sum_wait"));
       return;
     }
     const n = safeInt((ctx.message?.text || "").split(/\s+/)[1], 20, 500, 100);
     const rows = await getRecentChatContext(ctx.env, chatId, n, 20000);
     if (rows.length < 5) {
-      await ctx.reply("📭 Мало сообщений для сводки.");
+      await ctx.reply(t(lang, "sum_too_few"));
       return;
     }
     sumCooldown.set(chatId, now + 60_000);
     const digest = await withTyping(ctx, digestMessages(ctx.env, rows));
-    await ctx.reply(digest ? `📝 <b>Сводка последних ${rows.length} сообщений</b>\n\n${escapeHtml(digest)}` : "❌ Не получилось собрать сводку, попробуй позже.");
+    await ctx.reply(digest ? `${t(lang, "sum_title", { n: rows.length })}\n\n${escapeHtml(digest)}` : t(lang, "sum_failed"));
   });
 
   async function updateAiConfig(ctx: BotCtx, patch: Record<string, unknown>): Promise<void> {
@@ -642,26 +645,28 @@ function configure(bot: Bot<BotCtx>): void {
 
   bot.command("ai", async (ctx) => {
     if (!(await requireAdmin(ctx))) return;
+    const lang = await chatLang(ctx.env, ctx.chat.id);
     const arg = (ctx.message?.text || "").split(/\s+/)[1]?.toLowerCase();
     if (arg !== "on" && arg !== "off") {
       const cfg = await getJsonSetting<{ off?: boolean; style?: string }>(ctx.env, `ai_cfg:${ctx.chat.id}`, {});
       await ctx.reply(
-        `🤖 ИИ в этом чате: <b>${cfg.off ? "выключен" : "включён"}</b>\n` +
-        `🎭 Характер: ${cfg.style ? escapeHtml(cfg.style) : "стандартный"}\n\n` +
-        "Команды: <code>/ai on|off</code>, <code>/style текст</code> (<code>/style -</code> — сбросить).",
+        `${t(lang, "ai_status", { state: t(lang, cfg.off ? "ai_off" : "ai_on") })}\n` +
+        `${t(lang, "style_line", { style: cfg.style ? escapeHtml(cfg.style) : t(lang, "style_default") })}\n\n` +
+        t(lang, "ai_hint"),
       );
       return;
     }
     await updateAiConfig(ctx, { off: arg === "off" });
-    await ctx.reply(arg === "off" ? "🤖 ИИ в этом чате выключен." : "🤖 ИИ в этом чате включён.");
+    await ctx.reply(t(lang, arg === "off" ? "ai_off_reply" : "ai_on_reply"));
   });
 
   bot.command("style", async (ctx) => {
     if (!(await requireAdmin(ctx))) return;
+    const lang = await chatLang(ctx.env, ctx.chat.id);
     const raw = (ctx.message?.text || "").replace(/^\/style(@\w+)?/i, "").trim();
     const style = raw === "-" ? "" : raw.slice(0, 300);
     await updateAiConfig(ctx, { style });
-    await ctx.reply(style ? "🎭 Характер ответов обновлён." : "🎭 Характер ответов сброшен.");
+    await ctx.reply(t(lang, style ? "style_saved" : "style_reset"));
   });
 
   /** Current AI/memory settings for the chat, rendered as text plus buttons. */

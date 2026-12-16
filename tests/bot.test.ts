@@ -231,6 +231,15 @@ describe("bot webhook", () => {
     expect(String(tgCalls.filter((c) => c.method === "sendMessage").pop()?.body.text)).toContain("Help");
   });
 
+  it("answers owner commands in English after switching the language", async () => {
+    const adminEnv = createTestEnv({ ADMIN_ID: "42" });
+
+    await send(adminEnv, callbackUpdate("set:lang:en"));
+    await send(adminEnv, update("/memory"));
+
+    expect(String(tgCalls.filter((c) => c.method === "sendMessage").pop()?.body.text)).toContain("This chat has no memory yet");
+  });
+
   it("turns AI off for the chat from /ai", async () => {
     const adminEnv = createTestEnv({ ADMIN_ID: "42" });
 

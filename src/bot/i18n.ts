@@ -53,6 +53,18 @@ const RU = {
   stats_empty: "📊 Пока нет данных по ИИ.",
   stats_line: "{day}: {n} отв., средн {avg} мс, макс {max} мс",
   stats_fail_suffix: ", сбоев {fail}",
+  owner_only: "⛔ Доступ только для владельца бота.",
+  memory_cleared_history: "🧹 Сводка памяти удалена, новая соберётся из оставшейся истории.",
+  memory_title_upto: "🧠 <b>Память чата</b> (сжато до сообщения {id}):",
+  sum_wait: "⏳ Сводка уже была недавно, подожди минуту.",
+  sum_too_few: "📭 Мало сообщений для сводки.",
+  sum_title: "📝 <b>Сводка последних {n} сообщений</b>",
+  sum_failed: "❌ Не получилось собрать сводку, попробуй позже.",
+  ai_status: "🤖 ИИ в этом чате: <b>{state}</b>",
+  ai_hint: "Команды: <code>/ai on|off</code>, <code>/style текст</code> (<code>/style -</code> — сбросить).",
+  ai_on_reply: "🤖 ИИ в этом чате включён.",
+  ai_off_reply: "🤖 ИИ в этом чате выключен.",
+  style_reset: "🎭 Характер ответов сброшен.",
 };
 
 export type StringKey = keyof typeof RU;
@@ -104,6 +116,18 @@ const EN: Record<StringKey, string> = {
   stats_empty: "📊 No AI data yet.",
   stats_line: "{day}: {n} replies, avg {avg} ms, max {max} ms",
   stats_fail_suffix: ", failures {fail}",
+  owner_only: "⛔ Bot owner only.",
+  memory_cleared_history: "🧹 Memory summary deleted; a new one will build from the remaining history.",
+  memory_title_upto: "🧠 <b>Chat memory</b> (compacted up to message {id}):",
+  sum_wait: "⏳ A digest was made recently, wait a minute.",
+  sum_too_few: "📭 Not enough messages to digest.",
+  sum_title: "📝 <b>Digest of the last {n} messages</b>",
+  sum_failed: "❌ Could not build the digest, try again later.",
+  ai_status: "🤖 AI in this chat: <b>{state}</b>",
+  ai_hint: "Commands: <code>/ai on|off</code>, <code>/style text</code> (<code>/style -</code> to reset).",
+  ai_on_reply: "🤖 AI is enabled in this chat.",
+  ai_off_reply: "🤖 AI is disabled in this chat.",
+  style_reset: "🎭 Reply style reset.",
 };
 
 const STRINGS: Record<Lang, Record<StringKey, string>> = { ru: RU, en: EN };
