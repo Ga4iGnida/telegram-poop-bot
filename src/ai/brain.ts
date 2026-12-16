@@ -313,9 +313,11 @@ function parseReply(raw: string): { reply: string; action: AiAction | null } | n
   const end = cleaned.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
   try {
-    const obj = JSON.parse(cleaned.slice(start, end + 1)) as { reply?: unknown; action?: unknown };
+    const obj = JSON.parse(cleaned.slice(start, end + 1)) as { reply?: unknown; action?: unknown; message?: unknown; content?: unknown; text?: unknown };
     const action = obj.action && typeof obj.action === "object" ? (obj.action as AiAction) : null;
-    return { reply: String(obj.reply ?? ""), action };
+    // Some reserve models answer with "message"/"content" instead of "reply".
+    const reply = obj.reply ?? obj.message ?? obj.content ?? obj.text;
+    return { reply: String(reply ?? ""), action };
   } catch {
     return null;
   }

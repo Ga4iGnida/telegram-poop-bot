@@ -743,6 +743,23 @@ describe("AI answers and action authorization", () => {
     expect(String(reply?.body.text)).toContain("дневной лимит");
   });
 
+  it("uses a differently named field from the reserve instead of staying silent", async () => {
+    await setup(
+      null,
+      { AI_FALLBACK_URL: "https://fallback.test/v1", AI_FALLBACK_KEY: "fallback-key" },
+      async () => {
+        throw new Error("AiError: Ai._parseError");
+      },
+    );
+    fallbackRaw = true;
+    fallbackReply = JSON.stringify({ message: "резерв без поля reply" });
+
+    await send(mention("@test_bot ты тут?"));
+
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("резерв без поля reply");
+  });
+
   it("falls back to the OpenAI-compatible gateway when Workers AI is out of quota", async () => {
     await setup(
       null,

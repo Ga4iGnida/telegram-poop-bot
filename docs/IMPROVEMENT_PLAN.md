@@ -105,6 +105,8 @@ npm test            # 18 файлов, 197/197
 
 Цена в нейронах: один ответ при 7.9k токенов промпта ≈ 260 нейронов, сводка при 1.2k ≈ 84. Бесплатных 10 000 нейронов в сутки хватает примерно на 35–40 ответов, поэтому FreeLLMAPI-резерв не опция, а часть бесплатной схемы.
 
+Замер резерва 16.12.2026 (FreeLLMAPI `auto`, 19k символов истории): обычный запрос 7.6–8.5 с (`qwen3.8-flash`); с `json_schema` 11.8 с и один 502 из двух за 45 с (`format_ignored`); с `json_object` 11.4–33.4 с, каждый раз другая модель (gemma, Qwen2.5-VL, deepseek), один ответ пришёл в чужом формате `{"message": ...}`. Вывод не меняется: Workers AI основная, резерв отвечает непредсказуемо и по скорости, и по формату.
+
 ## Источники
 
 - grammY: [Long Polling vs. Webhooks](https://grammy.dev/guide/deployment-types), [Cloudflare Workers](https://grammy.dev/hosting/cloudflare-workers-nodejs)
