@@ -555,19 +555,20 @@ export async function findPlayerByName(
   const fromScores = pick(scores);
   if (fromScores) return fromScores;
 
+  // Known chat members first: the table is small, so the messages scan below is usually skipped.
+  const members = await all<{ user_id: number; username: string | null; full_name: string | null }>(
+    env,
+    "SELECT user_id, MAX(username) AS username, MAX(full_name) AS full_name FROM chat_members WHERE is_bot = 0 GROUP BY user_id",
+  );
+  const fromMembers = pick(members);
+  if (fromMembers) return fromMembers;
+
   // Users who wrote in chats the bot sees but never played.
   const chatters = await all<{ user_id: number; username: string | null; display_name: string | null }>(
     env,
     "SELECT user_id, MAX(username) AS username, MAX(display_name) AS display_name FROM messages WHERE user_id IS NOT NULL GROUP BY user_id",
   );
-  const fromChatters = pick(chatters);
-  if (fromChatters) return fromChatters;
-
-  const members = await all<{ user_id: number; username: string | null; full_name: string | null }>(
-    env,
-    "SELECT user_id, MAX(username) AS username, MAX(full_name) AS full_name FROM chat_members WHERE is_bot = 0 GROUP BY user_id",
-  );
-  return pick(members);
+  return pick(chatters);
 }
 
 export async function getGameAggregateStats(env: Env): Promise<AnyObj> {

@@ -10,6 +10,9 @@ BOT_USERNAME=your_bot_username
 # Must match the Game Worker secret; keep payments disabled until tested.
 PAYMENTS_WEBHOOK_SECRET=change_me_to_a_long_random_string
 
+# Optional: Workers AI model override (default @cf/openai/gpt-oss-120b).
+# AI_MODEL=@cf/openai/gpt-oss-120b
+
 # Optional: OpenAI-compatible fallback (FreeLLMAPI through Tailscale Funnel).
 # AI_FALLBACK_URL=https://<machine>.<tailnet>.ts.net/v1
 # AI_FALLBACK_KEY=freellmapi-...

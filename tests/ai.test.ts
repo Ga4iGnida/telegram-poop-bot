@@ -451,7 +451,7 @@ describe("AI answers and action authorization", () => {
 
     const prompt = aiRun.mock.calls[0][1].messages.map((m: any) => String(m.content)).join("\n");
     expect(prompt).toContain("я вчера проспала пару и меня отчислили");
-    expect(prompt).toContain("Лиза");
+    expect(prompt).toContain("@liza (Лиза)");
     expect(prompt).toMatch(/отвечает \(реплаем\)/);
   });
 

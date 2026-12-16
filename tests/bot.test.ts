@@ -86,6 +86,17 @@ describe("bot webhook", () => {
     expect(row.text).toBe("12345 рублей на дорогу");
   });
 
+  it("shows the chat memory to the owner", async () => {
+    const adminEnv = createTestEnv({ ADMIN_ID: "42" });
+    adminEnv.__db
+      .prepare("INSERT INTO ai_chat_memory (chat_id, summary, covered_message_id) VALUES (42, ?, 100)")
+      .run("Лиза проспала пару, Таня её подъебнула");
+
+    await send(adminEnv, update("/memory"));
+
+    expect(String(tgCalls.find((c) => c.method === "sendMessage")?.body.text)).toContain("Лиза проспала пару");
+  });
+
   it("turns AI off for the chat from /ai", async () => {
     const adminEnv = createTestEnv({ ADMIN_ID: "42" });
 

@@ -27,6 +27,7 @@ import { formatDelay, parseDelay } from "../lib/time";
 import { findChatPerson, getChatPeople, getPersonNotes, setPersonNote } from "../db/people";
 import { answerWithAi } from "../ai/brain";
 import { compactChatMemory } from "../ai/memory";
+import { getChatMemory } from "../db/memory";
 import { transcribeTelegramAudio } from "../ai/transcribe";
 import { registerPaymentHandlers } from "./payments";
 import { deleteBotUser, exportBotUser } from "../privacy";
@@ -72,6 +73,18 @@ function mentionsWord(text: string, word: string): boolean {
     if (!isLetter(haystack[i - 1]) && !isLetter(haystack[i + needle.length])) return true;
   }
   return false;
+}
+
+/** Placeholder for a replied-to message that has no text, so the model still knows what it was. */
+function mediaLabel(msg: { sticker?: unknown; photo?: unknown[]; animation?: unknown; video?: unknown; video_note?: unknown; voice?: unknown; document?: unknown }): string {
+  if (msg.sticker) return "[стикер]";
+  if (msg.photo?.length) return "[фото]";
+  if (msg.animation) return "[гиф]";
+  if (msg.video) return "[видео]";
+  if (msg.video_note) return "[кружок]";
+  if (msg.voice) return "[голосовое]";
+  if (msg.document) return "[файл]";
+  return "";
 }
 
 function publicUrl(env: Env): string {
@@ -557,6 +570,18 @@ function configure(bot: Bot<BotCtx>): void {
     await ctx.reply(`🧠 Запомнил про ${escapeHtml(person.display_name || person.username || "него")}.`);
   });
 
+  bot.command("memory", async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    const mem = await getChatMemory(ctx.env, ctx.chat.id);
+    if (!mem) {
+      await ctx.reply("🧠 Память этого чата пока пуста.");
+      return;
+    }
+    await ctx.reply(
+      `🧠 <b>Память чата</b> (сжато до сообщения ${mem.coveredMessageId}):\n\n${escapeHtml(mem.summary.slice(0, 3500))}`,
+    );
+  });
+
   async function updateAiConfig(ctx: BotCtx, patch: Record<string, unknown>): Promise<void> {
     const key = `ai_cfg:${ctx.chat!.id}`;
     const cfg = await getJsonSetting<Record<string, unknown>>(ctx.env, key, {});
@@ -897,16 +922,21 @@ function configure(bot: Bot<BotCtx>): void {
     if (!clean) return false;
     const from = msg.from!;
     const replied = msg.reply_to_message;
+    const repliedFrom = replied?.from;
+    const replyName = !repliedFrom
+      ? "кто-то"
+      : repliedFrom.id === me.id
+        ? "Бот"
+        : (() => {
+            const handle = repliedFrom.username ? `@${repliedFrom.username}` : "";
+            const name = [repliedFrom.first_name, repliedFrom.last_name].filter(Boolean).join(" ");
+            return handle && name ? `${handle} (${name})` : handle || name || "кто-то";
+          })();
     const replyTo = replied
       ? {
           messageId: replied.message_id,
-          name: replied.from
-            ? replied.from.id === me.id
-              ? "Бот"
-              : [replied.from.first_name, replied.from.last_name].filter(Boolean).join(" ") ||
-                (replied.from.username ? `@${replied.from.username}` : "кто-то")
-            : "кто-то",
-          text: replied.text ?? replied.caption ?? "",
+          name: replyName,
+          text: replied.text ?? replied.caption ?? mediaLabel(replied),
         }
       : undefined;
     const reply = await answerWithAi(ctx.env, {
