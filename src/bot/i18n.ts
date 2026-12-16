@@ -84,6 +84,16 @@ const RU = {
   who_owner_only: "🚫 Только владельцу.",
   who_empty: "Пока никого не знаю — пусть кто-нибудь напишет.",
   who_title: "🧠 <b>Кто есть кто</b>\n\n{lines}\n\n<code>/who @user заметка</code> — записать\nРеплай на сообщение + <code>/who заметка</code> — записать автору",
+  mydata_private_only: "📦 Экспорт придёт только в личку: напиши /mydata в личном чате с ботом.",
+  mydata_caption: "Экспорт данных бота. Игровые данные экспортируются отдельно в мини-приложении.",
+  deletedata_warning:
+    "Удаление данных бота: сообщения, заметки ИИ, напоминания и участия в чатах.\n" +
+    "Платёжные записи сохраняются для бухгалтерии и споров.\n\n" +
+    "Для подтверждения: /deletedata confirm",
+  deletedata_result:
+    "Удалено: сообщений {messages}, заметок {ai_notes}, " +
+    "напоминаний {scheduled_tasks}, участий {chat_memberships}, " +
+    "сводок чатов {chat_summaries}.\nИгровые данные удаляются отдельно в мини-приложении.",
 };
 
 export type StringKey = keyof typeof RU;
@@ -166,6 +176,16 @@ const EN: Record<StringKey, string> = {
   who_owner_only: "🚫 Owner only.",
   who_empty: "I don't know anyone yet — let someone write first.",
   who_title: "🧠 <b>Who is who</b>\n\n{lines}\n\n<code>/who @user note</code> — save\nReply to a message + <code>/who note</code> — save for its author",
+  mydata_private_only: "📦 The export is sent to your DM only: run /mydata in a private chat with the bot.",
+  mydata_caption: "Bot data export. Game data is exported separately in the Mini App.",
+  deletedata_warning:
+    "Deleting bot data: messages, AI notes, reminders and chat memberships.\n" +
+    "Payment records are kept for accounting and disputes.\n\n" +
+    "To confirm: /deletedata confirm",
+  deletedata_result:
+    "Deleted: messages {messages}, notes {ai_notes}, " +
+    "reminders {scheduled_tasks}, memberships {chat_memberships}, " +
+    "chat summaries {chat_summaries}.\nGame data is deleted separately in the Mini App.",
 };
 
 const STRINGS: Record<Lang, Record<StringKey, string>> = { ru: RU, en: EN };

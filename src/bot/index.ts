@@ -454,33 +454,33 @@ function configure(bot: Bot<BotCtx>): void {
   });
 
   bot.command("mydata", async (ctx) => {
+    const lang = await chatLang(ctx.env, ctx.chat.id);
     // The export contains this user's messages from every chat: never post it in a group.
     if (ctx.chat.type !== "private") {
-      await ctx.reply("📦 Экспорт придёт только в личку: напиши /mydata в личном чате с ботом.");
+      await ctx.reply(t(lang, "mydata_private_only"));
       return;
     }
     const userId = ctx.from!.id;
     const data = await exportBotUser(ctx.env, userId);
     const bytes = new TextEncoder().encode(JSON.stringify(data, null, 2));
     await ctx.replyWithDocument(new InputFile(bytes, `poop-data-${userId}.json`), {
-      caption: "Экспорт данных бота. Игровые данные экспортируются отдельно в мини-приложении.",
+      caption: t(lang, "mydata_caption"),
     });
   });
 
   bot.command("deletedata", async (ctx) => {
+    const lang = await chatLang(ctx.env, ctx.chat.id);
     if ((ctx.message?.text || "").split(/\s+/)[1]?.toLowerCase() !== "confirm") {
-      return void await ctx.reply(
-        "Удаление данных бота: сообщения, заметки ИИ, напоминания и участия в чатах.\n" +
-        "Платёжные записи сохраняются для бухгалтерии и споров.\n\n" +
-        "Для подтверждения: /deletedata confirm",
-      );
+      return void await ctx.reply(t(lang, "deletedata_warning"));
     }
     const result = await deleteBotUser(ctx.env, ctx.from!.id);
-    await ctx.reply(
-      `Удалено: сообщений ${result.messages}, заметок ${result.ai_notes}, ` +
-      `напоминаний ${result.scheduled_tasks}, участий ${result.chat_memberships}, ` +
-      `сводок чатов ${result.chat_summaries}.\nИгровые данные удаляются отдельно в мини-приложении.`,
-    );
+    await ctx.reply(t(lang, "deletedata_result", {
+      messages: result.messages,
+      ai_notes: result.ai_notes,
+      scheduled_tasks: result.scheduled_tasks,
+      chat_memberships: result.chat_memberships,
+      chat_summaries: result.chat_summaries,
+    }));
   });
 
   bot.command("remind", async (ctx) => {
