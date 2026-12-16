@@ -805,6 +805,33 @@ export async function adminGiveCasesToAll(env: Env, amount: number): Promise<num
   );
 }
 
+/** Premium (stars-bought) tugriki. The shared D1 has the column; an old local snapshot may not. */
+export async function getPremiumTugriki(env: Env, userId: number): Promise<number> {
+  try {
+    const row = await first<{ n: number }>(env, "SELECT COALESCE(tugriki_paid, 0) AS n FROM player_meta WHERE user_id = ?", int(userId));
+    return int(row?.n);
+  } catch {
+    return 0;
+  }
+}
+
+/** Credits premium (stars-bought) tugriki; the earned balance grows too, so tugriki >= tugriki_paid holds. */
+export async function adminGrantPaidTugriki(env: Env, userId: number, amount: number): Promise<number> {
+  const uid = int(userId);
+  await ensureMetaRow(env, uid);
+  const add = Math.max(0, Math.min(999999, int(amount)));
+  if (add > 0) {
+    const sql = (withPaid: boolean) =>
+      `UPDATE player_meta SET tugriki = tugriki + ?,${withPaid ? " tugriki_paid = COALESCE(tugriki_paid, 0) + ?," : ""} updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`;
+    try {
+      await run(env, sql(true), add, add, uid);
+    } catch {
+      await run(env, sql(false), add, uid);
+    }
+  }
+  return getPremiumTugriki(env, uid);
+}
+
 export async function adminSetStoryCleared(env: Env, userId: number, cleared: boolean): Promise<AnyObj> {
   const uid = int(userId);
   const prof = await getOrCreateMetaProfile(env, uid);

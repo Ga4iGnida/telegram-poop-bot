@@ -60,6 +60,9 @@ export function createTestEnv(overrides: Partial<Env> = {}): TestEnv {
   for (const file of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(resolve(migrationsDir, file), "utf8"));
   }
+  // The shared D1 schema is owned by the game repo; mirror the game-owned column
+  // that this repo's snapshot is missing so tests see what production has.
+  db.exec("ALTER TABLE player_meta ADD COLUMN tugriki_paid BIGINT DEFAULT 0");
   const d1 = new TestD1(db);
   const env = {
     DB: d1 as unknown as D1Database,

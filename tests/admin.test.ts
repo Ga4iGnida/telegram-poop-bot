@@ -174,7 +174,9 @@ describe("admin menu", () => {
     expect(panel.edits.at(-1)).toContain("без оплаты");
 
     await handleAdminCallback(panel.ctx, "gadmin:stargrant_ok:42:tugriki_1500");
-    expect((await getOrCreateMetaProfile(env, 42)).tugriki).toBe(1500);
+    const granted = await getOrCreateMetaProfile(env, 42);
+    expect(granted.tugriki).toBe(1500);
+    expect(queryTestDb<{ tugriki_paid: number }>(env, "SELECT tugriki_paid FROM player_meta WHERE user_id = 42")[0]!.tugriki_paid).toBe(1500);
     expect(queryTestDb<{ action: string }>(env, "SELECT action FROM admin_log")[0]!.action).toBe("stars_grant");
   });
 

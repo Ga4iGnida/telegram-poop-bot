@@ -10,9 +10,9 @@ import {
 } from "../db/scores";
 import { getActiveEventId, getRaidEvent, resetRaidEvent, setActiveEvent, setEventStatus, updateRaidEvent } from "../db/raid";
 import {
-  adminAddCases, adminGiveCasesToAll, adminMetaAction, adminSetCosmeticOwned, adminSetCosmeticsMode,
-  adminSetProgressField, adminSetStoryCleared, adminUnlockAllContent, adminUpdateMeta,
-  getMetaAggregateStats, getOrCreateMetaProfile,
+  adminAddCases, adminGiveCasesToAll, adminGrantPaidTugriki, adminMetaAction, adminSetCosmeticOwned, adminSetCosmeticsMode,
+  adminSetProgressField, adminSetStoryCleared, adminUnlockAllContent, adminUpdateMeta, getMetaAggregateStats,
+  getOrCreateMetaProfile, getPremiumTugriki,
 } from "../db/meta";
 import { baseGameConfig } from "../game/config";
 import { clearFlow, getFlow, setFlow } from "./flow";
@@ -479,14 +479,18 @@ async function starsCatalog(env: Env): Promise<StarsProduct[]> {
 
 async function showStars(ctx: BotCtx, uid: number, notice = ""): Promise<void> {
   const lang = await chatLang(ctx.env, ctx.chat!.id);
-  const [profile, products] = await Promise.all([getOrCreateMetaProfile(ctx.env, uid), starsCatalog(ctx.env)]);
+  const [profile, paid, products] = await Promise.all([
+    getOrCreateMetaProfile(ctx.env, uid),
+    getPremiumTugriki(ctx.env, uid),
+    starsCatalog(ctx.env),
+  ]);
   const lines = products.map((p) => t(lang, "adm_stars_line", {
     stars: p.stars,
     tugriki: p.tugriki,
     title: escapeHtml(p.title),
   }));
   const text = `${t(lang, "adm_stars_title", { uid })}\n\n` +
-    `${t(lang, "adm_stars_balance", { n: profile.tugriki })}\n\n` +
+    `${t(lang, "adm_stars_balance", { n: profile.tugriki, paid })}\n\n` +
     (lines.length ? lines.join("\n") : t(lang, "adm_stars_unavailable")) +
     `\n\n${t(lang, "adm_stars_note")}`;
   const kb = new InlineKeyboard();
@@ -678,8 +682,7 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
         if (uid) await showStars(ctx, uid, t(lang, "adm_stars_gone"));
         return;
       }
-      const prof = await getOrCreateMetaProfile(env, uid);
-      await adminUpdateMeta(env, uid, "tugriki", Number(prof.tugriki || 0) + product.tugriki);
+      await adminGrantPaidTugriki(env, uid, product.tugriki);
       await logAdminAction(env, ctx.from!.id, ctx.from?.username || null, "stars_grant", `${uid} ${sku} ${product.stars} stars -> +${product.tugriki}`);
       return await showStars(ctx, uid, t(lang, "adm_stars_done", { stars: product.stars, tugriki: product.tugriki }));
     }
