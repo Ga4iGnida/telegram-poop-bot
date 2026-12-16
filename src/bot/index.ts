@@ -2,6 +2,7 @@
 import type { Env } from "../env";
 import { escapeHtml, safeInt } from "../lib/http";
 import { tgApi } from "../lib/telegram";
+import { alertAdmin } from "../lib/alert";
 import { signGameToken, timingSafeEqual } from "../lib/token";
 import { getJsonSetting, isAdmin, setJsonSetting } from "../db/settings";
 import {
@@ -1349,6 +1350,7 @@ export async function processUpdate(update: any, env: Env, ctx: ExecutionContext
   } catch (err) {
     // A failed update may be retried by Telegram or the queue: let it through again.
     await releaseUpdate(env, updateId);
+    await alertAdmin(env, `Вебхук ${updateId ?? "?"} упал: ${String(err).slice(0, 400)}`);
     throw err;
   }
 }

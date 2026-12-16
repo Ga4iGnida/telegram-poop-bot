@@ -13,7 +13,8 @@
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "webhook:set": "node scripts/webhook.mjs set",
     "webhook:delete": "node scripts/webhook.mjs delete",
-    "webhook:info": "node scripts/webhook.mjs info"
+    "webhook:info": "node scripts/webhook.mjs info",
+    "set-commands": "node scripts/commands.mjs"
   },
   "dependencies": {
     "grammy": "^1.48.0"

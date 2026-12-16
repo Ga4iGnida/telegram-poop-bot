@@ -7,6 +7,7 @@ import {
   pruneScheduledTasks,
 } from "./db/tasks";
 import { TelegramApiError, tgApi } from "./lib/telegram";
+import { alertAdmin } from "./lib/alert";
 import { prunePaymentEvents, retryPaymentEvents, retryRefundEvents } from "./db/payment_events";
 import { pruneAdminLog } from "./db/settings";
 import { pruneExpiredFlows } from "./bot/flow";
@@ -37,6 +38,9 @@ export async function runScheduledTasks(env: Env, now: number = nowSec()): Promi
       if (failedNow) failed += 1;
     }
   }
+  if (failed) {
+    await alertAdmin(env, `Не удалось отправить напоминаний: ${failed}. Проверь /debug и логи воркера.`);
+  }
   if (new Date(now * 1000).getUTCMinutes() === 0) {
     await pruneScheduledTasks(env, now - PRUNE_AFTER_SEC).catch(() => undefined);
     await Promise.all([
@@ -50,8 +54,14 @@ export async function runScheduledTasks(env: Env, now: number = nowSec()): Promi
     ]);
   }
   await Promise.all([
-    retryPaymentEvents(env).catch((e) => console.error("payment retry", e)),
-    retryRefundEvents(env).catch((e) => console.error("refund retry", e)),
+    retryPaymentEvents(env).catch((e) => {
+      console.error("payment retry", e);
+      return alertAdmin(env, `Повторы платежей падают: ${String(e).slice(0, 300)}`);
+    }),
+    retryRefundEvents(env).catch((e) => {
+      console.error("refund retry", e);
+      return alertAdmin(env, `Повторы возвратов падают: ${String(e).slice(0, 300)}`);
+    }),
   ]);
   return { sent, failed };
 }
