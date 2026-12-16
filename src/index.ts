@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { json, redirect, text } from "./lib/http";
-import { handleWebhook } from "./bot";
+import { handleWebhook, processUpdate } from "./bot";
 import { runScheduledTasks } from "./cron";
 import { compactDueChats } from "./ai/memory";
 
@@ -33,5 +33,18 @@ export default {
     // Live compaction already runs after every AI reply; the cron is only a
     // safety net, so an hourly pass keeps D1 free-tier reads low.
     if (!scheduledSec || scheduledSec % 3600 === 0) ctx.waitUntil(compactDueChats(env));
+  },
+
+  /** Consumes webhook updates off the queue; sequential so Telegram's per-chat order holds. */
+  async queue(batch: MessageBatch<any>, env: Env, ctx: ExecutionContext): Promise<void> {
+    for (const message of batch.messages) {
+      try {
+        await processUpdate(message.body, env, ctx);
+        message.ack();
+      } catch (err) {
+        console.error("queued update failed", err);
+        message.retry();
+      }
+    }
   },
 };

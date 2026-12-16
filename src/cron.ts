@@ -43,6 +43,10 @@ export async function runScheduledTasks(env: Env, now: number = nowSec()): Promi
       prunePaymentEvents(env).catch((e) => console.error("payment prune", e)),
       pruneAdminLog(env).catch((e) => console.error("admin log prune", e)),
       pruneExpiredFlows(env, now).catch((e) => console.error("flow prune", e)),
+      env.DB.prepare("DELETE FROM processed_updates WHERE created_at < ?")
+        .bind(now - PRUNE_AFTER_SEC)
+        .run()
+        .catch((e) => console.error("update prune", e)),
     ]);
   }
   await Promise.all([

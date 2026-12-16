@@ -1208,17 +1208,63 @@ export async function handleWebhook(req: Request, env: Env, ctx: ExecutionContex
   } catch {
     return new Response("bad request", { status: 400 });
   }
-  const bot = getBot(env);
-  await bot.init();
-  (update as any).__env = env;
-  (update as any).__ctx = ctx;
+  // Queue first: answer Telegram immediately so a slow AI call cannot trigger a
+  // retry (which would handle the same update twice). Inline fallback keeps
+  // tests and local dev working without a queue binding.
+  if (env.UPDATE_QUEUE && JSON.stringify(update).length <= 100_000) {
+    try {
+      await env.UPDATE_QUEUE.send(update);
+      return new Response("ok");
+    } catch (err) {
+      console.error("queue send failed, handling inline", err);
+    }
+  }
   try {
-    await bot.handleUpdate(update, { env, runtimeCtx: ctx } as any);
+    await processUpdate(update, env, ctx);
   } catch (err) {
     console.error("webhook update failed", err);
     return new Response("error", { status: 500 });
   }
   return new Response("ok");
+}
+
+/** Claims an update id once; D1 failures let the update through rather than dropping it. */
+async function claimUpdate(env: Env, updateId: number | undefined): Promise<boolean> {
+  if (updateId === undefined) return true;
+  try {
+    const res = await env.DB.prepare("INSERT OR IGNORE INTO processed_updates (update_id, created_at) VALUES (?, ?)")
+      .bind(updateId, nowSec())
+      .run();
+    return (res.meta?.changes ?? 1) > 0;
+  } catch (err) {
+    console.error("claim update failed", err);
+    return true;
+  }
+}
+
+async function releaseUpdate(env: Env, updateId: number | undefined): Promise<void> {
+  if (updateId === undefined) return;
+  await env.DB.prepare("DELETE FROM processed_updates WHERE update_id = ?").bind(updateId).run().catch(() => undefined);
+}
+
+/** Handles one Telegram update exactly once (as far as D1 allows). Shared by webhook and queue. */
+export async function processUpdate(update: any, env: Env, ctx: ExecutionContext): Promise<void> {
+  const updateId = typeof update?.update_id === "number" ? update.update_id : undefined;
+  if (!(await claimUpdate(env, updateId))) {
+    console.log("duplicate update skipped", updateId);
+    return;
+  }
+  try {
+    const bot = getBot(env);
+    await bot.init();
+    (update as any).__env = env;
+    (update as any).__ctx = ctx;
+    await bot.handleUpdate(update, { env, runtimeCtx: ctx } as any);
+  } catch (err) {
+    // A failed update may be retried by Telegram or the queue: let it through again.
+    await releaseUpdate(env, updateId);
+    throw err;
+  }
 }
 
 

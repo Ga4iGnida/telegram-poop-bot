@@ -62,13 +62,20 @@ npm run typecheck
 Wrangler выведет `database_id`. Вставь его в `wrangler.jsonc` вместо
 `REPLACE_WITH_D1_DATABASE_ID`.
 
-3. Создать схему:
+3. Создать очередь обновлений и её DLQ (вебхук отвечает Telegram сразу, а обработка идёт в consumer):
+
+```powershell
+.\node_modules\.bin\wrangler queues create poop-bot-updates
+.\node_modules\.bin\wrangler queues create poop-bot-updates-dlq
+```
+
+4. Создать схему:
 
 ```powershell
 npm run db:migrate:remote
 ```
 
-4. Положить секреты (значения не коммитятся):
+5. Положить секреты (значения не коммитятся):
 
 ```powershell
 .\node_modules\.bin\wrangler secret put BOT_TOKEN
@@ -80,18 +87,18 @@ npm run db:migrate:remote
 `ADMIN_USERNAME` хранится только для отображения; права владельца теперь
 проверяются **только по ID**.
 
-5. Прописать реальные адреса в `wrangler.jsonc` → `vars.PUBLIC_URL`
+6. Прописать реальные адреса в `wrangler.jsonc` → `vars.PUBLIC_URL`
    (адрес этого бота, например `https://telegram-poop-bot.<твой-поддомен>.workers.dev`)
    и `vars.GAME_URL` (адрес Worker'а игры, например
    `https://telegram-poop-game.<твой-поддомен>.workers.dev`).
 
-6. Задеплоить:
+7. Задеплоить:
 
 ```powershell
 npm run deploy
 ```
 
-7. Включить webhook и команды:
+8. Включить webhook и команды:
 
 ```powershell
 npm run webhook:set

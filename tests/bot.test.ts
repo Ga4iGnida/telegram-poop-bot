@@ -5,6 +5,7 @@ import { submitGameRun } from "../src/db/scores";
 import { leaderboardText } from "../src/bot/format";
 
 let handleWebhook: typeof import("../src/bot").handleWebhook;
+let processUpdate: typeof import("../src/bot").processUpdate;
 
 const ctx = {
   waitUntil: (p: Promise<unknown>) => { void p; },
@@ -33,12 +34,15 @@ function mockTelegram(): void {
   }));
 }
 
+let updateSeq = 0;
+
 function update(text: string, from: any = { id: 42, is_bot: false, first_name: "Test", username: "user" }, chat: any = { id: 42, type: "private" }): any {
   const entities = text.startsWith("/")
     ? [{ type: "bot_command", offset: 0, length: text.split(/\s/)[0].length }]
     : undefined;
+  updateSeq += 1;
   return {
-    update_id: 1,
+    update_id: updateSeq,
     message: { message_id: 1, date: Math.floor(Date.now() / 1000), chat, from, text, ...(entities ? { entities } : {}) },
   };
 }
@@ -62,6 +66,7 @@ describe("bot webhook", () => {
     const mod = await import("../src/bot");
     mod._setBotFetch(globalThis.fetch);
     handleWebhook = mod.handleWebhook;
+    processUpdate = mod.processUpdate;
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -120,6 +125,44 @@ describe("bot webhook", () => {
     await send(aiEnv, update("/sum"));
 
     expect(String(tgCalls.find((c) => c.method === "sendMessage")?.body.text)).toContain("Обсуждали учёбу");
+  });
+
+  it("hands updates to the queue instead of answering inline", async () => {
+    const sent: any[] = [];
+    const queueEnv = createTestEnv({
+      UPDATE_QUEUE: { send: async (body: any) => { sent.push(body); } } as any,
+    });
+    const upd = update("/help");
+
+    await send(queueEnv, upd);
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0].update_id).toBe(upd.update_id);
+    expect(tgCalls.some((c) => c.method === "sendMessage")).toBe(false);
+  });
+
+  it("handles a redelivered update only once", async () => {
+    const upd = update("/help");
+
+    await processUpdate(upd, env, ctx);
+    const answered = tgCalls.filter((c) => c.method === "sendMessage").length;
+    await processUpdate(upd, env, ctx);
+
+    expect(answered).toBeGreaterThan(0);
+    expect(tgCalls.filter((c) => c.method === "sendMessage")).toHaveLength(answered);
+  });
+
+  it("acks queued updates after processing them", async () => {
+    const mod = await import("../src/index");
+    const acked: number[] = [];
+    const upd = update("/help");
+    const batch = {
+      messages: [{ body: upd, ack: () => acked.push(upd.update_id), retry: () => undefined }],
+    } as any;
+
+    await (mod.default as any).queue(batch, env, ctx);
+
+    expect(acked).toEqual([upd.update_id]);
   });
 
   it("turns AI off for the chat from /ai", async () => {

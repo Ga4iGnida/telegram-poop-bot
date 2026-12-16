@@ -26,5 +26,23 @@
   ],
   "ai": {
     "binding": "AI"
+  },
+  "queues": {
+    "producers": [
+      {
+        "binding": "UPDATE_QUEUE",
+        "queue": "poop-bot-updates"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "poop-bot-updates",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 3,
+        "max_concurrency": 1,
+        "dead_letter_queue": "poop-bot-updates-dlq"
+      }
+    ]
   }
 }

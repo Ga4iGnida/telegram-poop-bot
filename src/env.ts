@@ -33,4 +33,7 @@ export interface Env {
 
   /** Shared with the Game Worker; never exposed to the Mini App. */
   PAYMENTS_WEBHOOK_SECRET?: string;
+
+  /** When bound, the webhook enqueues updates and the queue consumer handles them. */
+  UPDATE_QUEUE?: Queue;
 }
