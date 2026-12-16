@@ -67,6 +67,14 @@ describe("bot webhook", () => {
     vi.unstubAllGlobals();
   });
 
+  it("treats a numeric reminder text as text, not as a chat id", async () => {
+    await send(env, update("/remind 1h 12345 рублей на дорогу"));
+
+    const row = env.__db.prepare("SELECT chat_id, text FROM scheduled_tasks").get() as { chat_id: number; text: string };
+    expect(row.chat_id).toBe(42);
+    expect(row.text).toBe("12345 рублей на дорогу");
+  });
+
   it("turns AI off for the chat from /ai", async () => {
     const adminEnv = createTestEnv({ ADMIN_ID: "42" });
 

@@ -39,7 +39,9 @@ export type BotCtx = Context & { env: Env; runtimeCtx: ExecutionContext };
 const bots = new Map<string, Bot<BotCtx>>();
 let botFetchOverride: typeof fetch | null = null;
 const everyoneCooldown = new Map<number, number>();
-let targetCache: { at: number; map: Record<string, TargetProfile> } = { at: 0, map: {} };
+// Per-D1-instance cache: a single global one leaked profiles between environments.
+let targetCacheGen = 0;
+const targetCache = new WeakMap<object, { at: number; gen: number; map: Record<string, TargetProfile> }>();
 
 /** Test hook: lets Node tests inject a fetch implementation (grammY resolves node-fetch under Node). */
 export function _setBotFetch(fetchImpl: typeof fetch | null): void {
@@ -48,13 +50,15 @@ export function _setBotFetch(fetchImpl: typeof fetch | null): void {
 }
 
 export function invalidateTargetCache(): void {
-  targetCache = { at: 0, map: {} };
+  targetCacheGen += 1;
 }
 
 async function targetsCached(env: Env): Promise<Record<string, TargetProfile>> {
-  if (Date.now() - targetCache.at < 60_000) return targetCache.map;
+  const key = env.DB as unknown as object;
+  const hit = targetCache.get(key);
+  if (hit && hit.gen === targetCacheGen && Date.now() - hit.at < 60_000) return hit.map;
   const map = await getAllTargetProfiles(env);
-  targetCache = { at: Date.now(), map };
+  targetCache.set(key, { at: Date.now(), gen: targetCacheGen, map });
   return map;
 }
 
@@ -469,8 +473,9 @@ function configure(bot: Bot<BotCtx>): void {
 
     let to: number | string = chatId;
     let text = raw.slice(arg.length).trim();
-    // Owner-only escape hatch: /remind 1h @channel|chat_id text
-    const explicit = text.match(/^(@[A-Za-z0-9_]{4,}|-?\d{5,})\s+([\s\S]+)$/);
+    // Owner-only escape hatch: /remind 1h @channel|-100123 text
+    // Only negative ids (groups/channels) count: "/remind 1h 12345 рублей" is a reminder text.
+    const explicit = text.match(/^(@[A-Za-z0-9_]{4,}|-\d{5,})\s+([\s\S]+)$/);
     if (explicit) {
       if (!(await isAdmin(ctx.env, uid))) {
         await ctx.reply("🚫 Планировать в другой чат может только владелец.");
