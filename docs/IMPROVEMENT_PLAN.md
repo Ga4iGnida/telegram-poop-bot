@@ -87,6 +87,16 @@ npm test            # 14 файлов, 165/165
 
 Деплой: `.\node_modules\.bin\wrangler.cmd deploy` (v105 `8389e374`).
 
+## 8. Нейросеть: Workers AI или FreeLLMAPI (решение)
+
+Держим **Workers AI основной**, FreeLLMAPI — только резерв (`AI_FALLBACK_URL`). Причины:
+
+- бесплатный дневной лимит Workers AI и ноль внешних зависимостей: бот работает, даже если домашний ПК выключен, Tailscale разлогинен или пропал свет;
+- резерв уже реализован в `askModel` (`src/ai/brain.ts`): при квоте, 429 или пустом ответе запрос уходит в OpenAI-совместимый `/v1/chat/completions` с таймаутом 45 с;
+- полный переезд на FreeLLMAPI экономит нейроны Cloudflare, но ставит весь бот в зависимость от домашнего интернета и funnel.
+
+Если качество ответов не устраивает: сначала сменить `AI_MODEL` на более сильную модель Workers AI или подтянуть промпт, и только если это не помогло — поднимать funnel и переезжать. Деньги: обе схемы на free-плане, платных вызовов нет.
+
 ## Источники
 
 - grammY: [Long Polling vs. Webhooks](https://grammy.dev/guide/deployment-types), [Cloudflare Workers](https://grammy.dev/hosting/cloudflare-workers-nodejs)

@@ -152,6 +152,31 @@ describe("AI answers and action authorization", () => {
       .toEqual([{ role: "assistant", text: "ну чо, погнали" }]);
   });
 
+  it("asks for a fresh wording when the model repeats its last reply", async () => {
+    let call = 0;
+    await setup(
+      json({ reply: "Опять двадцать пять!", action: null }),
+      {},
+      async () => (call++ === 0
+        ? json({ reply: "Опять двадцать пять!", action: null })
+        : json({ reply: "Ну ладно, по-новому", action: null })),
+    );
+    env.__db.exec(
+      "INSERT INTO messages (chat_id, message_id, user_id, username, display_name, text, role) VALUES (-100777, 1, 12345, 'test_bot', 'бот', 'Опять двадцать пять!', 'assistant')",
+    );
+
+    await send(mention("@test_bot ну чё там"));
+
+    const replies = tgCalls.filter((c) => c.method === "sendMessage");
+    expect(String(replies.at(-1)?.body.text)).toContain("по-новому");
+    expect(aiRun).toHaveBeenCalledTimes(2);
+    const system = aiRun.mock.calls[0][1].messages
+      .filter((m: any) => m.role === "system")
+      .map((m: any) => m.content)
+      .join("\n");
+    expect(system).toContain("не повторяй их шутки и формулировки");
+  });
+
   it("strips the repeated dog signature from the reply and prompt", async () => {
     await setup(json({ reply: "Норм, брат, а я твой верный пёс", action: null }));
 

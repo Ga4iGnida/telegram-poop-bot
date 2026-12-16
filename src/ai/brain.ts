@@ -381,6 +381,40 @@ function peopleFromHistory(rows: ChatMessageRow[], limit: number): RosterPerson[
   return [...seen.values()];
 }
 
+const RECENT_REPLIES = 5;
+
+/** The bot's own last replies from the loaded history window. Costs no extra D1 reads. */
+function recentBotReplies(rows: ChatMessageRow[]): string[] {
+  const out: string[] = [];
+  for (let i = rows.length - 1; i >= 0 && out.length < RECENT_REPLIES; i -= 1) {
+    const row = rows[i]!;
+    if (row.role !== "assistant") continue;
+    const text = stripCatchphrase(row.text ?? "").replace(/\s+/g, " ").trim();
+    if (text) out.push(text);
+  }
+  return out;
+}
+
+/** Lowercase, letters/digits only: "Ну чо, погнали!" and "ну чо погнали" are the same reply. */
+function normReply(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** True when the reply repeats one of the recent ones (same text or one swallowed by the other). */
+function isRepeat(reply: string, recent: string[]): boolean {
+  const n = normReply(reply);
+  if (!n) return false;
+  return recent.some((r) => {
+    const m = normReply(r);
+    if (!m) return false;
+    return m === n || (m.length > 30 && (n.includes(m) || m.includes(n)));
+  });
+}
+
 async function buildRoster(env: Env, chatId: number, historyRows: ChatMessageRow[]): Promise<string> {
   const [notes, admin] = await Promise.all([getPersonNotes(env, chatId), getAdminData(env)]);
   const people = peopleFromHistory(historyRows, 20);
@@ -431,6 +465,7 @@ export async function answerWithAi(env: Env, req: AiRequest): Promise<string | n
     console.error("ai: roster unavailable", err);
     return "";
   });
+  const recentReplies = recentBotReplies(historyRows);
   const history = historyRows
     .filter((m) => m.message_id !== req.messageId && m.message_id !== req.replyTo?.messageId)
     .filter((m) => !memory || m.message_id > memory.coveredMessageId)
@@ -456,6 +491,9 @@ export async function answerWithAi(env: Env, req: AiRequest): Promise<string | n
     systemPrompt(),
     style ? `Как отвечать в этом чате (просьба владельца, соблюдай):\n${style}` : "",
     cleanMemory ? `Долговременная память чата (сжатая старая история):\n${cleanMemory}` : "",
+    recentReplies.length
+      ? `Твои последние ответы (не повторяй их шутки и формулировки, говори по-новому):\n${recentReplies.map((r) => `- ${r.slice(0, 200)}`).join("\n")}`
+      : "",
     roster,
     nowLine,
   ]
@@ -505,6 +543,14 @@ export async function answerWithAi(env: Env, req: AiRequest): Promise<string | n
   if (!out) return null;
   out = stripCatchphrase(out);
   if (!out) return null;
+
+  // Repeating itself is the most common "not human" tell: ask once for a fresh wording.
+  if (recentReplies.length && isRepeat(out, recentReplies) && Date.now() - startedAt <= 10_000) {
+    const retry = await askModel(env, [...messages, { role: "user", content: "Ты повторяешь свой прошлый ответ. Скажи по-новому, коротко, в своём стиле." }]);
+    const retryParsed = retry ? toReply(retry) : null;
+    const retryText = retryParsed?.reply ? stripCatchphrase(retryParsed.reply) : "";
+    if (retryText && !isRepeat(retryText, recentReplies)) out = retryText;
+  }
 
   if (!needsFix(out, req.isOwner)) {
     console.log("ai: reply", { chatId: req.chatId, ms: Date.now() - startedAt });
