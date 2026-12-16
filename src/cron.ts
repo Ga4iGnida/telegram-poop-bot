@@ -8,6 +8,7 @@ import {
 } from "./db/tasks";
 import { TelegramApiError, tgApi } from "./lib/telegram";
 import { alertAdmin } from "./lib/alert";
+import { pruneAiLatency } from "./ai/stats";
 import { prunePaymentEvents, retryPaymentEvents, retryRefundEvents } from "./db/payment_events";
 import { pruneAdminLog } from "./db/settings";
 import { pruneExpiredFlows } from "./bot/flow";
@@ -47,6 +48,7 @@ export async function runScheduledTasks(env: Env, now: number = nowSec()): Promi
       prunePaymentEvents(env).catch((e) => console.error("payment prune", e)),
       pruneAdminLog(env).catch((e) => console.error("admin log prune", e)),
       pruneExpiredFlows(env, now).catch((e) => console.error("flow prune", e)),
+      pruneAiLatency(env, now).catch((e) => console.error("latency prune", e)),
       env.DB.prepare("DELETE FROM processed_updates WHERE created_at < ?")
         .bind(now - PRUNE_AFTER_SEC)
         .run()

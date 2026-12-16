@@ -28,6 +28,7 @@ import { formatDelay, parseDelay } from "../lib/time";
 import { findChatPerson, getChatPeople, getPersonNotes, setPersonNote } from "../db/people";
 import { answerWithAi } from "../ai/brain";
 import { compactChatMemory, digestMessages } from "../ai/memory";
+import { readAiLatency, recordAiLatency } from "../ai/stats";
 import { deleteChatMemory, getChatMemory } from "../db/memory";
 import { transcribeTelegramAudio } from "../ai/transcribe";
 import { describeTelegramPhoto } from "../ai/vision";
@@ -435,6 +436,7 @@ function configure(bot: Bot<BotCtx>): void {
       "🧠 /who — кто есть кто (владелец)\n" +
       "🤖 /ai on|off — включить/выключить ИИ в чате (владелец)\n" +
       "⚙️ /settings — ИИ и память кнопками (владелец)\n" +
+      "📊 /stats — задержка ИИ за неделю (владелец)\n" +
       "🎭 /style текст — характер ответов ИИ (владелец)\n" +
       "🧠 /memory — что бот помнит о чате (владелец)\n" +
       "📝 /sum [N] — сводка последних N сообщений\n" +
@@ -736,6 +738,20 @@ function configure(bot: Bot<BotCtx>): void {
   bot.command("settings", async (ctx) => {
     if (!(await requireAdmin(ctx))) return;
     await renderSettings(ctx);
+  });
+
+  bot.command("stats", async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    const days = await readAiLatency(ctx.env, 7);
+    if (!days.length) {
+      await ctx.reply("📊 Пока нет данных по ИИ.");
+      return;
+    }
+    const lines = days.map((d) => {
+      const avg = d.n ? Math.round(d.ms / d.n) : 0;
+      return `${d.day}: ${d.n} отв., средн ${avg} мс, макс ${d.max} мс${d.fail ? `, сбоев ${d.fail}` : ""}`;
+    });
+    await ctx.reply(`📊 <b>ИИ за 7 дней</b> (UTC)\n\n${lines.join("\n")}`);
   });
 
   bot.hears(["ℹ️ Помощь", "Помощь", "help"], async (ctx) => {
@@ -1075,6 +1091,7 @@ function configure(bot: Bot<BotCtx>): void {
           text: replied.text ?? replied.caption ?? mediaLabel(replied),
         }
       : undefined;
+    const aiStartedAt = Date.now();
     const reply = await withTyping(ctx, answerWithAi(ctx.env, {
       chatId: msg.chat.id,
       userId: from.id,
@@ -1087,6 +1104,7 @@ function configure(bot: Bot<BotCtx>): void {
       messageId: msg.message_id,
       replyTo,
     }));
+    ctx.runtimeCtx.waitUntil(recordAiLatency(ctx.env, Date.now() - aiStartedAt, reply !== null));
     if (reply) {
       const sent = await ctx
         .reply(escapeHtml(reply), { reply_to_message_id: msg.message_id, link_preview_options: { is_disabled: true } })

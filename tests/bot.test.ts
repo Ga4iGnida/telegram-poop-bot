@@ -3,6 +3,7 @@ import { createTestEnv, type TestEnv } from "./helpers/d1";
 import { createTargetProfile, toggleProfileAutoPoop, upsertChatMember } from "../src/db/targets";
 import { submitGameRun } from "../src/db/scores";
 import { leaderboardText } from "../src/bot/format";
+import { recordAiLatency } from "../src/ai/stats";
 
 let handleWebhook: typeof import("../src/bot").handleWebhook;
 let processUpdate: typeof import("../src/bot").processUpdate;
@@ -205,6 +206,15 @@ describe("bot webhook", () => {
 
     const row = adminEnv.__db.prepare("SELECT value FROM settings WHERE key = ?").get("ai_cfg:42") as { value: string };
     expect(JSON.parse(row.value).style).toBe("отвечай дерзко и коротко");
+  });
+
+  it("shows AI latency stats to the owner", async () => {
+    const adminEnv = createTestEnv({ ADMIN_ID: "42" });
+    await recordAiLatency(adminEnv, 1500, true);
+
+    await send(adminEnv, update("/stats"));
+
+    expect(String(tgCalls.find((c) => c.method === "sendMessage")?.body.text)).toContain("1 отв.");
   });
 
   it("turns AI off for the chat from /ai", async () => {
