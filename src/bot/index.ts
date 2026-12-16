@@ -2,7 +2,7 @@
 import type { Env } from "../env";
 import { escapeHtml, safeInt } from "../lib/http";
 import { tgApi } from "../lib/telegram";
-import { signGameToken } from "../lib/token";
+import { signGameToken, timingSafeEqual } from "../lib/token";
 import { isAdmin } from "../db/settings";
 import {
   addProfileSticker, clearProfileStickers, createTargetProfile, deleteTargetProfile,
@@ -30,15 +30,11 @@ import { compactChatMemory } from "../ai/memory";
 import { transcribeTelegramAudio } from "../ai/transcribe";
 import { registerPaymentHandlers } from "./payments";
 import { deleteBotUser, exportBotUser } from "../privacy";
+import { NAV_TEXTS } from "./nav";
 
 export type BotCtx = Context & { env: Env; runtimeCtx: ExecutionContext };
 
-const NAV_TEXTS = new Set([
-  "💩 Реакции", "🎮 Игры", "ℹ️ Помощь", "👱‍♀️ Лиза", "👩 Таня", "🎯 Мои цели", "➕ Добавить цель",
-  "⚡ Авто-говно", "🖼 Стикеры", "💩 Забомбить N", "🧹 Снять реакции", "⬅️ Выбор режима",
-  "🎮 Запустить игру", "🏆 Глобальный рейтинг", "🛠 Админ-панель игры", "⚙️ Баланс (ХП/Урон)",
-  "🧹 Сбросить рейтинг", "📊 Сводка игроков", "Помощь", "help", "Лиза", "Таня", "Игра", "Рейтинг",
-]);
+
 
 const bots = new Map<string, Bot<BotCtx>>();
 let botFetchOverride: typeof fetch | null = null;
@@ -60,6 +56,18 @@ async function targetsCached(env: Env): Promise<Record<string, TargetProfile>> {
   const map = await getAllTargetProfiles(env);
   targetCache = { at: Date.now(), map };
   return map;
+}
+
+/** True when `text` contains `word` as a standalone word. \b is ASCII-only, so check letters by hand. */
+function mentionsWord(text: string, word: string): boolean {
+  const haystack = text.toLowerCase();
+  const needle = word.toLowerCase().trim();
+  if (!needle) return false;
+  const isLetter = (c: string | undefined) => !!c && /\p{L}/u.test(c);
+  for (let i = haystack.indexOf(needle); i >= 0; i = haystack.indexOf(needle, i + 1)) {
+    if (!isLetter(haystack[i - 1]) && !isLetter(haystack[i + needle.length])) return true;
+  }
+  return false;
 }
 
 function publicUrl(env: Env): string {
@@ -670,7 +678,7 @@ function configure(bot: Bot<BotCtx>): void {
     const un = normalizeUsername(username);
     if (!un) return null;
     let prof = await getTargetProfile(ctx.env, un);
-    if (!prof) { await createTargetProfile(ctx.env, un); prof = await getTargetProfile(ctx.env, un); invalidateTargetCache(); }
+    if (!prof) { prof = await createTargetProfile(ctx.env, un); invalidateTargetCache(); }
     return prof;
   }
 
@@ -844,12 +852,26 @@ function configure(bot: Bot<BotCtx>): void {
     if (!text) return false;
     const me = ctx.me;
     const isPrivate = msg.chat.type === "private";
-    const mentioned = !!me.username && new RegExp(`@${me.username}\\b`, "i").test(text);
+    // Friends call the bot by name, not only with @username.
+    const mentioned = mentionsWord(text, me.first_name) || (!!me.username && new RegExp(`@${me.username}\\b`, "i").test(text));
     const repliedToBot = msg.reply_to_message?.from?.id === me.id;
     if (!isPrivate && !mentioned && !repliedToBot) return false;
     const clean = me.username ? text.replace(new RegExp(`@${me.username}\\b`, "gi"), "").trim() : text;
     if (!clean) return false;
     const from = msg.from!;
+    const replied = msg.reply_to_message;
+    const replyTo = replied
+      ? {
+          messageId: replied.message_id,
+          name: replied.from
+            ? replied.from.id === me.id
+              ? "Бот"
+              : [replied.from.first_name, replied.from.last_name].filter(Boolean).join(" ") ||
+                (replied.from.username ? `@${replied.from.username}` : "кто-то")
+            : "кто-то",
+          text: replied.text ?? replied.caption ?? "",
+        }
+      : undefined;
     const reply = await answerWithAi(ctx.env, {
       chatId: msg.chat.id,
       userId: from.id,
@@ -858,8 +880,9 @@ function configure(bot: Bot<BotCtx>): void {
         (from.username ? `@${from.username}` : "кто-то"),
       username: from.username || null,
       text: clean,
-      isOwner: await isAdmin(ctx.env, from.id),
+      isOwner: await isAdmin(ctx.env, from.id).catch(() => false),
       messageId: msg.message_id,
+      replyTo,
     });
     if (reply) {
       const sent = await ctx
@@ -907,6 +930,7 @@ function configure(bot: Bot<BotCtx>): void {
     }
 
     // Chat history for LLM memory later; commands and empty updates are skipped.
+    // Best-effort: a full or failing D1 must not silence the bot (it did once).
     if (logged && !msg.text?.startsWith("/")) {
       await saveMessage(
         ctx.env,
@@ -916,7 +940,7 @@ function configure(bot: Bot<BotCtx>): void {
         user.username || "",
         logged,
         [user.first_name, user.last_name].filter(Boolean).join(" "),
-      );
+      ).catch((err) => console.error("save message", err));
     }
     if (await maybeAnswerWithAi(ctx, logged)) return;
     if (msg.chat.type === "private" && (msg.sticker || msg.photo || msg.document || msg.animation || msg.video || msg.video_note)) {
@@ -940,7 +964,7 @@ function configure(bot: Bot<BotCtx>): void {
       const handled = (await handleCoreFlow(ctx).catch(() => false)) || (await handleAdminInput(ctx).catch(() => false));
       if (handled) return;
     }
-    if (msg.chat.type === "private") await markDmReachable(ctx.env, user.id);
+    if (msg.chat.type === "private") await markDmReachable(ctx.env, user.id).catch(() => undefined);
     const username = normalizeUsername(user.username);
     if (!username) return;
     const profiles = await targetsCached(ctx.env);
@@ -1043,7 +1067,7 @@ export async function handleWebhook(req: Request, env: Env, ctx: ExecutionContex
   if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
   const secret = env.WEBHOOK_SECRET || "";
   if (!secret) return new Response("webhook secret not configured", { status: 500 });
-  if (req.headers.get("x-telegram-bot-api-secret-token") !== secret) {
+  if (!timingSafeEqual(req.headers.get("x-telegram-bot-api-secret-token") ?? "", secret)) {
     return new Response("forbidden", { status: 403 });
   }
   let update: any;

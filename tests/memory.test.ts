@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { compactChatMemory } from "../src/ai/memory";
+import { compactChatMemory, compactDueChats } from "../src/ai/memory";
 import { createTestEnv, queryTestDb, type TestEnv } from "./helpers/d1";
 import { saveMessage } from "../src/db/targets";
 
@@ -40,6 +40,39 @@ describe("AI chat memory compaction", () => {
       env,
       "SELECT covered_message_id FROM ai_chat_memory WHERE chat_id = 42",
     )[0]!.covered_message_id).toBeGreaterThan(0);
+  });
+
+  it("summarizes with Workers AI when the binding exists", async () => {
+    const aiRun = vi.fn(async () => ({ response: "Память: чат про пары." }));
+    const env: TestEnv = createTestEnv({ AI: { run: aiRun } as any });
+    for (let i = 1; i <= 600; i += 1) {
+      await saveMessage(env, 42, i, 7, "user", `сообщение ${i}`, "User");
+    }
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await compactChatMemory(env, 42);
+
+    expect(aiRun).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(queryTestDb(env, "SELECT summary FROM ai_chat_memory WHERE chat_id = 42")[0]).toMatchObject({
+      summary: "Память: чат про пары.",
+    });
+  });
+
+  it("finds a backlog chat for the cron without a full table scan", async () => {
+    const aiRun = vi.fn(async () => ({ response: "Память: крон." }));
+    const env: TestEnv = createTestEnv({ AI: { run: aiRun } as any });
+    for (let i = 1; i <= 600; i += 1) {
+      await saveMessage(env, 42, i, 7, "user", `сообщение ${i}`, "User");
+    }
+    env.__db.exec("INSERT INTO chat_members (chat_id, user_id, username) VALUES (42, 7, 'user')");
+
+    await compactDueChats(env);
+
+    expect(queryTestDb(env, "SELECT summary FROM ai_chat_memory WHERE chat_id = 42")[0]).toMatchObject({
+      summary: "Память: крон.",
+    });
   });
 
   it("does not compact when there are only recent messages", async () => {

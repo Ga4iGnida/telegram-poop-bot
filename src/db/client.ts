@@ -1,10 +1,5 @@
 import type { Env } from "../env";
 
-export interface QueryResult<T> {
-  results: T[];
-  meta: D1Meta & { changes?: number };
-}
-
 export function stmt(env: Env, sql: string, ...params: unknown[]): D1PreparedStatement {
   return params.length ? env.DB.prepare(sql).bind(...params) : env.DB.prepare(sql);
 }

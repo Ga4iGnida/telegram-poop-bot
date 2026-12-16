@@ -3,6 +3,7 @@ import { createTestEnv, queryTestDb, type TestEnv } from "./helpers/d1";
 import {
   adminDeleteGamePlayer,
   adminResetSinglePlayerKeepName,
+  adminSetPlayerPoints,
   adminUpdatePlayerScore,
   clearGameRun,
   getEndlessLeaderboard,
@@ -315,10 +316,33 @@ describe("admin maintenance", () => {
   it("deletes a player once and reports missing players as false", async () => {
     const env = createTestEnv();
     await submitGameRun(env, story(1));
+    exec(env, "INSERT INTO player_meta (user_id) VALUES (1)");
 
     expect(await adminDeleteGamePlayer(env, 1)).toBe(true);
     expect(await getPlayerGameStats(env, 1)).toBeNull();
+    expect(queryTestDb(env, "SELECT user_id FROM player_meta WHERE user_id = 1")).toHaveLength(0);
     expect(await adminDeleteGamePlayer(env, 1)).toBe(false);
+  });
+
+  it("sets points without wiping Act II progress", async () => {
+    const env = createTestEnv();
+    for (const column of [
+      "act1_best_score INTEGER DEFAULT 0", "act1_best_difficulty INTEGER DEFAULT 0", "act1_max_stage INTEGER DEFAULT 0",
+      "act2_best_score INTEGER DEFAULT 0", "act2_best_difficulty INTEGER DEFAULT 0", "act2_max_stage INTEGER DEFAULT 0",
+    ]) {
+      exec(env, `ALTER TABLE game_scores ADD COLUMN ${column}`);
+    }
+    exec(env, "INSERT INTO game_scores (user_id, username, display_name, best_score, act2_best_score) VALUES (5, 'liza', 'Лиза', 700, 700)");
+
+    await adminSetPlayerPoints(env, { userId: 5, username: "liza", displayName: "Лиза" }, 1000);
+
+    const row = queryTestDb<{ best_score: number; act1_best_score: number; act2_best_score: number }>(
+      env,
+      "SELECT best_score, act1_best_score, act2_best_score FROM game_scores WHERE user_id = 5",
+    )[0]!;
+    expect(row.best_score).toBe(1000);
+    expect(row.act2_best_score).toBe(700);
+    expect(row.act1_best_score).toBe(300);
   });
 
   it("resets all scores but keeps names", async () => {

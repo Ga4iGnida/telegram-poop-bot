@@ -16,6 +16,7 @@ import {
 } from "../db/meta";
 import { baseGameConfig } from "../game/config";
 import { clearFlow, getFlow, setFlow } from "./flow";
+import { NAV_TEXTS } from "./nav";
 
 export async function renderAdminHomeText(env: Env, targets: number, autoTargets: number, agg: Record<string, any>): Promise<string> {
   const ov = await getGameOverrides(env);
@@ -808,9 +809,4 @@ export async function handleAdminInput(ctx: BotCtx): Promise<boolean> {
   }
 }
 
-const NAV_TEXTS = new Set([
-  "💩 Реакции", "🎮 Игры", "ℹ️ Помощь", "👱‍♀️ Лиза", "👩 Таня", "🎯 Мои цели", "➕ Добавить цель",
-  "⚡ Авто-говно", "🖼 Стикеры", "💩 Забомбить N", "🧹 Снять реакции", "⬅️ Выбор режима",
-  "🎮 Запустить игру", "🏆 Глобальный рейтинг", "🛠 Админ-панель игры", "⚙️ Баланс (ХП/Урон)",
-  "🧹 Сбросить рейтинг", "📊 Сводка игроков", "Помощь", "help",
-]);
+

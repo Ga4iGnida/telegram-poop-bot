@@ -443,7 +443,11 @@ export async function adminDeleteGamePlayer(env: Env, userId: number): Promise<b
   const uid = toInt(userId);
   const before = await getPlayerGameStats(env, uid);
   if (!before) return false;
-  await run(env, "DELETE FROM game_scores WHERE user_id = ?", uid);
+  // Leaving player_meta/cards/talents behind makes the "deleted" player come back with progress.
+  await batch(env, [
+    stmt(env, "DELETE FROM game_scores WHERE user_id = ?", uid),
+    ...PLAYER_META_WIPE_TABLES.map((tbl) => stmt(env, `DELETE FROM ${tbl} WHERE user_id = ?`, uid)),
+  ]);
   return true;
 }
 
@@ -492,14 +496,14 @@ export async function adminSetPlayerPoints(
   await run(
     env,
     actScores
-      ? `INSERT INTO game_scores (user_id, username, display_name, best_score, act1_best_score, act2_best_score, updated_at)
-         VALUES (?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP)
+      ? `INSERT INTO game_scores (user_id, username, display_name, best_score, act1_best_score, updated_at)
+         VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
          ON CONFLICT(user_id) DO UPDATE SET
            username = excluded.username,
            display_name = excluded.display_name,
            best_score = excluded.best_score,
-           act1_best_score = excluded.act1_best_score,
-           act2_best_score = excluded.act2_best_score,
+           -- Act II belongs to the player: show the requested total without zeroing it.
+           act1_best_score = MAX(0, excluded.act1_best_score - COALESCE(game_scores.act2_best_score, 0)),
            updated_at = CURRENT_TIMESTAMP`
       : `INSERT INTO game_scores (user_id, username, display_name, best_score, updated_at)
          VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)

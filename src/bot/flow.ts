@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { run } from "../db/client";
 import { getJsonSetting, setJsonSetting, deleteSetting } from "../db/settings";
 
 export interface Flow {
@@ -25,4 +26,15 @@ export async function setFlow(env: Env, userId: number, state: string, data: Rec
 
 export async function clearFlow(env: Env, userId: number): Promise<void> {
   await deleteSetting(env, `flow:${userId}`);
+}
+
+/** Drops abandoned flows; getFlow only cleans them when the same user comes back. */
+export async function pruneExpiredFlows(env: Env, now: number): Promise<void> {
+  await run(
+    env,
+    `DELETE FROM settings
+     WHERE key LIKE 'flow:%'
+       AND COALESCE(CAST(json_extract(CASE WHEN json_valid(value) THEN value ELSE '{}' END, '$.ts') AS INTEGER), 0) < ?`,
+    now - TTL_SEC,
+  );
 }

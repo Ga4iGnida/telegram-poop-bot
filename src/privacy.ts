@@ -51,6 +51,8 @@ export async function deleteBotUser(env: Env, userId: number): Promise<Record<st
     chat_memberships: await run(env, "DELETE FROM chat_members WHERE user_id = ?", userId),
     chat_summaries: 0,
   };
+  // The shared summary is derived from the user's messages, so it goes too; the next
+  // compaction rebuilds it from the remaining raw history (which is capped per chat).
   for (const row of chats) {
     deleted.chat_summaries += await run(env, "DELETE FROM ai_chat_memory WHERE chat_id = ?", Number(row.chat_id));
   }

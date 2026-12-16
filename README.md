@@ -12,7 +12,7 @@
 - Игра: https://telegram-poop-game.klaksivex.workers.dev/game/
 - Webhook: `https://telegram-poop-bot.klaksivex.workers.dev/telegram/webhook`
 
-Legacy-версия на Python (`main.py`, `db/`, `routes/`, `game_data/`) осталась в репозитории как источник истины и для старых тестов. Для деплоя на Cloudflare она не используется.
+Legacy-версия на Python удалена из репозитория после переноса на Cloudflare; деплой идёт только из этого Worker'а.
 
 ---
 
@@ -316,7 +316,8 @@ Worker'е: конфиг, авторизация Telegram, сохранения, 
   в хронологическом порядке и от всех участников, а не по одному пользователю.
 - Всё, что старше этого окна, периодически сжимается в rolling summary
   (`ai_chat_memory`) и подмешивается в системный промпт. Сжатие запускается
-  после ответа бота и страховочно кроном раз в минуту, батчами по 40 сообщений.
+  после ответа бота и страховочно кроном раз в час, батчами по 40 сообщений.
+  Сводку делает Workers AI, при его недоступности — FreeLLMAPI.
 - Ответы самого бота тоже сохраняются (`role = 'assistant'`) и попадают в
   историю, поэтому он видит, что уже говорил.
 - Личные заметки о людях (`ai_people`, `/who`) и ростер участников идут
@@ -375,7 +376,6 @@ tests/              # vitest + node:sqlite (D1-совместимый шим)
 ## Полезные команды
 
 ```powershell
-npm run gen:data           # пересобрать src/game/data/config.json из Python game_data
 npm run db:migrate:local   # локальная D1
 npm run db:migrate:remote  # боевая D1
 npm run dev                # wrangler dev

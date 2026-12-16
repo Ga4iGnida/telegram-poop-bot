@@ -1114,36 +1114,6 @@ export async function getPublicPlayerProfile(env: Env, userId: number): Promise<
   };
 }
 
-export async function enrichLeaderboardDifficulty(env: Env, rows: AnyObj[]): Promise<AnyObj[]> {
-  const list = rows || [];
-  const ids = [...new Set(list.map((r) => int(r.user_id)).filter((id) => id > 0))];
-  if (!ids.length) return list;
-  try {
-    const meta = await all<{ user_id: number; stats: string }>(
-      env,
-      `SELECT user_id, stats FROM player_meta WHERE user_id IN (${ids.map(() => "?").join(", ")})`,
-      ...ids,
-    );
-    const info = new Map<number, { best: number; ap: number }>();
-    for (const r of meta) {
-      const st = jval<AnyObj>(r.stats, {});
-      info.set(int(r.user_id), {
-        best: Math.max(0, int(st.hardmode_best_tier ?? -1, -1)),
-        ap: Math.max(0, int(st.hardmode_ap)),
-      });
-    }
-    for (const row of list) {
-      const { best, ap } = info.get(int(row.user_id)) || { best: 0, ap: 0 };
-      row.difficulty = best;
-      row.difficulty_label = best > 0 ? `+${best}` : "Обычный";
-      row.hardmode_ap = ap;
-    }
-  } catch {
-    // Leaderboard must render even if the meta lookup fails.
-  }
-  return list;
-}
-
 export async function getHardmodeProgress(env: Env, userId: number): Promise<AnyObj> {
   const stats = (await getOrCreateMetaProfile(env, userId)).stats;
   const best = int(stats.hardmode_best_tier ?? -1, -1);

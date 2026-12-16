@@ -176,6 +176,52 @@ describe("AI answers and action authorization", () => {
     expect(String(reply?.body.text)).toContain("строка тоже ок");
   });
 
+  it("stays silent instead of posting a truncated JSON blob", async () => {
+    await setup({ choices: [{ message: { content: '{"reply": "обрезалось на полуслов' } }] });
+
+    await send(mention("@test_bot как жизнь?"));
+
+    expect(tgCalls.find((c) => c.method === "sendMessage")).toBeUndefined();
+  });
+
+  it("reads the reply from the Responses API shape and ignores reasoning items", async () => {
+    await setup({
+      object: "response",
+      output: [
+        { type: "reasoning", summary: [{ type: "summary_text", text: "We need to answer in Russian." }] },
+        {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: JSON.stringify({ reply: "ответ из responses", action: null }) }],
+        },
+      ],
+    });
+
+    await send(mention("@test_bot как жизнь?"));
+
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("ответ из responses");
+    expect(String(reply?.body.text)).not.toContain("We need");
+  });
+
+  it("reads the reply from OpenAI-style choices and ignores reasoning", async () => {
+    await setup({
+      choices: [{
+        message: {
+          content: JSON.stringify({ reply: "ответ из choices", action: null }),
+          reasoning: "We need to answer in Russian.",
+        },
+      }],
+    });
+
+    await send(mention("@test_bot как жизнь?"));
+
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("ответ из choices");
+    expect(String(reply?.body.text)).not.toContain("We need");
+    expect(aiRun.mock.calls[0][0]).toBe("@cf/openai/gpt-oss-120b");
+  });
+
   it("feeds the participant roster and notes into the prompt", async () => {
     await setup(json({ reply: "ок", action: null }), { ADMIN_ID: "42" });
     env.__db.exec(
@@ -381,6 +427,32 @@ describe("AI answers and action authorization", () => {
 
     expect(aiRun).not.toHaveBeenCalled();
     expect(tgCalls.some((c) => c.method === "sendMessage")).toBe(false);
+  });
+
+  it("answers when the bot is called by name without @username", async () => {
+    await setup(json({ reply: "на связи", action: null }));
+
+    await send(mention("Test Bot, как жизнь?"));
+
+    expect(aiRun).toHaveBeenCalledTimes(1);
+    expect(String(tgCalls.find((c) => c.method === "sendMessage")?.body.text)).toContain("на связи");
+  });
+
+  it("passes the replied-to message into the prompt", async () => {
+    await setup(json({ reply: "ок", action: null }));
+    const upd = mention("@test_bot ответь ей на это");
+    upd.message.reply_to_message = {
+      message_id: 490,
+      from: { id: 777, is_bot: false, first_name: "Лиза", username: "liza" },
+      text: "я вчера проспала пару и меня отчислили",
+    };
+
+    await send(upd);
+
+    const prompt = aiRun.mock.calls[0][1].messages.map((m: any) => String(m.content)).join("\n");
+    expect(prompt).toContain("я вчера проспала пару и меня отчислили");
+    expect(prompt).toContain("Лиза");
+    expect(prompt).toMatch(/отвечает \(реплаем\)/);
   });
 
   it("creates a reminder from an explicit request and coerces a bare minute value", async () => {

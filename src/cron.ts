@@ -7,7 +7,9 @@ import {
   pruneScheduledTasks,
 } from "./db/tasks";
 import { TelegramApiError, tgApi } from "./lib/telegram";
-import { retryPaymentEvents, retryRefundEvents } from "./db/payment_events";
+import { prunePaymentEvents, retryPaymentEvents, retryRefundEvents } from "./db/payment_events";
+import { pruneAdminLog } from "./db/settings";
+import { pruneExpiredFlows } from "./bot/flow";
 
 const MAX_ATTEMPTS = 3;
 const PRUNE_AFTER_SEC = 30 * 86400;
@@ -35,8 +37,17 @@ export async function runScheduledTasks(env: Env, now: number = nowSec()): Promi
       if (failedNow) failed += 1;
     }
   }
-  await pruneScheduledTasks(env, now - PRUNE_AFTER_SEC).catch(() => undefined);
-  await retryPaymentEvents(env).catch((e) => console.error("payment retry", e));
-  await retryRefundEvents(env).catch((e) => console.error("refund retry", e));
+  if (new Date(now * 1000).getUTCMinutes() === 0) {
+    await pruneScheduledTasks(env, now - PRUNE_AFTER_SEC).catch(() => undefined);
+    await Promise.all([
+      prunePaymentEvents(env).catch((e) => console.error("payment prune", e)),
+      pruneAdminLog(env).catch((e) => console.error("admin log prune", e)),
+      pruneExpiredFlows(env, now).catch((e) => console.error("flow prune", e)),
+    ]);
+  }
+  await Promise.all([
+    retryPaymentEvents(env).catch((e) => console.error("payment retry", e)),
+    retryRefundEvents(env).catch((e) => console.error("refund retry", e)),
+  ]);
   return { sent, failed };
 }

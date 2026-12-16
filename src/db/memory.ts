@@ -97,7 +97,12 @@ export async function getCompactionBatch(
   return { messages: kept, lastMessageId: kept[kept.length - 1]!.message_id };
 }
 
-/** Chats with enough unsummarized messages to run one compaction batch. */
+/**
+ * Chats with enough unsummarized messages to run one compaction batch.
+ * Bounded on purpose: a full scan of `messages` here once burned the whole
+ * D1 free-tier daily row-read limit, so each candidate chat reads at most
+ * `threshold` index rows and the candidate list comes from small tables.
+ */
 export async function getBacklogChatIds(
   env: Env,
   keepRecent = 500,
@@ -105,19 +110,35 @@ export async function getBacklogChatIds(
   limit = 3,
 ): Promise<number[]> {
   const threshold = Math.max(1, Math.trunc(keepRecent)) + Math.max(1, Math.trunc(minMessages));
-  const rows = await all<{ chat_id: number }>(
+  const max = Math.max(1, Math.min(10, Math.trunc(limit)));
+  const chats = await all<{ chat_id: number }>(
     env,
-    `SELECT m.chat_id
-     FROM messages m
-     LEFT JOIN ai_chat_memory mem ON mem.chat_id = m.chat_id
-     WHERE m.text IS NOT NULL AND m.text != ''
-       AND m.message_id > COALESCE(mem.covered_message_id, 0)
-     GROUP BY m.chat_id
-     HAVING COUNT(*) >= ?
-     ORDER BY MAX(m.message_id) DESC
-     LIMIT ?`,
-    threshold,
-    Math.max(1, Math.min(10, Math.trunc(limit))),
+    `SELECT DISTINCT chat_id FROM chat_members
+     UNION SELECT chat_id FROM ai_chat_memory`,
   );
-  return rows.map((row) => Number(row.chat_id));
+  const out: number[] = [];
+  for (const row of chats) {
+    const chatId = Number(row.chat_id);
+    if (!chatId) continue;
+    const mem = await first<{ covered_message_id: number }>(
+      env,
+      "SELECT covered_message_id FROM ai_chat_memory WHERE chat_id = ?",
+      chatId,
+    );
+    const backlog = await first<{ n: number }>(
+      env,
+      `SELECT COUNT(*) AS n FROM (
+         SELECT 1 FROM messages
+         WHERE chat_id = ? AND message_id > ? AND text IS NOT NULL AND text != ''
+         LIMIT ?
+       )`,
+      chatId,
+      Number(mem?.covered_message_id ?? 0),
+      threshold,
+    );
+    if (Number(backlog?.n ?? 0) < threshold) continue;
+    out.push(chatId);
+    if (out.length >= max) break;
+  }
+  return out;
 }

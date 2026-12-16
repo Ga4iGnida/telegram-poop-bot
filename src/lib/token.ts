@@ -21,7 +21,7 @@ function b64urlDecode(input: string): Uint8Array {
   return out;
 }
 
-function timingSafeEqual(a: string, b: string): boolean {
+export function timingSafeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
@@ -66,9 +66,4 @@ export async function verifyGameToken(
   } catch {
     return null;
   }
-}
-
-export function tokenUserId(payload: Record<string, unknown> | null): number {
-  const uid = Number(payload?.uid || 0);
-  return Number.isFinite(uid) && uid > 0 ? Math.trunc(uid) : 0;
 }

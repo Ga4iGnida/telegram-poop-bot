@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { all, first, jparse, run } from "./client";
+import { first, jparse, run } from "./client";
 
 export interface AdminData {
   id: number | null;
@@ -58,12 +58,9 @@ export async function isAdmin(env: Env, userId: number | null | undefined): Prom
   return admin.id !== null && uid === admin.id;
 }
 
-export async function saveAdminData(env: Env, userId: number, username: string | null, firstName: string): Promise<void> {
-  await setJsonSetting(env, "admin_data", {
-    id: userId,
-    username: username ? username.toLowerCase() : null,
-    first_name: firstName,
-  });
+/** The admin journal has no owner-visible history; the hourly cron drops old rows. */
+export async function pruneAdminLog(env: Env, days = 90): Promise<void> {
+  await run(env, "DELETE FROM admin_log WHERE ts < datetime('now', ?)", `-${Math.max(1, Math.trunc(days))} days`);
 }
 
 export async function logAdminAction(
@@ -85,15 +82,6 @@ export async function logAdminAction(
   } catch {
     // Never break the admin action because the journal write failed.
   }
-}
-
-export async function getRecentAdminActions(env: Env, limit = 10): Promise<Array<Record<string, unknown>>> {
-  const lim = Math.max(1, Math.min(50, Math.trunc(limit)));
-  return all<Record<string, unknown>>(
-    env,
-    "SELECT ts, admin_id, admin_username, action, detail FROM admin_log ORDER BY ts DESC, id DESC LIMIT ?",
-    lim,
-  );
 }
 
 export async function getGameOverrides(env: Env): Promise<Record<string, any>> {

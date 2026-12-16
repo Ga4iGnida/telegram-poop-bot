@@ -13,10 +13,6 @@ export function json(data: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(data), { ...init, headers });
 }
 
-export function apiError(status: number, error: string, extra: Record<string, unknown> = {}): Response {
-  return json({ ok: false, error, ...extra }, { status });
-}
-
 export function text(body: string, init: ResponseInit = {}): Response {
   const headers = new Headers(init.headers);
   if (!headers.has("content-type")) headers.set("content-type", "text/plain; charset=utf-8");
@@ -26,25 +22,6 @@ export function text(body: string, init: ResponseInit = {}): Response {
 
 export function redirect(location: string, status = 302): Response {
   return new Response(null, { status, headers: { location, ...SECURITY_HEADERS } });
-}
-
-export async function readJson<T = Record<string, unknown>>(
-  req: Request,
-  maxBytes: number,
-): Promise<{ ok: true; data: T } | { ok: false; response: Response }> {
-  const length = Number(req.headers.get("content-length") || 0);
-  if (length > maxBytes) return { ok: false, response: apiError(413, "payload_too_large") };
-  const raw = await req.text();
-  if (raw.length > maxBytes) return { ok: false, response: apiError(413, "payload_too_large") };
-  try {
-    const data = JSON.parse(raw);
-    if (!data || typeof data !== "object" || Array.isArray(data)) {
-      return { ok: false, response: apiError(400, "bad_json") };
-    }
-    return { ok: true, data: data as T };
-  } catch {
-    return { ok: false, response: apiError(400, "bad_json") };
-  }
 }
 
 export function escapeHtml(input: unknown): string {

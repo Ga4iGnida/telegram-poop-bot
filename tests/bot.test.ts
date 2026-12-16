@@ -67,6 +67,12 @@ describe("bot webhook", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps the plain message path within a D1 query budget", async () => {
+    await send(env, update("просто текст"));
+
+    expect(env.__queries()).toBeLessThanOrEqual(8);
+  });
+
   it("answers /start in private with a game card", async () => {
     await send(env, update("/start"));
     const game = tgCalls.find((c) => c.method === "sendGame");

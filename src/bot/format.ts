@@ -52,13 +52,6 @@ export function gamesKeyboard(): Keyboard {
     .text("⬅️ Выбор режима").resized();
 }
 
-export function rootAdminInline(): InlineKeyboard {
-  return new InlineKeyboard()
-    .text("🎛 Главная панель", "adm").row()
-    .text("💩 Реакции и стикеры", "menu_mode:reactions")
-    .text("🎮 Игры и админ-панель", "menu_mode:games");
-}
-
 export function profilesInline(profiles: Record<string, AnyObj>): InlineKeyboard {
   const kb = new InlineKeyboard();
   const entries = Object.entries(profiles).sort(([a], [b]) => a.localeCompare(b));

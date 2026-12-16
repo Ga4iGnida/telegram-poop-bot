@@ -1,7 +1,6 @@
 import type { Env } from "../env";
 
 const API_BASE = "https://api.telegram.org";
-let cachedBotUsername = "";
 
 interface TgResponse<T> {
   ok: boolean;
@@ -66,21 +65,6 @@ export async function deleteMessage(env: Env, chatId: number | string, messageId
   } catch {
     // Best-effort cleanup: the message may already be gone or too old.
   }
-}
-
-export async function getBotUsername(env: Env): Promise<string> {
-  if (cachedBotUsername) return cachedBotUsername;
-  if (env.BOT_USERNAME) {
-    cachedBotUsername = env.BOT_USERNAME;
-    return cachedBotUsername;
-  }
-  try {
-    const me = await tgApi<{ username?: string }>(env, "getMe");
-    cachedBotUsername = me.username || env.BOT_USERNAME || "Ga4iGnida_bot";
-  } catch {
-    cachedBotUsername = env.BOT_USERNAME || "Ga4iGnida_bot";
-  }
-  return cachedBotUsername;
 }
 
 export async function downloadTelegramFile(env: Env, filePath: string): Promise<Uint8Array | null> {

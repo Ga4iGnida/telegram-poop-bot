@@ -114,6 +114,15 @@ export async function retryRefundEvents(env: Env): Promise<{ completed: number; 
   return { completed, pending };
 }
 
+/** Keeps the payment inbox bounded; finished rows older than 90 days are only history. */
+export async function prunePaymentEvents(env: Env, days = 90): Promise<void> {
+  await run(
+    env,
+    "DELETE FROM bot_payment_events WHERE status IN ('done', 'failed', 'completed') AND created_at < datetime('now', ?)",
+    `-${Math.max(1, Math.trunc(days))} days`,
+  );
+}
+
 export async function retryPaymentEvents(env: Env): Promise<{ processed: number; failed: number }> {
   const rows = await pendingPaymentEvents(env);
   let processed = 0;

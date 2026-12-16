@@ -316,16 +316,6 @@ export async function getLastChatForUser(
   return row ? Number(row.chat_id) : null;
 }
 
-export async function getRecentChatUsers(env: Env, chatId: number, limit = 8): Promise<string[]> {
-  const rows = await all<{ username: string }>(
-    env,
-    "SELECT username FROM messages WHERE chat_id = ? AND username IS NOT NULL AND username != '' AND role = 'user' GROUP BY username ORDER BY MAX(message_id) DESC LIMIT ?",
-    chatId,
-    Math.max(1, Math.min(50, limit)),
-  );
-  return rows.map((r) => r.username);
-}
-
 export async function upsertChatMember(
   env: Env,
   chatId: number,
@@ -398,33 +388,6 @@ export async function getChatMemberCandidates(env: Env, chatId: number): Promise
   return members;
 }
 
-export async function getKnownGamePlayerIds(env: Env, limit = 100): Promise<Array<Record<string, unknown>>> {
-  return all(
-    env,
-    "SELECT user_id, username, display_name FROM game_scores ORDER BY updated_at DESC LIMIT ?",
-    Math.max(1, Math.min(100, limit)),
-  );
-}
-
-export async function getAllGamePlayerIds(env: Env): Promise<number[]> {
-  const rows = await all<{ user_id: number }>(
-    env,
-    `SELECT user_id FROM game_scores
-     UNION SELECT user_id FROM raid_participants
-     UNION SELECT user_id FROM player_decks
-     UNION SELECT ABS(user_id) FROM game_saves`,
-  );
-  return [...new Set(rows.map((r) => Number(r.user_id)).filter((id) => id > 0))].sort((a, b) => a - b);
-}
-
-export async function getAllGroupChatIds(env: Env): Promise<number[]> {
-  const rows = await all<{ chat_id: number }>(
-    env,
-    "SELECT chat_id FROM messages WHERE chat_id < 0 UNION SELECT chat_id FROM chat_members WHERE chat_id < 0",
-  );
-  return [...new Set(rows.map((r) => Number(r.chat_id)).filter((id) => id < 0))].sort((a, b) => a - b);
-}
-
 export async function getDmBlockedUids(env: Env): Promise<Set<number>> {
   const arr = await getJsonSetting<unknown[]>(env, "game_dm_blocked_uids", []);
   return new Set(Array.isArray(arr) ? arr.map(Number).filter(Boolean) : []);
@@ -438,12 +401,6 @@ export async function markDmReachable(env: Env, userId: number): Promise<void> {
   if (!userId) return;
   const blocked = await getDmBlockedUids(env);
   if (blocked.delete(userId)) await setDmBlockedUids(env, blocked);
-}
-
-export async function ensureSeedProfiles(env: Env): Promise<void> {
-  // D1 migration seeds these; this keeps local/dev databases usable if the seed was skipped.
-  if (!(await getTargetProfile(env, "gromovae1v"))) await createTargetProfile(env, "gromovae1v", false, [], PRESET_LIZA);
-  if (!(await getTargetProfile(env, "durman_zxz"))) await createTargetProfile(env, "durman_zxz", false, [], PRESET_TANYA);
 }
 
 export { getSetting };

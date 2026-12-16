@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { all, first, run } from "./client";
+import { all, run } from "./client";
 
 export interface ChatPerson {
   user_id: number;
@@ -48,16 +48,6 @@ export async function setPersonNote(env: Env, chatId: number, userId: number, no
     userId,
     clean,
   );
-}
-
-export async function getPersonNote(env: Env, chatId: number, userId: number): Promise<string | null> {
-  const row = await first<{ note: string }>(
-    env,
-    "SELECT note FROM ai_people WHERE chat_id = ? AND user_id = ?",
-    chatId,
-    userId,
-  );
-  return row?.note ?? null;
 }
 
 /** Resolves "Лиза", "@liza" or a numeric id to a recent author of this chat. */

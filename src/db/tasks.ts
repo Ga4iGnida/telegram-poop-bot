@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { all, first, nowSec, run } from "./client";
+import { all, nowSec, run } from "./client";
 
 export interface ScheduledTask {
   id: number;
@@ -17,23 +17,22 @@ export async function createScheduledTask(
   env: Env,
   task: { chatId: number | string; threadId?: number | null; text: string; runAt: number; createdBy: number },
 ): Promise<boolean> {
-  const pending = await first<{ n: number }>(
+  // Single statement: the cap check and the insert cannot race.
+  const inserted = await run(
     env,
-    "SELECT COUNT(*) AS n FROM scheduled_tasks WHERE chat_id = ? AND status = 'pending'",
-    task.chatId,
-  );
-  if (Number(pending?.n ?? 0) >= MAX_PENDING_PER_CHAT) return false;
-  await run(
-    env,
-    "INSERT INTO scheduled_tasks (chat_id, thread_id, text, run_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    `INSERT INTO scheduled_tasks (chat_id, thread_id, text, run_at, created_by, created_at)
+     SELECT ?, ?, ?, ?, ?, ?
+     WHERE (SELECT COUNT(*) FROM scheduled_tasks WHERE chat_id = ? AND status = 'pending') < ?`,
     task.chatId,
     task.threadId ?? null,
     task.text.slice(0, 3500),
     task.runAt,
     task.createdBy,
     nowSec(),
+    task.chatId,
+    MAX_PENDING_PER_CHAT,
   );
-  return true;
+  return inserted > 0;
 }
 
 export async function dueScheduledTasks(env: Env, now: number, limit = 20): Promise<ScheduledTask[]> {

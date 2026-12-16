@@ -28,7 +28,10 @@ export default {
   },
 
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(runScheduledTasks(env));
-    ctx.waitUntil(compactDueChats(env));
+    const scheduledSec = controller.scheduledTime ? Math.floor(controller.scheduledTime / 1000) : undefined;
+    ctx.waitUntil(runScheduledTasks(env, scheduledSec));
+    // Live compaction already runs after every AI reply; the cron is only a
+    // safety net, so an hourly pass keeps D1 free-tier reads low.
+    if (!scheduledSec || scheduledSec % 3600 === 0) ctx.waitUntil(compactDueChats(env));
   },
 };
