@@ -293,6 +293,18 @@ describe("AI answers and action authorization", () => {
     expect(String(reply?.body.text)).toContain("Запомнил");
   });
 
+  it("asks who to remember when the model names nobody", async () => {
+    await setup(
+      json({ reply: "", action: { name: "remember", about: "", note: "любит пиво" } }),
+      { ADMIN_ID: "42" },
+    );
+
+    await send(mention("@test_bot запомни, что он любит пиво"));
+
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toContain("Кого запомнить");
+  });
+
   it("refuses remember for a non-owner", async () => {
     await setup(
       json({ reply: "", action: { name: "remember", about: "Лиза", note: "любит пиво" } }),
