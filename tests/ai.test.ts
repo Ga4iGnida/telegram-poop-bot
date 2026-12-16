@@ -203,6 +203,29 @@ describe("AI answers and action authorization", () => {
     expect(String(reply?.body.text)).toBe("Норм, брат");
   });
 
+  it("backs off Workers AI for a minute after a failure instead of retrying every message", async () => {
+    let aiCalls = 0;
+    await setup(
+      json({ reply: "x", action: null }),
+      { AI_FALLBACK_URL: "https://fallback.test/v1", AI_FALLBACK_KEY: "k" },
+      async () => {
+        aiCalls += 1;
+        throw new Error("AiError: Ai._parseError");
+      },
+    );
+
+    await send(mention("@test_bot раз"));
+    const second = mention("@test_bot два");
+    second.update_id = 2;
+    second.message.message_id = 501;
+    second.message.chat.id = -100778;
+    await send(second);
+
+    // One failed attempt, then the reserve answers both without touching AI again.
+    expect(aiCalls).toBe(1);
+    expect(fallbackCalls.length).toBe(2);
+  });
+
   it("strips the repeated dog signature from the reply and prompt", async () => {
     await setup(json({ reply: "Норм, брат, а я твой верный пёс", action: null }));
 

@@ -288,6 +288,10 @@ async function askModel(env: Env, messages: Array<{ role: string; content: strin
         aiUnavailableUntil = dailyQuotaUntil;
       } else if (isRateLimitError(err)) {
         aiUnavailableUntil = Date.now() + 60_000;
+      } else {
+        // The exhausted quota can surface as a bare parse error: do not hammer
+        // Workers AI on every message, let the reserve answer for a minute.
+        aiUnavailableUntil = Date.now() + 60_000;
       }
       console.error("ai: inference failed", err);
     }
