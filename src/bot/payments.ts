@@ -52,10 +52,14 @@ export function registerPaymentHandlers(bot: Bot<BotCtx>): void {
     if (!row) return;
     if (!created && row.status !== "pending") return;
     const ok = await processPaymentEvent(ctx.env, row);
+    const backMarkup = {
+      inline_keyboard: [[{ text: "🎮 Вернуться в игру", url: gameUrl(ctx.env, "/game/") }]],
+    };
     await ctx.reply(
       ok
-        ? "Оплата получена. Товар зачислен — открой игру и обнови магазин."
-        : "Оплата получена, но зачисление задерживается. Поддержка уже видит заказ.",
+        ? "✅ Оплата получена! Товар зачислен на твой аккаунт — возвращайся в игру."
+        : "⏳ Оплата получена, но зачисление задерживается. Поддержка уже видит заказ.",
+      { reply_markup: backMarkup },
     ).catch(() => undefined);
   });
 

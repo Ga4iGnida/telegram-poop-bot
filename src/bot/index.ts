@@ -437,7 +437,18 @@ function configure(bot: Bot<BotCtx>): void {
   bot.command(["start", "menu"], async (ctx) => {
     await clearFlow(ctx.env, ctx.from!.id);
     if (ctx.chat.type === "private") await markDmReachable(ctx.env, ctx.from!.id);
-    const startPayload = (ctx.message?.text || "").trim().split(/\s+/)[1]?.toLowerCase();
+    const rawStartPayload = (ctx.message?.text || "").trim().split(/\s+/)[1] || "";
+    const startPayload = rawStartPayload.toLowerCase();
+    if (startPayload.startsWith("ref_") && rawStartPayload.length > 4) {
+      const refCode = rawStartPayload.slice(4).toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 24);
+      if (refCode) {
+        await ctx.reply(
+          `🎁 <b>Приглашение от друга!</b>\nЗайди в игру → <b>Магазин → 🎁 Промо</b> и введи код <code>${escapeHtml(refCode)}</code>, чтобы получить стартовый бонус 🪙!`,
+        ).catch(() => undefined);
+      }
+      await sendGameCard(ctx);
+      return;
+    }
     if (startPayload === "game") {
       await sendGameCard(ctx);
       return;
