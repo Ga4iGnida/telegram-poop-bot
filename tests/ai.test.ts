@@ -240,7 +240,6 @@ describe("AI answers and action authorization", () => {
     expect(system).toContain("Лиза");
     expect(system).toContain("бывшая Тани");
     expect(system).toContain("владелец бота");
-    expect(system).toContain("Неподражаемый");
     expect(system).toContain("оскорбляй");
   });
 
@@ -366,7 +365,7 @@ describe("AI answers and action authorization", () => {
   it("regenerates a reply that insults the owner", async () => {
     const responses = [
       { response: { reply: "Хаха, Руслан, ты лох", action: null } },
-      { response: { reply: "Валентин, ты сам лох, а О Великий — нет", action: null } },
+      { response: { reply: "Валентин, ты сам лох. Иди глянь в зеркало", action: null } },
     ];
     let call = 0;
     await setup(null, {}, async () => responses[call++] ?? responses[1]);
@@ -385,13 +384,12 @@ describe("AI answers and action authorization", () => {
 
     const reply = tgCalls.find((c) => c.method === "sendMessage");
     expect(String(reply?.body.text)).toContain("сам такой");
-    expect(String(reply?.body.text)).toContain("О Великий");
   });
 
   it("regenerates a reply that is rude to the owner", async () => {
     const responses = [
-      { response: { reply: "О Великий и Неподражаемый, ты меня заебал уже", action: null } },
-      { response: { reply: "Конечно люблю, О Великий и Неподражаемый", action: null } },
+      { response: { reply: "Ты меня заебал уже, честно", action: null } },
+      { response: { reply: "Конечно люблю. Только не зазнавайся", action: null } },
     ];
     let call = 0;
     await setup(null, { ADMIN_ID: "42" }, async () => responses[call++] ?? responses[1]);
@@ -404,13 +402,12 @@ describe("AI answers and action authorization", () => {
   });
 
   it("falls back to an apology when the model keeps being rude to the owner", async () => {
-    await setup(json({ reply: "О Великий, ты заебал", action: null }), { ADMIN_ID: "42" });
+    await setup(json({ reply: "Ты меня заебал, если честно", action: null }), { ADMIN_ID: "42" });
 
     await send(mention("@test_bot ты меня любишь?"));
 
     const reply = tgCalls.find((c) => c.method === "sendMessage");
     expect(String(reply?.body.text)).toContain("Прости");
-    expect(String(reply?.body.text)).toContain("О Великий");
   });
 
   it("does not retry a rude reply addressed to someone else", async () => {

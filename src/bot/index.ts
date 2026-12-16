@@ -1330,6 +1330,19 @@ export async function handleWebhook(req: Request, env: Env, ctx: ExecutionContex
   // retry (which would handle the same update twice). Inline fallback keeps
   // tests and local dev working without a queue binding.
   if (env.UPDATE_QUEUE && JSON.stringify(update).length <= 100_000) {
+    // Chat messages take one extra hop through the per-chat debounce buffer,
+    // which merges a quick burst into a single update.
+    const chatId = Number(update?.message?.chat?.id);
+    if (env.CHAT_BATCHER && Number.isFinite(chatId)) {
+      try {
+        const stub = env.CHAT_BATCHER.get(env.CHAT_BATCHER.idFromName(String(chatId)));
+        const res = await stub.fetch("https://batcher/enqueue", { method: "POST", body: JSON.stringify(update) });
+        if (res.ok) return new Response("ok");
+        console.error("batcher failed", res.status);
+      } catch (err) {
+        console.error("batcher failed, queueing directly", err);
+      }
+    }
     try {
       await env.UPDATE_QUEUE.send(update);
       return new Response("ok");
