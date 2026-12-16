@@ -19,6 +19,7 @@ import { clearFlow, getFlow, setFlow } from "./flow";
 import { NAV_TEXTS } from "./nav";
 import { chatLang, t, type Lang, type StringKey } from "./i18n";
 import { clip } from "../lib/text";
+import { paymentEventBySeq, processPaymentEvent, recentPaymentEvents } from "../db/payment_events";
 
 export async function renderAdminHomeText(env: Env, targets: number, autoTargets: number, agg: Record<string, any>, lang: Lang = "ru"): Promise<string> {
   const ov = await getGameOverrides(env);
@@ -41,6 +42,7 @@ function adminHomeKb(lang: Lang = "ru"): InlineKeyboard {
     .text(t(lang, "admin_btn_raid"), "gadmin:raid").row()
     .text(t(lang, "admin_btn_settings"), "gadmin:settings")
     .text(t(lang, "admin_btn_balance"), "gadmin:balance").row()
+    .text(t(lang, "admin_btn_payments"), "gadmin:payments")
     .text(t(lang, "admin_btn_announce"), "gadmin:announce")
     .text(t(lang, "admin_btn_reset_scores"), "gadmin:reset_scores").row()
     .text(t(lang, "admin_btn_wipe"), "gadmin:wipe").row()
@@ -409,6 +411,41 @@ async function showBalance(ctx: BotCtx): Promise<void> {
   await edit(ctx, text, kb);
 }
 
+const PAY_ICONS: Record<string, string> = {
+  done: "✅",
+  completed: "✅",
+  pending: "⏳",
+  failed: "❌",
+  processing: "🔄",
+  telegram_refunded: "↩️",
+  revocation_pending: "↩️",
+  reconciliation_required: "⚠️",
+  requested: "🕓",
+};
+
+async function showPayments(ctx: BotCtx, notice = ""): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
+  const rows = await recentPaymentEvents(ctx.env, 8);
+  const items = rows.map((r) => t(lang, "adm_pay_item", {
+    icon: PAY_ICONS[r.status] || "•",
+    status: escapeHtml(r.status),
+    kind: escapeHtml(r.kind),
+    attempts: r.attempts,
+    short: escapeHtml(r.id.slice(0, 60)),
+    error: escapeHtml((r.last_error || "—").slice(0, 120)),
+  }));
+  const text = `${t(lang, "adm_pay_title")}\n\n` +
+    (items.length ? items.join("\n\n") : t(lang, "adm_pay_empty")) +
+    `\n\n${t(lang, "adm_pay_note")}`;
+  const kb = new InlineKeyboard();
+  for (const r of rows) {
+    if (r.kind !== "successful_payment" || (r.status !== "pending" && r.status !== "failed")) continue;
+    kb.text(`${PAY_ICONS[r.status] || ""} ${t(lang, "adm_pay_retry")} ${r.id.slice(0, 20)}`, `gadmin:payretry:${r.seq}`).row();
+  }
+  kb.text(t(lang, "adm_back"), "gadmin:home");
+  await edit(ctx, notice ? `${notice}\n\n${text}` : text, kb);
+}
+
 export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<void> {
   const env = ctx.env;
   const parts = data.split(":");
@@ -427,7 +464,11 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
       await ctx.reply(`${t(lang, "adm_find_prompt")}\n${t(lang, "adm_cancel_hint")}`);
       return;
     }
-    if (parts[1] === "pl" && parts[2]) return await showPlayer(ctx, Number(parts[2]));
+    if (parts[1] === "pl" && parts[2]) {
+      const uid = safeInt(parts[2], 1, Number.MAX_SAFE_INTEGER, 0);
+      if (uid) return await showPlayer(ctx, uid);
+      return;
+    }
     if (data.startsWith("gadmin:plmeta:")) return await showPlayerMeta(ctx, Number(parts[2]));
     if (data === "gadmin:cases_all") return await showCasesAll(ctx);
     if (data.startsWith("gadmin:cases_all:")) return await showCasesAll(ctx, safeInt(parts[2], 1, 100, 1));
@@ -558,6 +599,14 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     if (data === "gadmin:settings") return await showSettings(ctx);
     if (data === "gadmin:testers") return await showTesters(ctx);
     if (data === "gadmin:balance") return await showBalance(ctx);
+    if (data === "gadmin:payments") return await showPayments(ctx);
+    if (data.startsWith("gadmin:payretry:")) {
+      const seq = safeInt(parts[2], 1, Number.MAX_SAFE_INTEGER, 0);
+      const row = seq ? await paymentEventBySeq(env, seq) : null;
+      if (!row) return await showPayments(ctx, t(lang, "adm_pay_retry_missing"));
+      const ok = await processPaymentEvent(env, row);
+      return await showPayments(ctx, t(lang, ok ? "adm_pay_retry_ok" : "adm_pay_retry_fail"));
+    }
     if (data === "gadmin:balance_reset") {
       const ov = await getGameOverrides(env);
       await saveGameOverrides(env, { settings: ov.settings || {} });
@@ -574,6 +623,8 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     }
     if (data.startsWith("gadmin:raid_set:")) {
       const id = parts[2] || "";
+      const known = (baseGameConfig().raid_events || []).some((e: any) => String(e.id || e.event_id) === id);
+      if (!known) return await showRaid(ctx);
       await setActiveEvent(env, id);
       return await showRaid(ctx);
     }
@@ -594,7 +645,7 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     }
     if (data.startsWith("gadmin:pladd:")) {
       const uid = Number(parts[2]);
-      const delta = Number(parts[3] || 0);
+      const delta = safeInt(parts[3], -100000, 100000, 0);
       const stats = await getPlayerGameStats(env, uid);
       if (!stats) {
         await ctx.reply(t(lang, "adm_player_not_found"));
@@ -605,7 +656,7 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     }
     if (data.startsWith("gadmin:metaadd:")) {
       const uid = Number(parts[2]);
-      const delta = Number(parts[3] || 0);
+      const delta = safeInt(parts[3], -100000, 100000, 0);
       const prof = await getOrCreateMetaProfile(env, uid);
       await adminUpdateMeta(env, uid, "tugriki", Math.max(0, Number(prof.tugriki || 0) + delta));
       return await showPlayer(ctx, uid);
@@ -682,7 +733,9 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     if (data.startsWith("gadmin:tester_del:")) {
       const ov = await getGameOverrides(env);
       const list: any[] = Array.isArray(ov.settings?.maintenance_testers) ? ov.settings.maintenance_testers : [];
-      list.splice(Number(parts[2]), 1);
+      const idx = Number(parts[2]);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= list.length) return await showTesters(ctx);
+      list.splice(idx, 1);
       ov.settings = ov.settings || {};
       ov.settings.maintenance_testers = list;
       await saveGameOverrides(env, ov);
@@ -771,7 +824,12 @@ export async function handleAdminInput(ctx: BotCtx): Promise<boolean> {
     } else if (spec.startsWith("raid:")) {
       const field = spec.split(":")[1];
       if (field === "max_hp" || field === "current_hp") {
-        await updateRaidEvent(env, null, field === "max_hp" ? { max_hp: Number(text) } : { current_hp: Number(text) });
+        const value = Number(text);
+        if (!Number.isInteger(value) || value < 0 || value > 1_000_000_000) {
+          await ctx.reply(t(lang, "adm_err_number"));
+          return true;
+        }
+        await updateRaidEvent(env, null, field === "max_hp" ? { max_hp: value } : { current_hp: value });
         await showRaid(ctx);
       }
     } else if (spec.startsWith("pl:")) {
@@ -784,18 +842,35 @@ export async function handleAdminInput(ctx: BotCtx): Promise<boolean> {
         return true;
       }
       let value: any = text;
-      if (["best_score", "max_stage", "wins_count", "best_turns", "total_runs", "total_damage", "endless_best_score", "endless_best_wave"].includes(field)) value = Number(text);
+      if (["best_score", "max_stage", "wins_count", "best_turns", "total_runs", "total_damage", "endless_best_score", "endless_best_wave"].includes(field)) {
+        const n = Number(text);
+        if (!Number.isFinite(n)) {
+          await ctx.reply(t(lang, "adm_err_number"));
+          return true;
+        }
+        value = n;
+      }
       await adminUpdatePlayerScore(env, uid, field, value);
       await showPlayer(ctx, uid);
     } else if (spec.startsWith("meta:")) {
       const [, uidRaw, field] = spec.split(":");
       const uid = Number(uidRaw);
-      await adminUpdateMeta(env, uid, field, Number(text));
+      const n = Number(text);
+      if (!Number.isFinite(n)) {
+        await ctx.reply(t(lang, "adm_err_number"));
+        return true;
+      }
+      await adminUpdateMeta(env, uid, field, n);
       await showPlayer(ctx, uid);
     } else if (spec.startsWith("plmeta:")) {
       const [, uidRaw, field] = spec.split(":");
       const uid = Number(uidRaw);
-      await adminUpdateMeta(env, uid, field, Number(text));
+      const n = Number(text);
+      if (!Number.isFinite(n)) {
+        await ctx.reply(t(lang, "adm_err_number"));
+        return true;
+      }
+      await adminUpdateMeta(env, uid, field, n);
       await showPlayerMeta(ctx, uid);
     } else if (spec.startsWith("balance:")) {
       const path = spec.slice("balance:".length);

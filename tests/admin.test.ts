@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { createTestEnv, type TestEnv } from "./helpers/d1";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTestEnv, queryTestDb, type TestEnv } from "./helpers/d1";
 import { handleAdminCallback, handleAdminInput } from "../src/bot/admin";
 import { getOrCreateMetaProfile } from "../src/db/meta";
 import { getGameOverrides, saveGameOverrides } from "../src/db/settings";
-import { getRaidEvent } from "../src/db/raid";
+import { getActiveEventId, getRaidEvent } from "../src/db/raid";
 import { setFlow } from "../src/bot/flow";
+import { recordPaymentEvent } from "../src/db/payment_events";
 
 function makeCtx(env: TestEnv, text?: string) {
   const replies: string[] = [];
@@ -32,6 +33,9 @@ describe("admin menu", () => {
   let env: TestEnv;
   beforeEach(() => {
     env = createTestEnv({ ADMIN_ID: "42" });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("adds tugriki instead of replacing the balance", async () => {
@@ -116,5 +120,42 @@ describe("admin menu", () => {
     await handleAdminCallback(ctx, "gadmin:raid_archive_ok:sonya_syphilis");
     const ev = await getRaidEvent(env, "sonya_syphilis");
     expect(ev.status).toBe("archived");
+  });
+
+  it("rejects a non-numeric score instead of zeroing it", async () => {
+    env.__db.exec("INSERT INTO game_scores (user_id, username, display_name, best_score) VALUES (42, 'admin', 'Admin', 500)");
+    await setFlow(env, 42, "gadmin_value", { spec: "pl:42:best_score" });
+    const input = makeCtx(env, "abc");
+    expect(await handleAdminInput(input.ctx)).toBe(true);
+    expect(input.replies.join("\n")).toContain("Нужно число");
+    expect(queryTestDb<{ best_score: number }>(env, "SELECT best_score FROM game_scores WHERE user_id = 42")[0]!.best_score).toBe(500);
+  });
+
+  it("ignores an unknown raid event id", async () => {
+    const before = await getActiveEventId(env);
+    const { ctx } = makeCtx(env);
+    await handleAdminCallback(ctx, "gadmin:raid_set:totally_fake");
+    expect(await getActiveEventId(env)).toBe(before);
+  });
+
+  it("lists payment events and retries delivery from the screen", async () => {
+    env = createTestEnv({ ADMIN_ID: "42", PAYMENTS_WEBHOOK_SECRET: "pay-secret" });
+    await recordPaymentEvent(env, {
+      id: "sp:test-charge",
+      updateId: "1",
+      kind: "successful_payment",
+      payload: { order_id: "o1", charge_id: "c1", total_amount: 30, currency: "XTR" },
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })));
+
+    const panel = makeCtx(env);
+    await handleAdminCallback(panel.ctx, "gadmin:payments");
+    expect(panel.edits.join("\n")).toContain("sp:test-charge");
+
+    await handleAdminCallback(panel.ctx, "gadmin:payretry:1");
+    expect(queryTestDb<{ status: string }>(env, "SELECT status FROM bot_payment_events")[0]!.status).toBe("done");
   });
 });

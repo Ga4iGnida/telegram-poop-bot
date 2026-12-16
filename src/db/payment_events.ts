@@ -34,6 +34,19 @@ export async function paymentEvent(env: Env, id: string): Promise<PaymentEventRo
   return first<PaymentEventRow>(env, "SELECT * FROM bot_payment_events WHERE id = ?", id);
 }
 
+/** Newest payment events for the admin screen; rowid is a short, stable button key. */
+export async function recentPaymentEvents(env: Env, limit = 8): Promise<Array<PaymentEventRow & { seq: number }>> {
+  return all<PaymentEventRow & { seq: number }>(
+    env,
+    "SELECT rowid AS seq, * FROM bot_payment_events ORDER BY rowid DESC LIMIT ?",
+    Math.max(1, Math.min(20, Math.trunc(limit))),
+  );
+}
+
+export async function paymentEventBySeq(env: Env, seq: number): Promise<PaymentEventRow | null> {
+  return first<PaymentEventRow>(env, "SELECT * FROM bot_payment_events WHERE rowid = ?", seq);
+}
+
 export async function pendingPaymentEvents(env: Env, limit = 20): Promise<PaymentEventRow[]> {
   // Five-minute backoff: a game outage would otherwise rewrite the same rows every cron minute.
   return all<PaymentEventRow>(
