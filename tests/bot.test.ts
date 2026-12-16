@@ -217,6 +217,20 @@ describe("bot webhook", () => {
     expect(String(tgCalls.find((c) => c.method === "sendMessage")?.body.text)).toContain("1 отв.");
   });
 
+  it("switches the chat language from the settings button", async () => {
+    const adminEnv = createTestEnv({ ADMIN_ID: "42" });
+
+    await send(adminEnv, callbackUpdate("set:lang:en"));
+
+    const row = adminEnv.__db.prepare("SELECT value FROM settings WHERE key = ?").get("ai_cfg:42") as { value: string };
+    expect(JSON.parse(row.value).lang).toBe("en");
+    const edited = tgCalls.filter((c) => c.method === "editMessageText").pop();
+    expect(String(edited?.body?.text)).toContain("Chat settings");
+
+    await send(adminEnv, update("/help"));
+    expect(String(tgCalls.filter((c) => c.method === "sendMessage").pop()?.body.text)).toContain("Help");
+  });
+
   it("turns AI off for the chat from /ai", async () => {
     const adminEnv = createTestEnv({ ADMIN_ID: "42" });
 

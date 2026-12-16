@@ -35,6 +35,7 @@ import { describeTelegramPhoto } from "../ai/vision";
 import { registerPaymentHandlers } from "./payments";
 import { deleteBotUser, exportBotUser } from "../privacy";
 import { NAV_TEXTS } from "./nav";
+import { normalizeLang, t } from "./i18n";
 
 export type BotCtx = Context & { env: Env; runtimeCtx: ExecutionContext };
 
@@ -137,6 +138,12 @@ async function requireAdmin(ctx: BotCtx): Promise<boolean> {
   if (await isAdmin(ctx.env, ctx.from?.id)) return true;
   await ctx.reply("⛔ Доступ только для владельца бота.").catch(() => undefined);
   return false;
+}
+
+/** UI language of the chat, stored next to the other AI settings. */
+async function chatLang(env: Env, chatId: number): Promise<"ru" | "en"> {
+  const cfg = await getJsonSetting<{ lang?: string }>(env, `ai_cfg:${chatId}`, {}).catch((): { lang?: string } => ({}));
+  return normalizeLang(cfg.lang);
 }
 
 async function editOrSend(ctx: BotCtx, text: string, kb?: InlineKeyboard): Promise<void> {
@@ -371,7 +378,7 @@ function configure(bot: Bot<BotCtx>): void {
       const key = `ai_cfg:${chatId}`;
       const cfg = await getJsonSetting<{ off?: boolean; style?: string }>(ctx.env, key, {});
       await setJsonSetting(ctx.env, key, { ...cfg, style: text.slice(0, 300) });
-      await ctx.reply("🎭 Характер ответов обновлён.");
+      await ctx.reply(t(await chatLang(ctx.env, chatId), "style_saved"));
       await clearFlow(ctx.env, ctx.from!.id);
       return true;
     }
@@ -429,19 +436,7 @@ function configure(bot: Bot<BotCtx>): void {
   });
 
   bot.command("help", async (ctx) => {
-    const text = "ℹ️ <b>Помощь</b>\n\n" +
-      "🎮 /game — открыть игру «Таня vs Бывшие»\n" +
-      "🏆 /top — глобальный рейтинг\n" +
-      "⏰ /remind 10m текст — напоминание\n" +
-      "🧠 /who — кто есть кто (владелец)\n" +
-      "🤖 /ai on|off — включить/выключить ИИ в чате (владелец)\n" +
-      "⚙️ /settings — ИИ и память кнопками (владелец)\n" +
-      "📊 /stats — задержка ИИ за неделю (владелец)\n" +
-      "🎭 /style текст — характер ответов ИИ (владелец)\n" +
-      "🧠 /memory — что бот помнит о чате (владелец)\n" +
-      "📝 /sum [N] — сводка последних N сообщений\n" +
-      "💩 Реакции и стикеры — в личке у владельца\n" +
-      "📣 /everyone — тегнуть всех (админы группы)";
+    const text = t(await chatLang(ctx.env, ctx.chat.id), "help");
     await ctx.reply(text, { reply_markup: (await isAdmin(ctx.env, ctx.from!.id)) ? rootKeyboard() : undefined });
   });
 
@@ -672,20 +667,23 @@ function configure(bot: Bot<BotCtx>): void {
   /** Current AI/memory settings for the chat, rendered as text plus buttons. */
   async function renderSettings(ctx: BotCtx, edit = false): Promise<void> {
     const chatId = ctx.chat!.id;
-    const cfg = await getJsonSetting<{ off?: boolean; style?: string }>(ctx.env, `ai_cfg:${chatId}`, {});
+    const cfg = await getJsonSetting<{ off?: boolean; style?: string; lang?: string }>(ctx.env, `ai_cfg:${chatId}`, {});
+    const lang = normalizeLang(cfg.lang);
     const mem = await getChatMemory(ctx.env, chatId);
     const text =
-      "⚙️ <b>Настройки чата</b>\n\n" +
-      `🤖 ИИ: <b>${cfg.off ? "выключен" : "включён"}</b>\n` +
-      `🎭 Характер: ${cfg.style ? escapeHtml(cfg.style) : "стандартный"}\n` +
-      `🧠 Память: ${mem ? `сводка до сообщения ${mem.coveredMessageId}` : "пусто"}`;
+      `${t(lang, "settings_title")}\n\n` +
+      `${t(lang, "ai_line", { state: t(lang, cfg.off ? "ai_off" : "ai_on") })}\n` +
+      `${t(lang, "style_line", { style: cfg.style ? escapeHtml(cfg.style) : t(lang, "style_default") })}\n` +
+      `${t(lang, "memory_line", { memory: mem ? t(lang, "memory_summary", { id: mem.coveredMessageId }) : t(lang, "memory_empty") })}`;
     const kb = new InlineKeyboard()
-      .text(cfg.off ? "🤖 Включить ИИ" : "🤖 Выключить ИИ", cfg.off ? "set:ai:on" : "set:ai:off")
+      .text(t(lang, cfg.off ? "toggle_ai_on" : "toggle_ai_off"), cfg.off ? "set:ai:on" : "set:ai:off")
       .row()
-      .text("🎭 Сменить характер", "set:style")
+      .text(t(lang, "change_style"), "set:style")
       .row()
-      .text("🧠 Показать память", "set:mem:show")
-      .text("🧹 Очистить", "set:mem:clear");
+      .text(t(lang, "show_memory"), "set:mem:show")
+      .text(t(lang, "clear_memory"), "set:mem:clear")
+      .row()
+      .text(t(lang, "switch_lang"), lang === "ru" ? "set:lang:en" : "set:lang:ru");
     if (edit) await editOrSend(ctx, text, kb);
     else await ctx.reply(text, { reply_markup: kb });
   }
@@ -693,17 +691,25 @@ function configure(bot: Bot<BotCtx>): void {
   async function handleSettingsCallback(ctx: BotCtx, data: string): Promise<void> {
     const chatId = ctx.chat!.id;
     const key = `ai_cfg:${chatId}`;
+    const lang = await chatLang(ctx.env, chatId);
     if (data === "set:ai:on" || data === "set:ai:off") {
       const cfg = await getJsonSetting<{ off?: boolean; style?: string }>(ctx.env, key, {});
       await setJsonSetting(ctx.env, key, { ...cfg, off: data === "set:ai:off" });
-      await ctx.answerCallbackQuery({ text: data === "set:ai:off" ? "ИИ выключен" : "ИИ включён" }).catch(() => undefined);
+      await ctx.answerCallbackQuery({ text: t(lang, data === "set:ai:off" ? "ai_disabled_toast" : "ai_enabled_toast") }).catch(() => undefined);
+      await renderSettings(ctx, true);
+      return;
+    }
+    if (data === "set:lang:en" || data === "set:lang:ru") {
+      const cfg = await getJsonSetting<{ off?: boolean; style?: string; lang?: string }>(ctx.env, key, {});
+      await setJsonSetting(ctx.env, key, { ...cfg, lang: data === "set:lang:en" ? "en" : "ru" });
+      await ctx.answerCallbackQuery().catch(() => undefined);
       await renderSettings(ctx, true);
       return;
     }
     if (data === "set:style") {
       await setFlow(ctx.env, ctx.from!.id, "ai_style", { chatId });
       await ctx.answerCallbackQuery().catch(() => undefined);
-      await ctx.reply("🎭 Пришли новый характер ответов одним сообщением (до 300 символов). /cancel — отмена.");
+      await ctx.reply(t(lang, "style_prompt"));
       return;
     }
     if (data === "set:mem:show") {
@@ -711,8 +717,8 @@ function configure(bot: Bot<BotCtx>): void {
       await ctx.answerCallbackQuery().catch(() => undefined);
       await editOrSend(
         ctx,
-        mem ? `🧠 <b>Память чата</b>\n\n${escapeHtml(mem.summary.slice(0, 3500))}` : "🧠 Память этого чата пуста.",
-        new InlineKeyboard().text("⬅️ Назад", "set:home"),
+        mem ? `${t(lang, "memory_title")}\n\n${escapeHtml(mem.summary.slice(0, 3500))}` : t(lang, "memory_empty_reply"),
+        new InlineKeyboard().text(t(lang, "back"), "set:home"),
       );
       return;
     }
@@ -720,14 +726,14 @@ function configure(bot: Bot<BotCtx>): void {
       await ctx.answerCallbackQuery().catch(() => undefined);
       await editOrSend(
         ctx,
-        "🧹 Удалить сводку памяти этого чата?",
-        new InlineKeyboard().text("Да, очистить", "set:mem:clear_ok").text("Отмена", "set:home"),
+        t(lang, "clear_confirm"),
+        new InlineKeyboard().text(t(lang, "yes_clear"), "set:mem:clear_ok").text(t(lang, "cancel"), "set:home"),
       );
       return;
     }
     if (data === "set:mem:clear_ok") {
       const removed = await deleteChatMemory(ctx.env, chatId);
-      await ctx.answerCallbackQuery({ text: removed ? "Сводка удалена" : "Память и так пуста" }).catch(() => undefined);
+      await ctx.answerCallbackQuery({ text: t(lang, removed ? "memory_cleared" : "memory_was_empty") }).catch(() => undefined);
       await renderSettings(ctx, true);
       return;
     }
@@ -742,20 +748,22 @@ function configure(bot: Bot<BotCtx>): void {
 
   bot.command("stats", async (ctx) => {
     if (!(await requireAdmin(ctx))) return;
+    const lang = await chatLang(ctx.env, ctx.chat.id);
     const days = await readAiLatency(ctx.env, 7);
     if (!days.length) {
-      await ctx.reply("📊 Пока нет данных по ИИ.");
+      await ctx.reply(t(lang, "stats_empty"));
       return;
     }
     const lines = days.map((d) => {
       const avg = d.n ? Math.round(d.ms / d.n) : 0;
-      return `${d.day}: ${d.n} отв., средн ${avg} мс, макс ${d.max} мс${d.fail ? `, сбоев ${d.fail}` : ""}`;
+      const line = t(lang, "stats_line", { day: d.day, n: d.n, avg, max: d.max });
+      return d.fail ? line + t(lang, "stats_fail_suffix", { fail: d.fail }) : line;
     });
-    await ctx.reply(`📊 <b>ИИ за 7 дней</b> (UTC)\n\n${lines.join("\n")}`);
+    await ctx.reply(`${t(lang, "stats_title")}\n\n${lines.join("\n")}`);
   });
 
   bot.hears(["ℹ️ Помощь", "Помощь", "help"], async (ctx) => {
-    await ctx.reply("ℹ️ <b>Помощь</b>\n\n🎮 /game — игра\n🏆 /top — рейтинг\n📣 /everyone — тегнуть всех");
+    await ctx.reply(t(await chatLang(ctx.env, ctx.chat.id), "help_short"));
   });
 
   bot.command("everyone", handleEveryone);
