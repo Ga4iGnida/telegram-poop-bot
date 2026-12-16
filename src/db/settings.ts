@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { first, jparse, run } from "./client";
+import { all, first, jparse, run } from "./client";
 
 export interface AdminData {
   id: number | null;
@@ -58,9 +58,26 @@ export async function isAdmin(env: Env, userId: number | null | undefined): Prom
   return admin.id !== null && uid === admin.id;
 }
 
-/** The admin journal has no owner-visible history; the hourly cron drops old rows. */
+/** The admin journal is kept for 90 days; the owner can read it from the admin panel. */
 export async function pruneAdminLog(env: Env, days = 90): Promise<void> {
   await run(env, "DELETE FROM admin_log WHERE ts < datetime('now', ?)", `-${Math.max(1, Math.trunc(days))} days`);
+}
+
+export interface AdminLogRow {
+  ts: string;
+  admin_id: number | null;
+  admin_username: string | null;
+  action: string | null;
+  detail: string | null;
+}
+
+/** Newest admin-journal rows for the owner's log screen. */
+export async function recentAdminLog(env: Env, limit = 12): Promise<AdminLogRow[]> {
+  return all<AdminLogRow>(
+    env,
+    "SELECT ts, admin_id, admin_username, action, detail FROM admin_log ORDER BY id DESC LIMIT ?",
+    Math.max(1, Math.min(30, Math.trunc(limit))),
+  );
 }
 
 export async function logAdminAction(

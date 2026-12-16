@@ -2,7 +2,7 @@ import { InlineKeyboard } from "grammy";
 import type { BotCtx } from "./index";
 import type { Env } from "../env";
 import { escapeHtml, safeInt } from "../lib/http";
-import { getGameOverrides, saveGameOverrides } from "../db/settings";
+import { getGameOverrides, logAdminAction, recentAdminLog, saveGameOverrides } from "../db/settings";
 import {
   adminDeleteGamePlayer, adminResetSinglePlayerKeepName, adminUpdatePlayerScore,
   getGameAggregateStats, getGameLeaderboard, getPlayerGameStats, resetAllGameScoresKeepNames,
@@ -46,6 +46,7 @@ function adminHomeKb(lang: Lang = "ru"): InlineKeyboard {
     .text(t(lang, "admin_btn_announce"), "gadmin:announce")
     .text(t(lang, "admin_btn_reset_scores"), "gadmin:reset_scores").row()
     .text(t(lang, "admin_btn_wipe"), "gadmin:wipe").row()
+    .text(t(lang, "admin_btn_logs"), "gadmin:logs").row()
     .text(t(lang, "admin_btn_back_modes"), "menu_mode:root");
 }
 
@@ -269,8 +270,9 @@ async function showPlayer(ctx: BotCtx, uid: number): Promise<void> {
     .text(t(lang, "adm_btn_tugriki_plus"), `gadmin:metaadd:${uid}:100`).text(t(lang, "adm_btn_tugriki_minus"), `gadmin:metaadd:${uid}:-100`).row()
     .text(t(lang, "adm_btn_score_manual"), `gadmin:ed:pl:${uid}:best_score`).text(t(lang, "adm_btn_meta"), `gadmin:plmeta:${uid}`).row()
     .text(t(lang, "adm_btn_content"), `gadmin:prog:${uid}`).text(t(lang, "adm_btn_cosmetics"), `gadmin:cos:${uid}`).row()
-    .text(t(lang, "adm_btn_case1"), `gadmin:cases:${uid}:1`).text(t(lang, "adm_btn_case5"), `gadmin:cases:${uid}:5`).row()
-    .text(t(lang, "adm_btn_reset"), `gadmin:plreset:${uid}`).text(t(lang, "adm_btn_delete"), `gadmin:pldel:${uid}`).row()
+    .text(t(lang, "adm_btn_stars"), `gadmin:stars:${uid}`).text(t(lang, "adm_btn_case1"), `gadmin:cases:${uid}:1`).row()
+    .text(t(lang, "adm_btn_case5"), `gadmin:cases:${uid}:5`).text(t(lang, "adm_btn_reset"), `gadmin:plreset:${uid}`).row()
+    .text(t(lang, "adm_btn_delete"), `gadmin:pldel:${uid}`).row()
     .text(t(lang, "adm_players_back"), "gadmin:players");
   await edit(ctx, text, kb);
 }
@@ -446,6 +448,68 @@ async function showPayments(ctx: BotCtx, notice = ""): Promise<void> {
   await edit(ctx, notice ? `${notice}\n\n${text}` : text, kb);
 }
 
+interface StarsProduct {
+  sku: string;
+  title: string;
+  stars: number;
+  tugriki: number;
+}
+
+/** Shop catalog from the game Worker: the bot does not duplicate prices. */
+async function starsCatalog(env: Env): Promise<StarsProduct[]> {
+  const base = String(env.GAME_URL || "").replace(/\/+$/, "");
+  if (!base) return [];
+  try {
+    const res = await fetch(`${base}/api/game/payments/config`, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { products?: unknown };
+    if (!Array.isArray(data.products)) return [];
+    return data.products
+      .map((p: any) => ({
+        sku: String(p?.sku || ""),
+        title: String(p?.title || p?.sku || ""),
+        stars: Math.trunc(Number(p?.stars) || 0),
+        tugriki: Math.trunc(Number(p?.tugriki) || 0),
+      }))
+      .filter((p) => p.sku && p.stars > 0 && p.tugriki > 0);
+  } catch {
+    return [];
+  }
+}
+
+async function showStars(ctx: BotCtx, uid: number, notice = ""): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
+  const [profile, products] = await Promise.all([getOrCreateMetaProfile(ctx.env, uid), starsCatalog(ctx.env)]);
+  const lines = products.map((p) => t(lang, "adm_stars_line", {
+    stars: p.stars,
+    tugriki: p.tugriki,
+    title: escapeHtml(p.title),
+  }));
+  const text = `${t(lang, "adm_stars_title", { uid })}\n\n` +
+    `${t(lang, "adm_stars_balance", { n: profile.tugriki })}\n\n` +
+    (lines.length ? lines.join("\n") : t(lang, "adm_stars_unavailable")) +
+    `\n\n${t(lang, "adm_stars_note")}`;
+  const kb = new InlineKeyboard();
+  for (const p of products) kb.text(`⭐ ${p.stars} → ${p.tugriki}`, `gadmin:stargrant:${uid}:${p.sku}`).row();
+  kb.text(t(lang, "adm_cos_player"), `gadmin:pl:${uid}`);
+  await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
+}
+
+async function showLogs(ctx: BotCtx): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
+  const rows = await recentAdminLog(ctx.env, 12);
+  const text = `${t(lang, "adm_logs_title")}\n\n` +
+    (rows.length
+      ? rows.map((r) => t(lang, "adm_logs_line", {
+          ts: escapeHtml(String(r.ts || "").slice(0, 16)),
+          who: escapeHtml(r.admin_username ? `@${r.admin_username}` : String(r.admin_id ?? "?")),
+          action: escapeHtml(r.action || "?"),
+          detail: escapeHtml(String(r.detail || "").slice(0, 80)),
+        })).join("\n")
+      : t(lang, "adm_logs_empty"));
+  await edit(ctx, text, new InlineKeyboard().text(t(lang, "adm_back"), "gadmin:home"));
+}
+
 export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<void> {
   const env = ctx.env;
   const parts = data.split(":");
@@ -600,6 +664,35 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     if (data === "gadmin:testers") return await showTesters(ctx);
     if (data === "gadmin:balance") return await showBalance(ctx);
     if (data === "gadmin:payments") return await showPayments(ctx);
+    if (data === "gadmin:logs") return await showLogs(ctx);
+    if (data.startsWith("gadmin:stars:")) {
+      const uid = safeInt(parts[2], 1, Number.MAX_SAFE_INTEGER, 0);
+      if (uid) return await showStars(ctx, uid);
+      return;
+    }
+    if (data.startsWith("gadmin:stargrant_ok:")) {
+      const uid = safeInt(parts[2], 1, Number.MAX_SAFE_INTEGER, 0);
+      const sku = parts.slice(3).join(":");
+      const product = uid ? (await starsCatalog(env)).find((p) => p.sku === sku) : null;
+      if (!uid || !product) {
+        if (uid) await showStars(ctx, uid, t(lang, "adm_stars_gone"));
+        return;
+      }
+      const prof = await getOrCreateMetaProfile(env, uid);
+      await adminUpdateMeta(env, uid, "tugriki", Number(prof.tugriki || 0) + product.tugriki);
+      await logAdminAction(env, ctx.from!.id, ctx.from?.username || null, "stars_grant", `${uid} ${sku} ${product.stars} stars -> +${product.tugriki}`);
+      return await showStars(ctx, uid, t(lang, "adm_stars_done", { stars: product.stars, tugriki: product.tugriki }));
+    }
+    if (data.startsWith("gadmin:stargrant:")) {
+      const uid = safeInt(parts[2], 1, Number.MAX_SAFE_INTEGER, 0);
+      const sku = parts.slice(3).join(":");
+      const product = uid ? (await starsCatalog(env)).find((p) => p.sku === sku) : null;
+      if (!uid) return;
+      if (!product) return await showStars(ctx, uid, t(lang, "adm_stars_gone"));
+      await edit(ctx, t(lang, "adm_stars_confirm", { title: escapeHtml(product.title), stars: product.stars, tugriki: product.tugriki }),
+        new InlineKeyboard().text(t(lang, "adm_yes"), `gadmin:stargrant_ok:${uid}:${sku}`).text(t(lang, "adm_cancel"), `gadmin:stars:${uid}`));
+      return;
+    }
     if (data.startsWith("gadmin:payretry:")) {
       const seq = safeInt(parts[2], 1, Number.MAX_SAFE_INTEGER, 0);
       const row = seq ? await paymentEventBySeq(env, seq) : null;

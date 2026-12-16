@@ -158,4 +158,30 @@ describe("admin menu", () => {
     await handleAdminCallback(panel.ctx, "gadmin:payretry:1");
     expect(queryTestDb<{ status: string }>(env, "SELECT status FROM bot_payment_events")[0]!.status).toBe("done");
   });
+
+  it("grants a stars package from the game catalog and writes the journal", async () => {
+    await getOrCreateMetaProfile(env, 42);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      ok: true,
+      products: [{ sku: "tugriki_1500", title: "1 500 Тугриков", stars: 30, tugriki: 1500 }],
+    }), { status: 200, headers: { "content-type": "application/json" } })));
+
+    const panel = makeCtx(env);
+    await handleAdminCallback(panel.ctx, "gadmin:stars:42");
+    expect(panel.edits.join("\n")).toContain("1 500 Тугриков");
+
+    await handleAdminCallback(panel.ctx, "gadmin:stargrant:42:tugriki_1500");
+    expect(panel.edits.at(-1)).toContain("без оплаты");
+
+    await handleAdminCallback(panel.ctx, "gadmin:stargrant_ok:42:tugriki_1500");
+    expect((await getOrCreateMetaProfile(env, 42)).tugriki).toBe(1500);
+    expect(queryTestDb<{ action: string }>(env, "SELECT action FROM admin_log")[0]!.action).toBe("stars_grant");
+  });
+
+  it("shows the admin journal", async () => {
+    env.__db.exec("INSERT INTO admin_log (admin_id, admin_username, action, detail) VALUES (42, 'admin', 'stars_grant', '42 tugriki_1500')");
+    const panel = makeCtx(env);
+    await handleAdminCallback(panel.ctx, "gadmin:logs");
+    expect(panel.edits.join("\n")).toContain("stars_grant");
+  });
 });
