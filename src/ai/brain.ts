@@ -444,8 +444,16 @@ export async function answerWithAi(env: Env, req: AiRequest): Promise<string | n
     .filter((m) => m.message_id !== req.messageId && m.message_id !== req.replyTo?.messageId)
     .filter((m) => !memory || m.message_id > memory.coveredMessageId)
     .map((m: ChatMessageRow) => {
-      const text = m.role === "assistant" ? stripCatchphrase(m.text ?? "") : m.text;
-      return text ? `${m.role === "assistant" ? "Бот" : personLabel(m.display_name, m.username)}: ${text}` : "";
+      const text = (m.role === "assistant" ? stripCatchphrase(m.text ?? "") : m.text ?? "")
+        // One message must stay one line: a newline made the next line look
+        // like it came from the previous author.
+        .replace(/\s*\r?\n\s*/g, " ")
+        .trim();
+      if (!text) return "";
+      // The bot is labeled by its @username: the persona and a chat member can
+      // share a name, and the model then mixes them up.
+      const who = m.role === "assistant" ? personLabel("бот", m.username) : personLabel(m.display_name, m.username);
+      return `${who}: ${text}`;
     })
     .filter(Boolean)
     .join("\n")

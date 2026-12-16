@@ -88,10 +88,11 @@ describe("bot webhook", () => {
     vi.unstubAllGlobals();
   });
 
-  it("addresses the bot by its nickname, display name or username", () => {
+  it("addresses the bot by its nickname in any grammatical case", () => {
     const me = { first_name: "Ботя-Лизара", username: "Ga4iGnida_bot" };
-    expect(addressedByText("Гачигнида, ты тут?", me)).toBe(true);
-    expect(addressedByText("гачигнида как дела", me)).toBe(true);
+    for (const word of ["Гачигнида", "Гачигниды", "Гачигниде", "Гачигниду", "Гачигнидой"]) {
+      expect(addressedByText(`${word}, ты тут?`, me), word).toBe(true);
+    }
     expect(addressedByText("@Ga4iGnida_bot привет", me)).toBe(true);
     expect(addressedByText("Ботя-Лизара, привет", me)).toBe(true);
     // «Лиза» is also a game character, so it must not call the bot.

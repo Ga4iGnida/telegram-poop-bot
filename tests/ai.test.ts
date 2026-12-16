@@ -260,6 +260,23 @@ describe("AI answers and action authorization", () => {
     expect(system).toContain("обсуждали переезд");
   });
 
+  it("keeps every history message on one line with its author", async () => {
+    await setup(json({ reply: "ок", action: null }));
+    env.__db.exec(
+      "INSERT INTO messages (chat_id, message_id, user_id, username, display_name, role, text) VALUES " +
+        "(-100777, 1, 555, 'liza', 'Лиза', 'user', 'первая строка\nвторая строка'), " +
+        "(-100777, 2, 8661179023, 'ga4ignida_bot', 'Бот', 'assistant', 'ответ бота')",
+    );
+
+    await send(mention("@test_bot привет"));
+
+    const payload = aiRun.mock.calls[0][1];
+    const history = payload.messages.find((m: any) => String(m.content).startsWith("История чата"))?.content || "";
+    expect(history).toContain("первая строка вторая строка");
+    expect(history).not.toMatch(/первая строка\nвторая строка/);
+    expect(history).toContain("@ga4ignida_bot (бот): ответ бота");
+  });
+
   it("lets the owner remember a fact about a participant", async () => {
     await setup(
       json({ reply: "", action: { name: "remember", about: "Лиза", note: "любит пиво" } }),

@@ -79,8 +79,8 @@ function mentionsWord(text: string, word: string): boolean {
   return false;
 }
 
-/** Names friends actually use for the bot, beyond its Telegram display name. */
-export const BOT_ALIASES = ["Гачигнида"];
+/** Names friends actually use for the bot, beyond its Telegram display name: all cases of «Гачигнида». */
+export const BOT_ALIASES = ["Гачигнида", "Гачигниды", "Гачигниде", "Гачигниду", "Гачигнидой"];
 
 /** Whether a message text addresses the bot by alias, display name or @username. */
 export function addressedByText(text: string, me: { first_name: string; username?: string }): boolean {
@@ -628,14 +628,34 @@ function configure(bot: Bot<BotCtx>): void {
       return;
     }
     const n = safeInt((ctx.message?.text || "").split(/\s+/)[1], 20, 500, 100);
-    const rows = await getRecentChatContext(ctx.env, chatId, n, 20000);
+    // Same budget as a normal answer: a smaller one silently dropped older messages.
+    const rows = await getRecentChatContext(ctx.env, chatId, n, 48000);
     if (rows.length < 5) {
       await ctx.reply(t(lang, "sum_too_few"));
       return;
     }
     sumCooldown.set(chatId, now + 60_000);
     const digest = await withTyping(ctx, digestMessages(ctx.env, rows));
-    await ctx.reply(digest ? `${t(lang, "sum_title", { n: rows.length })}\n\n${escapeHtml(digest)}` : t(lang, "sum_failed"));
+    if (!digest) {
+      await ctx.reply(t(lang, "sum_failed"));
+      return;
+    }
+    // Telegram caps a message at 4096 chars: split the escaped digest instead of
+    // letting the tail disappear. Entities contain no spaces, so a space cut is safe.
+    const full = `${t(lang, "sum_title", { n: rows.length })}\n\n${escapeHtml(digest)}`;
+    const chunks: string[] = [];
+    let rest = full;
+    while (rest.length > 3800) {
+      const cut = rest.lastIndexOf(" ", 3800);
+      const at = cut > 0 ? cut : 3800;
+      chunks.push(rest.slice(0, at));
+      rest = rest.slice(at).trimStart();
+    }
+    chunks.push(rest);
+    for (let i = 0; i < chunks.length; i += 1) {
+      await ctx.reply(chunks[i]!);
+      if (i < chunks.length - 1) await wait(350);
+    }
   });
 
   async function updateAiConfig(ctx: BotCtx, patch: Record<string, unknown>): Promise<void> {

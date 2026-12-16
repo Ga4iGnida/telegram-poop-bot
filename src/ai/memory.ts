@@ -18,7 +18,7 @@ function transcript(rows: ChatMessageRow[]): string {
 }
 
 /** One summary request: Workers AI first (works with the home PC off), FreeLLMAPI as the reserve. */
-async function runSummaryModel(env: Env, system: string, user: string): Promise<string | null> {
+async function runSummaryModel(env: Env, system: string, user: string, maxTokens = 400): Promise<string | null> {
   const messages = [
     { role: "system", content: system },
     { role: "user", content: user },
@@ -27,7 +27,7 @@ async function runSummaryModel(env: Env, system: string, user: string): Promise<
     try {
       const res = await env.AI.run(env.AI_MODEL || DEFAULT_AI_MODEL, {
         messages,
-        max_tokens: 400,
+        max_tokens: maxTokens,
         temperature: 0.25,
       });
       const text = aiResponseText(res)?.trim() ?? "";
@@ -42,7 +42,7 @@ async function runSummaryModel(env: Env, system: string, user: string): Promise<
   const body = JSON.stringify({
     model: fallbackModel(env, "chat"),
     messages,
-    max_tokens: 400,
+    max_tokens: maxTokens,
     temperature: 0.25,
   });
   headers["content-type"] = "application/json";
@@ -74,6 +74,7 @@ async function summarize(env: Env, previous: string, rows: ChatMessageRow[]): Pr
     "Ты ведёшь долговременную память закрытого дружеского чата.",
     "Сожми старую переписку в компактную память на русском языке.",
     "Сохрани: кто есть кто, отношения, устойчивые шутки, важные события, планы, обещания и повторяющиеся темы.",
+    "Называй участников по @username: в чате бывают тёзки, и бот тоже носит человеческое имя — не путай их.",
     "Не выдумывай, не морализируй, не пиши анализ и не переходи на английский.",
     "Верни только текст памяти, 80–150 слов.",
     previous ? `\nПредыдущая память:\n${previous.slice(0, 5000)}` : "",
@@ -89,7 +90,7 @@ export async function digestMessages(env: Env, rows: ChatMessageRow[]): Promise<
     "Сделай дайджест на русском: о чём говорили, кто что сказал, шутки и итоги.",
     "Без морали, без анализа и без английского. 80–200 слов.",
   ].join("\n");
-  return runSummaryModel(env, system, `Переписка:\n${transcript(rows)}`);
+  return runSummaryModel(env, system, `Переписка:\n${transcript(rows)}`, 800);
 }
 
 /** Compact old chat history into ai_chat_memory. Safe to call after every AI reply. */
