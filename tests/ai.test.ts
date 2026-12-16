@@ -146,6 +146,7 @@ describe("AI answers and action authorization", () => {
 
     const reply = tgCalls.find((c) => c.method === "sendMessage");
     expect(String(reply?.body.text)).toContain("погнали");
+    expect(tgCalls.some((c) => c.method === "sendChatAction" && c.body.action === "typing")).toBe(true);
     expect(queryTestDb(env, "SELECT id FROM scheduled_tasks")).toHaveLength(0);
     expect(queryTestDb<{ role: string; text: string }>(env, "SELECT role, text FROM messages WHERE role = 'assistant'"))
       .toEqual([{ role: "assistant", text: "ну чо, погнали" }]);

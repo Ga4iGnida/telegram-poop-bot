@@ -27,7 +27,7 @@ import { formatDelay, parseDelay } from "../lib/time";
 import { findChatPerson, getChatPeople, getPersonNotes, setPersonNote } from "../db/people";
 import { answerWithAi } from "../ai/brain";
 import { compactChatMemory } from "../ai/memory";
-import { getChatMemory } from "../db/memory";
+import { deleteChatMemory, getChatMemory } from "../db/memory";
 import { transcribeTelegramAudio } from "../ai/transcribe";
 import { registerPaymentHandlers } from "./payments";
 import { deleteBotUser, exportBotUser } from "../privacy";
@@ -85,6 +85,23 @@ function mediaLabel(msg: { sticker?: unknown; photo?: unknown[]; animation?: unk
   if (msg.voice) return "[голосовое]";
   if (msg.document) return "[файл]";
   return "";
+}
+
+/** Keeps the "typing…" indicator alive while the model works (Telegram clears it after ~5s). */
+async function withTyping<T>(ctx: BotCtx, work: Promise<T>): Promise<T> {
+  let stopped = false;
+  const loop = (async () => {
+    while (!stopped) {
+      await ctx.api.sendChatAction(ctx.chat!.id, "typing").catch(() => undefined);
+      await wait(4000);
+    }
+  })();
+  try {
+    return await work;
+  } finally {
+    stopped = true;
+    void loop;
+  }
 }
 
 function publicUrl(env: Env): string {
@@ -406,6 +423,7 @@ function configure(bot: Bot<BotCtx>): void {
       "🧠 /who — кто есть кто (владелец)\n" +
       "🤖 /ai on|off — включить/выключить ИИ в чате (владелец)\n" +
       "🎭 /style текст — характер ответов ИИ (владелец)\n" +
+      "🧠 /memory — что бот помнит о чате (владелец)\n" +
       "💩 Реакции и стикеры — в личке у владельца\n" +
       "📣 /everyone — тегнуть всех (админы группы)";
     await ctx.reply(text, { reply_markup: (await isAdmin(ctx.env, ctx.from!.id)) ? rootKeyboard() : undefined });
@@ -572,6 +590,11 @@ function configure(bot: Bot<BotCtx>): void {
 
   bot.command("memory", async (ctx) => {
     if (!(await requireAdmin(ctx))) return;
+    if ((ctx.message?.text || "").split(/\s+/)[1]?.toLowerCase() === "clear") {
+      const removed = await deleteChatMemory(ctx.env, ctx.chat.id);
+      await ctx.reply(removed ? "🧹 Сводка памяти удалена, новая соберётся из оставшейся истории." : "🧠 Память этого чата и так пуста.");
+      return;
+    }
     const mem = await getChatMemory(ctx.env, ctx.chat.id);
     if (!mem) {
       await ctx.reply("🧠 Память этого чата пока пуста.");
@@ -592,7 +615,12 @@ function configure(bot: Bot<BotCtx>): void {
     if (!(await requireAdmin(ctx))) return;
     const arg = (ctx.message?.text || "").split(/\s+/)[1]?.toLowerCase();
     if (arg !== "on" && arg !== "off") {
-      await ctx.reply("Использование: <code>/ai on|off</code>");
+      const cfg = await getJsonSetting<{ off?: boolean; style?: string }>(ctx.env, `ai_cfg:${ctx.chat.id}`, {});
+      await ctx.reply(
+        `🤖 ИИ в этом чате: <b>${cfg.off ? "выключен" : "включён"}</b>\n` +
+        `🎭 Характер: ${cfg.style ? escapeHtml(cfg.style) : "стандартный"}\n\n` +
+        "Команды: <code>/ai on|off</code>, <code>/style текст</code> (<code>/style -</code> — сбросить).",
+      );
       return;
     }
     await updateAiConfig(ctx, { off: arg === "off" });
@@ -939,7 +967,7 @@ function configure(bot: Bot<BotCtx>): void {
           text: replied.text ?? replied.caption ?? mediaLabel(replied),
         }
       : undefined;
-    const reply = await answerWithAi(ctx.env, {
+    const reply = await withTyping(ctx, answerWithAi(ctx.env, {
       chatId: msg.chat.id,
       userId: from.id,
       displayName:
@@ -950,7 +978,7 @@ function configure(bot: Bot<BotCtx>): void {
       isOwner: await isAdmin(ctx.env, from.id).catch(() => false),
       messageId: msg.message_id,
       replyTo,
-    });
+    }));
     if (reply) {
       const sent = await ctx
         .reply(escapeHtml(reply), { reply_to_message_id: msg.message_id, link_preview_options: { is_disabled: true } })

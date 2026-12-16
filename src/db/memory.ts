@@ -22,6 +22,10 @@ export async function getChatMemory(env: Env, chatId: number): Promise<ChatMemor
   return { summary: row.summary.trim(), coveredMessageId: Number(row.covered_message_id) || 0 };
 }
 
+export async function deleteChatMemory(env: Env, chatId: number): Promise<number> {
+  return run(env, "DELETE FROM ai_chat_memory WHERE chat_id = ?", chatId);
+}
+
 export async function saveChatMemory(
   env: Env,
   chatId: number,

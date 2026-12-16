@@ -86,6 +86,17 @@ describe("bot webhook", () => {
     expect(row.text).toBe("12345 рублей на дорогу");
   });
 
+  it("clears the chat memory from /memory clear", async () => {
+    const adminEnv = createTestEnv({ ADMIN_ID: "42" });
+    adminEnv.__db
+      .prepare("INSERT INTO ai_chat_memory (chat_id, summary, covered_message_id) VALUES (42, ?, 100)")
+      .run("старая сводка");
+
+    await send(adminEnv, update("/memory clear"));
+
+    expect(adminEnv.__db.prepare("SELECT COUNT(*) AS n FROM ai_chat_memory").get()).toEqual({ n: 0 });
+  });
+
   it("shows the chat memory to the owner", async () => {
     const adminEnv = createTestEnv({ ADMIN_ID: "42" });
     adminEnv.__db
