@@ -65,6 +65,32 @@ describe("AI chat memory compaction", () => {
     });
   });
 
+  it("retries the Workers AI summary with a bigger budget after a parse error", async () => {
+    const budgets: number[] = [];
+    let calls = 0;
+    const aiRun = vi.fn(async (_model: string, payload: any) => {
+      budgets.push(payload.max_tokens);
+      calls += 1;
+      if (calls === 1) throw new Error("AiError: Ai._parseError");
+      return { response: GOOD_SUMMARY };
+    });
+    const env: TestEnv = createTestEnv({ AI: { run: aiRun } as any });
+    for (let i = 1; i <= 600; i += 1) {
+      await saveMessage(env, 42, i, 7, "user", `сообщение ${i}`, "User");
+    }
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await compactChatMemory(env, 42);
+
+    expect(aiRun).toHaveBeenCalledTimes(2);
+    expect(budgets[1]).toBeGreaterThan(budgets[0]!);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(queryTestDb(env, "SELECT summary FROM ai_chat_memory WHERE chat_id = 42")[0]).toMatchObject({
+      summary: GOOD_SUMMARY,
+    });
+  });
+
   it("keeps the previous memory when the model returns a tiny summary", async () => {
     const aiRun = vi.fn(async () => ({ response: "Коротко." }));
     const env: TestEnv = createTestEnv({ AI: { run: aiRun } as any });

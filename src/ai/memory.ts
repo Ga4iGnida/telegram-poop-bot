@@ -40,16 +40,21 @@ async function runSummaryModel(env: Env, system: string, user: string, maxTokens
     { role: "user", content: user },
   ];
   if (env.AI) {
-    try {
-      const res = await env.AI.run(env.AI_MODEL || DEFAULT_AI_MODEL, {
-        messages,
-        max_tokens: maxTokens,
-        temperature: 0.25,
-      });
-      const text = aiResponseText(res)?.trim() ?? "";
-      if (text && /[А-Яа-яЁё]/.test(text)) return text.slice(0, 6000);
-    } catch (err) {
-      console.error("ai: memory summary failed", err);
+    // The gpt-oss binding throws a parse error when reasoning eats the whole
+    // max_tokens; one retry with a bigger budget is cheap and often enough.
+    for (const budget of [maxTokens, Math.max(maxTokens, 4000)]) {
+      try {
+        const res = await env.AI.run(env.AI_MODEL || DEFAULT_AI_MODEL, {
+          messages,
+          max_tokens: budget,
+          temperature: 0.25,
+        });
+        const text = aiResponseText(res)?.trim() ?? "";
+        if (text && /[А-Яа-яЁё]/.test(text)) return text.slice(0, 6000);
+        break; // An empty answer is not a budget problem: go to the reserve.
+      } catch (err) {
+        console.error("ai: memory summary failed", err);
+      }
     }
   }
   const endpoint = fallbackEndpoint(env, "chat/completions");
