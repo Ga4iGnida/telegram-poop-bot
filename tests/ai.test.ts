@@ -177,6 +177,23 @@ describe("AI answers and action authorization", () => {
     expect(system).toContain("не повторяй их шутки и формулировки");
   });
 
+  it("asks for a shorter reply when the model writes a monologue", async () => {
+    let call = 0;
+    await setup(
+      json({ reply: "раз", action: null }),
+      {},
+      async () => (call++ === 0
+        ? json({ reply: "Первое. Второе. Третье. Четвёртое.", action: null })
+        : json({ reply: "Короче и по делу.", action: null })),
+    );
+
+    await send(mention("@test_bot расскажи что-нибудь"));
+
+    const replies = tgCalls.filter((c) => c.method === "sendMessage");
+    expect(String(replies.at(-1)?.body.text)).toContain("Короче");
+    expect(aiRun).toHaveBeenCalledTimes(2);
+  });
+
   it("strips the repeated dog signature from the reply and prompt", async () => {
     await setup(json({ reply: "Норм, брат, а я твой верный пёс", action: null }));
 

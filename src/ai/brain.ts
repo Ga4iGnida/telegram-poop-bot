@@ -134,6 +134,9 @@ function systemPrompt(): string {
     '«Салам» → {"reply":"Салам, брат!","action":null}',
     '«Гачигнида ты тут?» → {"reply":"Тут, куда я денусь. Ну?","action":null}',
     '«ты чего грустная» → {"reply":"Да нормально всё. Ты чего сам грустный?","action":null}',
+    '«Ты моя то куколка» → {"reply":"Куколка, но с зубами.","action":null}',
+    '«Расскажи про свой характер» → {"reply":"Колючая снаружи, тёплая внутри. Проверь на себе.","action":null}',
+    '«Вода не интересна» → {"reply":"Ну не пей. Чай будешь?","action":null}',
     '«сделай Лизе 20000 очков» → {"reply":"","action":{"name":"set_points","player":"Лиза","points":20000}}',
     '«напомни через 10 минут позвонить маме» → {"reply":"","action":{"name":"remind","delay":"10m","text":"позвонить маме"}}',
     '«запомни, что Лиза — бывшая Тани» → {"reply":"","action":{"name":"remember","about":"Лиза","note":"бывшая Тани"}}',
@@ -415,6 +418,24 @@ function isRepeat(reply: string, recent: string[]): boolean {
   });
 }
 
+const MAX_REPLY_WORDS = 45;
+const MAX_REPLY_SENTENCES = 3;
+
+/** A chat reply that reads human: at most 3 sentences and 45 words. */
+function tooLong(text: string): boolean {
+  const words = text.split(/\s+/).filter(Boolean).length;
+  const sentences = (text.match(/[.!?…]+(?:\s|$)/gu) ?? []).length;
+  return words > MAX_REPLY_WORDS || sentences > MAX_REPLY_SENTENCES;
+}
+
+/** Last resort when the model will not shorten itself: keep whole sentences, then whole words. */
+function trimReply(text: string): string {
+  const kept = (text.match(/[^.!?…]+[.!?…]*/gu) ?? [text]).slice(0, MAX_REPLY_SENTENCES).join("").trim();
+  const words = kept.split(/\s+/).filter(Boolean);
+  const capped = words.length > MAX_REPLY_WORDS ? `${words.slice(0, MAX_REPLY_WORDS).join(" ")}…` : kept;
+  return capped.trim() || text.slice(0, 300);
+}
+
 async function buildRoster(env: Env, chatId: number, historyRows: ChatMessageRow[]): Promise<string> {
   const [notes, admin] = await Promise.all([getPersonNotes(env, chatId), getAdminData(env)]);
   const people = peopleFromHistory(historyRows, 20);
@@ -551,6 +572,15 @@ export async function answerWithAi(env: Env, req: AiRequest): Promise<string | n
     const retryText = retryParsed?.reply ? stripCatchphrase(retryParsed.reply) : "";
     if (retryText && !isRepeat(retryText, recentReplies)) out = retryText;
   }
+
+  // A wall of text is the other "not human" tell: one shorter retry, then a hard cap.
+  if (tooLong(out) && Date.now() - startedAt <= 10_000) {
+    const retry = await askModel(env, [...messages, { role: "user", content: "Слишком длинно. Ответь короче: 1–2 коротких предложения, без монолога." }]);
+    const retryParsed = retry ? toReply(retry) : null;
+    const retryText = retryParsed?.reply ? stripCatchphrase(retryParsed.reply) : "";
+    if (retryText && retryText.length < out.length) out = retryText;
+  }
+  if (tooLong(out)) out = trimReply(out);
 
   if (!needsFix(out, req.isOwner)) {
     console.log("ai: reply", { chatId: req.chatId, ms: Date.now() - startedAt });

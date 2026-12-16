@@ -34,7 +34,7 @@ function transcript(rows: ChatMessageRow[]): string {
 }
 
 /** One summary request: Workers AI first (works with the home PC off), FreeLLMAPI as the reserve. */
-async function runSummaryModel(env: Env, system: string, user: string, maxTokens = 400): Promise<string | null> {
+async function runSummaryModel(env: Env, system: string, user: string, maxTokens = 1200): Promise<string | null> {
   const messages = [
     { role: "system", content: system },
     { role: "user", content: user },
@@ -106,7 +106,7 @@ export async function digestMessages(env: Env, rows: ChatMessageRow[]): Promise<
     "Сделай дайджест на русском: о чём говорили, кто что сказал, шутки и итоги.",
     "Без морали, без анализа и без английского. 80–200 слов.",
   ].join("\n");
-  return runSummaryModel(env, system, `Переписка:\n${transcript(rows)}`, 800);
+  return runSummaryModel(env, system, `Переписка:\n${transcript(rows)}`);
 }
 
 /** Compact old chat history into ai_chat_memory. Safe to call after every AI reply. */
