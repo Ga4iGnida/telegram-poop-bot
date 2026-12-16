@@ -401,3 +401,7 @@ npm run webhook:info
 ## Payments / D1
 
 Shared D1 schema is owned by the game repository (`telegram-poop-game/migrations`). This repository's `0008_payment_events.sql` only owns the bot payment inbox. Do not add new game tables here; add them to the game migration chain.
+
+## Лицензия
+
+MIT — см. `LICENSE`. Копирайт: Ga4iGnida, 2026.
