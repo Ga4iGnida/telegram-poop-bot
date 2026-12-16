@@ -17,7 +17,7 @@ import {
 import { baseGameConfig } from "../game/config";
 import { clearFlow, getFlow, setFlow } from "./flow";
 import { NAV_TEXTS } from "./nav";
-import { chatLang, t, type Lang } from "./i18n";
+import { chatLang, t, type Lang, type StringKey } from "./i18n";
 
 export async function renderAdminHomeText(env: Env, targets: number, autoTargets: number, agg: Record<string, any>, lang: Lang = "ru"): Promise<string> {
   const ov = await getGameOverrides(env);
@@ -55,11 +55,11 @@ async function edit(ctx: BotCtx, text: string, kb?: InlineKeyboard): Promise<voi
 }
 
 const COSMETIC_SLOTS = [
-  { key: "frames", label: "Рамки", icon: "🖼" },
-  { key: "titles", label: "Титулы", icon: "🏷" },
-  { key: "card_backs", label: "Фоны карт", icon: "🃏" },
-  { key: "vfx", label: "Эффекты", icon: "✨" },
-] as const;
+  { key: "frames", labelKey: "adm_slot_frames", icon: "🖼" },
+  { key: "titles", labelKey: "adm_slot_titles", icon: "🏷" },
+  { key: "card_backs", labelKey: "adm_slot_card_backs", icon: "🃏" },
+  { key: "vfx", labelKey: "adm_slot_vfx", icon: "✨" },
+] as const satisfies ReadonlyArray<{ key: string; labelKey: StringKey; icon: string }>;
 
 const BASE_COSMETIC_IDS = new Set(["frame_default", "title_default", "back_default", "vfx_default"]);
 
@@ -89,65 +89,71 @@ function cosmeticCounts(owned: string[]): { total: number; owned: number } {
 }
 
 async function showStats(ctx: BotCtx): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
   const [agg, meta] = await Promise.all([getGameAggregateStats(ctx.env), getMetaAggregateStats(ctx.env)]);
   const stages = Object.entries(agg.stage_counts || {}).map(([st, n]) => `${st}:${n}`).join(" · ");
-  const text = "📊 <b>Статистика игры</b>\n\n" +
-    `👥 Игроков: <b>${agg.total_players}</b> (с победами: ${agg.winners_count})\n` +
-    `🎮 Забегов: <b>${agg.total_runs}</b> · побед: <b>${agg.total_wins}</b>\n` +
-    `💥 Урона: <b>${Number(agg.total_damage || 0).toLocaleString("ru-RU")}</b>\n` +
-    `🏆 Топ-скор: <b>${agg.top_score}</b>\n` +
-    `♾ Бесконечный: игроков ${agg.endless_players}, макс. волна ${agg.max_endless_wave}\n` +
-    `📈 Стадии: ${stages || "—"}\n\n` +
-    `🧬 Мета: профилей ${meta.total || 0}, макс. уровень ${meta.max_level || 0}, Тугриков ${Number(meta.total_tugriki || 0).toLocaleString("ru-RU")}`;
-  await edit(ctx, text, new InlineKeyboard().text("⬅️ Назад", "gadmin:home"));
+  const text = `${t(lang, "adm_stats_title")}\n\n` +
+    `${t(lang, "adm_stats_players", { players: agg.total_players, winners: agg.winners_count })}\n` +
+    `${t(lang, "adm_stats_runs", { runs: agg.total_runs, wins: agg.total_wins })}\n` +
+    `${t(lang, "adm_stats_damage", { damage: Number(agg.total_damage || 0).toLocaleString("ru-RU") })}\n` +
+    `${t(lang, "adm_stats_top", { top: agg.top_score })}\n` +
+    `${t(lang, "adm_stats_endless", { players: agg.endless_players, wave: agg.max_endless_wave })}\n` +
+    `${t(lang, "adm_stats_stages", { stages: stages || "—" })}\n\n` +
+    t(lang, "adm_stats_meta", {
+      profiles: meta.total || 0,
+      level: meta.max_level || 0,
+      tugriki: Number(meta.total_tugriki || 0).toLocaleString("ru-RU"),
+    });
+  await edit(ctx, text, new InlineKeyboard().text(t(lang, "adm_back"), "gadmin:home"));
 }
 
 async function showCasesAll(ctx: BotCtx, amount?: number): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
   const meta = await getMetaAggregateStats(ctx.env);
   const players = Number(meta.meta_players ?? meta.total ?? 0);
   if (amount !== undefined) {
     const n = Math.max(1, Math.min(100, Math.trunc(amount)));
     await edit(ctx,
-      `🎁 <b>Выдать кейсы всем</b>\n\nИгроков с профилем: <b>${players}</b>\nБудет добавлено по <b>${n}</b> бесплатных стандартных кейсов.\n\nУже открытые кейсы сохранятся (максимум 999).`,
+      `${t(lang, "adm_cases_confirm_title")}\n\n${t(lang, "adm_cases_confirm", { n: players, amount: n })}`,
       new InlineKeyboard()
-        .text(`✅ Выдать по ${n}`, `gadmin:cases_all_ok:${n}`)
-        .text("Отмена", "gadmin:cases_all"));
+        .text(t(lang, "adm_cases_give", { n }), `gadmin:cases_all_ok:${n}`)
+        .text(t(lang, "adm_cancel"), "gadmin:cases_all"));
     return;
   }
-  const text = `🎁 <b>Кейсы всем игрокам</b>\n\nИгроков с профилем: <b>${players}</b>\n` +
-    "Выбери, сколько бесплатных стандартных кейсов добавить каждому.\n" +
-    "Это не тугрики: кейсы открываются в магазине.";
+  const text = `${t(lang, "adm_cases_title")}\n\n${t(lang, "adm_cases_players", { n: players })}\n${t(lang, "adm_cases_choose")}`;
   const kb = new InlineKeyboard()
     .text("+1", "gadmin:cases_all:1").text("+5", "gadmin:cases_all:5").text("+10", "gadmin:cases_all:10").text("+25", "gadmin:cases_all:25").row()
-    .text("✏️ Своё число", "gadmin:ed:cases_all").row()
-    .text("⬅️ Назад", "gadmin:home");
+    .text(t(lang, "adm_cases_own"), "gadmin:ed:cases_all").row()
+    .text(t(lang, "adm_back"), "gadmin:home");
   await edit(ctx, text, kb);
 }
 
 async function showCosmetics(ctx: BotCtx, uid: number, notice = ""): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
   const profile = await getOrCreateMetaProfile(ctx.env, uid);
   const counts = cosmeticCounts(profile.owned_cosmetics);
   const selected = profile.selected_cosmetics || {};
   const selectedLines = COSMETIC_SLOTS.map((s) => {
     const item = cosmeticPool(s.key).find((x) => String(x.id) === String(selected[s.key] || ""));
-    return `${s.icon} ${s.label}: <b>${escapeHtml(item ? cosmeticName(item) : "—")}</b>`;
+    return `${s.icon} ${t(lang, s.labelKey)}: <b>${escapeHtml(item ? cosmeticName(item) : "—")}</b>`;
   }).join("\n");
-  const text = `🎨 <b>Косметика игрока ${uid}</b>\n\nОткрыто: <b>${counts.owned} / ${counts.total}</b>\n\n` +
-    `Надето сейчас:\n${selectedLines}\n\n` +
-    "Открой категорию, чтобы включать и выключать предметы. Базовые предметы защищены.";
+  const text = `${t(lang, "adm_cos_title", { uid })}\n\n${t(lang, "adm_cos_owned", { owned: counts.owned, total: counts.total })}\n\n` +
+    `${t(lang, "adm_cos_selected", { lines: selectedLines })}\n\n` +
+    t(lang, "adm_cos_hint");
   const kb = new InlineKeyboard();
   for (const slot of COSMETIC_SLOTS) {
     const items = cosmeticPool(slot.key);
     const have = items.filter((x) => profile.owned_cosmetics.includes(String(x.id))).length;
-    kb.text(`${slot.icon} ${slot.label} ${have}/${items.length}`, `gadmin:cos:${uid}:${slot.key}`).row();
+    kb.text(`${slot.icon} ${t(lang, slot.labelKey)} ${have}/${items.length}`, `gadmin:cos:${uid}:${slot.key}`).row();
   }
-  kb.text("✅ Выдать всё", `gadmin:cosall:${uid}:all`)
-    .text("🧹 Только базовые", `gadmin:cosall:${uid}:defaults`).row()
-    .text("⬅️ Игрок", `gadmin:pl:${uid}`);
+  kb.text(t(lang, "adm_cos_give_all"), `gadmin:cosall:${uid}:all`)
+    .text(t(lang, "adm_cos_defaults"), `gadmin:cosall:${uid}:defaults`).row()
+    .text(t(lang, "adm_cos_player"), `gadmin:pl:${uid}`);
   await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
 }
 
 async function showCosmeticSlot(ctx: BotCtx, uid: number, slot: string, notice = ""): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
   const slotCfg = COSMETIC_SLOTS.find((s) => s.key === slot);
   if (!slotCfg) return await showCosmetics(ctx, uid);
   const profile = await getOrCreateMetaProfile(ctx.env, uid);
@@ -155,9 +161,9 @@ async function showCosmeticSlot(ctx: BotCtx, uid: number, slot: string, notice =
   const owned = new Set(profile.owned_cosmetics.map(String));
   const selected = String(profile.selected_cosmetics?.[slot] || "");
   const selectedItem = items.find((x) => String(x.id) === selected);
-  const text = `🎨 <b>${slotCfg.icon} ${slotCfg.label}</b> · игрок ${uid}\n\n` +
-    `Надето: <b>${escapeHtml(selectedItem ? cosmeticName(selectedItem) : "—")}</b>\n` +
-    "Нажми на предмет, чтобы открыть или закрыть его.";
+  const text = `${t(lang, "adm_cos_slot_title", { icon: slotCfg.icon, label: t(lang, slotCfg.labelKey), uid })}\n\n` +
+    `${t(lang, "adm_cos_worn", { name: escapeHtml(selectedItem ? cosmeticName(selectedItem) : "—") })}\n` +
+    t(lang, "adm_cos_click");
   const kb = new InlineKeyboard();
   for (const item of items) {
     const id = String(item.id || "");
@@ -168,13 +174,14 @@ async function showCosmeticSlot(ctx: BotCtx, uid: number, slot: string, notice =
     const label = `${mark} ${trophy}${cosmeticName(item)}`;
     kb.text(label, isBase ? `gadmin:cos:${uid}:${slot}` : `gadmin:cost:${uid}:${id}`).row();
   }
-  kb.text("✅ Выдать всё", `gadmin:cosall:${uid}:all`)
-    .text("🧹 Только базовые", `gadmin:cosall:${uid}:defaults`).row()
-    .text("⬅️ Косметика", `gadmin:cos:${uid}`);
+  kb.text(t(lang, "adm_cos_give_all"), `gadmin:cosall:${uid}:all`)
+    .text(t(lang, "adm_cos_defaults"), `gadmin:cosall:${uid}:defaults`).row()
+    .text(t(lang, "adm_cos_back"), `gadmin:cos:${uid}`);
   await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
 }
 
 async function showProgress(ctx: BotCtx, uid: number, notice = ""): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
   const [game, profile] = await Promise.all([
     getPlayerGameStats(ctx.env, uid),
     getOrCreateMetaProfile(ctx.env, uid),
@@ -183,48 +190,51 @@ async function showProgress(ctx: BotCtx, uid: number, notice = ""): Promise<void
   const act1 = Boolean(profile.story_cleared_tanya);
   const act2 = Boolean(st.act2_cleared);
   const tier = Number.isFinite(Number(st.hardmode_best_tier)) ? Number(st.hardmode_best_tier) : -1;
-  const text = `🧩 <b>Контент игрока ${uid}</b>\n\n` +
-    `${act1 ? "✅" : "❌"} <b>Акт I</b> — ${act1 ? "открыты Акт II, рейд и Бесконечность" : "закрыт"}\n` +
-    `${act2 ? "✅" : "❌"} <b>Акт II</b> — ${act2 ? "открыт хардмод" : "закрыт"}\n` +
-    `🎚 Хардмод: <b>${tier >= 0 ? `${tier}/10` : "не открыт"}</b> · AP ${st.hardmode_ap ?? 0}\n` +
-    `🏁 Макс. стадия: <b>${game?.max_stage || 0}</b>\n` +
-    `♾ Лучшая волна: <b>${game?.endless_best_wave || 0}</b>\n` +
-    `🎉 Ивенты: Sonya runs ${st.sonya_runs ?? 0} · Vlad wins ${st.vlad_solo_wins ?? 0}\n\n` +
-    "Бесконечность открывается вместе с Актом I (или первой победой), отдельного флага в игре нет.";
+  const mark = (on: boolean) => (on ? "✅" : "❌");
+  const text = `${t(lang, "adm_prog_title", { uid })}\n\n` +
+    `${t(lang, "adm_prog_act1", { mark: mark(act1), state: t(lang, act1 ? "adm_prog_act1_open" : "adm_prog_act1_closed") })}\n` +
+    `${t(lang, "adm_prog_act2", { mark: mark(act2), state: t(lang, act2 ? "adm_prog_act2_open" : "adm_prog_act2_closed") })}\n` +
+    `${t(lang, "adm_prog_hard", { tier: tier >= 0 ? `${tier}/10` : t(lang, "adm_prog_not_open"), ap: st.hardmode_ap ?? 0 })}\n` +
+    `${t(lang, "adm_prog_max_stage", { n: game?.max_stage || 0 })}\n` +
+    `${t(lang, "adm_prog_wave", { n: game?.endless_best_wave || 0 })}\n` +
+    `${t(lang, "adm_prog_events", { sonya: st.sonya_runs ?? 0, vlad: st.vlad_solo_wins ?? 0 })}\n\n` +
+    t(lang, "adm_prog_note");
   const kb = new InlineKeyboard()
-    .text(`${act1 ? "❌" : "✅"} Акт I`, `gadmin:progt:${uid}:act1`)
-    .text(`${act2 ? "❌" : "✅"} Акт II`, `gadmin:progt:${uid}:act2`).row()
-    .text("🔓 Хардмод 10/10", `gadmin:progt:${uid}:hardmode`)
-    .text("✏️ Tier", `gadmin:proge:${uid}:hardmode_tier`).row()
-    .text("✏️ Макс. стадия", `gadmin:proge:${uid}:max_stage`)
-    .text("✏️ Волна", `gadmin:proge:${uid}:endless_wave`).row()
-    .text("🎉 Награды ивентов", `gadmin:progevent:${uid}`)
-    .text("🔓 Открыть всё", `gadmin:progall:${uid}`).row()
-    .text("👥 Все герои", `gadmin:proga:${uid}:heroes`)
-    .text("🃏 Карты 10", `gadmin:proga:${uid}:cards`).row()
-    .text("🌳 Сброс дерева", `gadmin:proga:${uid}:tree`)
-    .text("🎁 +10 кейсов", `gadmin:proga:${uid}:cases`).row()
-    .text("⬅️ Игрок", `gadmin:pl:${uid}`);
+    .text(`${mark(!act1)} ${t(lang, "adm_act1")}`, `gadmin:progt:${uid}:act1`)
+    .text(`${mark(!act2)} ${t(lang, "adm_act2")}`, `gadmin:progt:${uid}:act2`).row()
+    .text(t(lang, "adm_prog_hard10"), `gadmin:progt:${uid}:hardmode`)
+    .text(t(lang, "adm_prog_tier"), `gadmin:proge:${uid}:hardmode_tier`).row()
+    .text(t(lang, "adm_prog_max_btn"), `gadmin:proge:${uid}:max_stage`)
+    .text(t(lang, "adm_prog_wave_btn"), `gadmin:proge:${uid}:endless_wave`).row()
+    .text(t(lang, "adm_prog_rewards"), `gadmin:progevent:${uid}`)
+    .text(t(lang, "adm_prog_unlock_all"), `gadmin:progall:${uid}`).row()
+    .text(t(lang, "adm_prog_heroes"), `gadmin:proga:${uid}:heroes`)
+    .text(t(lang, "adm_prog_cards"), `gadmin:proga:${uid}:cards`).row()
+    .text(t(lang, "adm_prog_tree_reset"), `gadmin:proga:${uid}:tree`)
+    .text(t(lang, "adm_prog_cases"), `gadmin:proga:${uid}:cases`).row()
+    .text(t(lang, "adm_cos_player"), `gadmin:pl:${uid}`);
   await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
 }
 
 async function showPlayerEvents(ctx: BotCtx, uid: number, notice = ""): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
   const profile = await getOrCreateMetaProfile(ctx.env, uid);
   const st: any = profile.stats || {};
-  const text = `🎉 <b>Ивенты игрока ${uid}</b>\n\n` +
-    `Доступ к ивентам общий: активный рейд и архив видны в хабе.\n` +
-    `Sonya runs: <b>${st.sonya_runs ?? 0}</b> · Vlad solo wins: <b>${st.vlad_solo_wins ?? 0}</b>\n\n` +
-    "Ниже можно выдать награды первого закрытия. Повторное нажатие не создаёт дубликаты.";
+  const text = `${t(lang, "adm_ev_title", { uid })}\n\n` +
+    `${t(lang, "adm_ev_access")}\n` +
+    `${t(lang, "adm_ev_runs", { sonya: st.sonya_runs ?? 0, vlad: st.vlad_solo_wins ?? 0 })}\n\n` +
+    t(lang, "adm_ev_hint");
   const kb = new InlineKeyboard()
-    .text("Vlad: Топ-3", `gadmin:ev:${uid}:ev_vlad_top3`)
-    .text("Vlad: Топ-1", `gadmin:ev:${uid}:ev_vlad_top1`).row()
-    .text("Sonya: Топ-3", `gadmin:ev:${uid}:ev_sonya_top3`)
-    .text("Sonya: Топ-1", `gadmin:ev:${uid}:ev_sonya_top1`).row()
-    .text("⬅️ Контент", `gadmin:prog:${uid}`);
+    .text(`Vlad: ${t(lang, "adm_top3")}`, `gadmin:ev:${uid}:ev_vlad_top3`)
+    .text(`Vlad: ${t(lang, "adm_top1")}`, `gadmin:ev:${uid}:ev_vlad_top1`).row()
+    .text(`Sonya: ${t(lang, "adm_top3")}`, `gadmin:ev:${uid}:ev_sonya_top3`)
+    .text(`Sonya: ${t(lang, "adm_top1")}`, `gadmin:ev:${uid}:ev_sonya_top1`).row()
+    .text(t(lang, "adm_ev_back"), `gadmin:prog:${uid}`);
   await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
 }
 
 async function showPlayers(ctx: BotCtx, page = 0): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
   const rows = await getGameLeaderboard(ctx.env, 50);
   const per = 8;
   const maxPage = Math.max(0, Math.ceil(rows.length / per) - 1);
@@ -236,129 +246,138 @@ async function showPlayers(ctx: BotCtx, page = 0): Promise<void> {
   }
   if (p > 0) kb.text("⬅️", `gadmin:players:${p - 1}`);
   if ((p + 1) * per < rows.length) kb.text("➡️", `gadmin:players:${p + 1}`);
-  kb.row().text("🔎 Найти по ID", "gadmin:find_player").row();
-  kb.text("⬅️ Назад", "gadmin:home");
-  await edit(ctx, `👥 <b>Игроки</b> (${rows.length})\n\nВыбери игрока:`, kb);
+  kb.row().text(t(lang, "adm_players_find"), "gadmin:find_player").row();
+  kb.text(t(lang, "adm_back"), "gadmin:home");
+  await edit(ctx, t(lang, "adm_players_title", { n: rows.length }), kb);
 }
 
 async function showPlayer(ctx: BotCtx, uid: number): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
   const [stats, profile] = await Promise.all([getPlayerGameStats(ctx.env, uid), getOrCreateMetaProfile(ctx.env, uid)]);
-  const text = `👤 <b>Игрок ${uid}</b>\n\n` +
-    `Имя: <b>${escapeHtml(stats?.display_name || "Игрок")}</b>${stats?.username ? ` (@${escapeHtml(stats.username)})` : ""}\n` +
-    `🏆 Очки: <b>${stats?.best_score || 0}</b> · стадия ${stats?.max_stage || 0} · побед ${stats?.wins_count || 0}\n` +
-    `💥 Урон: ${Number(stats?.total_damage || 0).toLocaleString("ru-RU")} · забегов ${stats?.total_runs || 0}\n` +
-    `♾ Волна: ${stats?.endless_best_wave || 0} · очки ${stats?.endless_best_score || 0}\n\n` +
-    `🧬 Уровень: ${profile.level} · XP ${profile.xp}/${profile.xp_next} · Тугрики ${profile.tugriki}`;
+  const handle = stats?.username ? ` (@${escapeHtml(stats.username)})` : "";
+  const text = `${t(lang, "adm_player_title", { uid })}\n\n` +
+    `${t(lang, "adm_player_name", { name: escapeHtml(stats?.display_name || t(lang, "adm_player_default_name")), handle })}\n` +
+    `${t(lang, "adm_player_score", { score: stats?.best_score || 0, stage: stats?.max_stage || 0, wins: stats?.wins_count || 0 })}\n` +
+    `${t(lang, "adm_player_damage", { damage: Number(stats?.total_damage || 0).toLocaleString("ru-RU"), runs: stats?.total_runs || 0 })}\n` +
+    `${t(lang, "adm_player_wave", { wave: stats?.endless_best_wave || 0, score: stats?.endless_best_score || 0 })}\n\n` +
+    t(lang, "adm_player_meta", { level: profile.level, xp: profile.xp, next: profile.xp_next, tugriki: profile.tugriki });
   const kb = new InlineKeyboard()
-    .text("-100 оч.", `gadmin:pladd:${uid}:-100`).text("+100 оч.", `gadmin:pladd:${uid}:100`).text("+500 оч.", `gadmin:pladd:${uid}:500`).row()
-    .text("+100 Тугриков", `gadmin:metaadd:${uid}:100`).text("-100 Тугриков", `gadmin:metaadd:${uid}:-100`).row()
-    .text("✏️ Очки вручную", `gadmin:ed:pl:${uid}:best_score`).text("🧬 Мета", `gadmin:plmeta:${uid}`).row()
-    .text("🧩 Контент", `gadmin:prog:${uid}`).text("🎨 Косметика", `gadmin:cos:${uid}`).row()
-    .text("🎁 +1 кейс", `gadmin:cases:${uid}:1`).text("🎁 +5 кейсов", `gadmin:cases:${uid}:5`).row()
-    .text("🧹 Сбросить", `gadmin:plreset:${uid}`).text("❌ Удалить", `gadmin:pldel:${uid}`).row()
-    .text("⬅️ Игроки", "gadmin:players");
+    .text(t(lang, "adm_btn_score_minus"), `gadmin:pladd:${uid}:-100`).text(t(lang, "adm_btn_score_plus"), `gadmin:pladd:${uid}:100`).text(t(lang, "adm_btn_score_500"), `gadmin:pladd:${uid}:500`).row()
+    .text(t(lang, "adm_btn_tugriki_plus"), `gadmin:metaadd:${uid}:100`).text(t(lang, "adm_btn_tugriki_minus"), `gadmin:metaadd:${uid}:-100`).row()
+    .text(t(lang, "adm_btn_score_manual"), `gadmin:ed:pl:${uid}:best_score`).text(t(lang, "adm_btn_meta"), `gadmin:plmeta:${uid}`).row()
+    .text(t(lang, "adm_btn_content"), `gadmin:prog:${uid}`).text(t(lang, "adm_btn_cosmetics"), `gadmin:cos:${uid}`).row()
+    .text(t(lang, "adm_btn_case1"), `gadmin:cases:${uid}:1`).text(t(lang, "adm_btn_case5"), `gadmin:cases:${uid}:5`).row()
+    .text(t(lang, "adm_btn_reset"), `gadmin:plreset:${uid}`).text(t(lang, "adm_btn_delete"), `gadmin:pldel:${uid}`).row()
+    .text(t(lang, "adm_players_back"), "gadmin:players");
   await edit(ctx, text, kb);
 }
 
 async function showPlayerMeta(ctx: BotCtx, uid: number, notice = ""): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
   const profile = await getOrCreateMetaProfile(ctx.env, uid);
   const stats: any = profile.stats || {};
-  const text = `🧬 <b>Мета игрока ${uid}</b>\n\n` +
-    `Уровень: <b>${profile.level}</b>\n` +
-    `XP: <b>${profile.xp} / ${profile.xp_next}</b>\n` +
-    `Тугрики: <b>${profile.tugriki}</b>\n` +
-    `Очки навыков: <b>${stats.skill_points_bonus ?? 0}</b>\n` +
-    `AP-бонус: <b>${profile.ascendancy_points_bonus ?? 0}</b>\n` +
-    `Бесплатные кейсы: <b>${stats.free_standard_cases ?? 0}</b>`;
+  const text = `${t(lang, "adm_meta_title", { uid })}\n\n` +
+    `${t(lang, "adm_meta_level", { n: profile.level })}\n` +
+    `${t(lang, "adm_meta_xp", { xp: profile.xp, next: profile.xp_next })}\n` +
+    `${t(lang, "adm_meta_tugriki", { n: profile.tugriki })}\n` +
+    `${t(lang, "adm_meta_skill", { n: stats.skill_points_bonus ?? 0 })}\n` +
+    `${t(lang, "adm_meta_ap", { n: profile.ascendancy_points_bonus ?? 0 })}\n` +
+    `${t(lang, "adm_meta_cases", { n: stats.free_standard_cases ?? 0 })}`;
   const kb = new InlineKeyboard()
-    .text("✏️ Уровень", `gadmin:ed:plmeta:${uid}:level`)
-    .text("✏️ XP", `gadmin:ed:plmeta:${uid}:xp`).row()
-    .text("✏️ Тугрики", `gadmin:ed:plmeta:${uid}:tugriki`)
-    .text("✏️ Очки навыков", `gadmin:ed:plmeta:${uid}:skill_points_bonus`).row()
-    .text("✏️ AP-бонус", `gadmin:ed:plmeta:${uid}:ascendancy_points_bonus`)
-    .text("✏️ Кейсы", `gadmin:ed:plmeta:${uid}:free_standard_cases`).row()
-    .text("🎁 +1 кейс", `gadmin:cases:${uid}:1`)
-    .text("🎁 +5 кейсов", `gadmin:cases:${uid}:5`).row()
-    .text("🧩 Контент", `gadmin:prog:${uid}`)
-    .text("⬅️ Игрок", `gadmin:pl:${uid}`);
+    .text(t(lang, "adm_btn_level"), `gadmin:ed:plmeta:${uid}:level`)
+    .text(t(lang, "adm_btn_xp"), `gadmin:ed:plmeta:${uid}:xp`).row()
+    .text(t(lang, "adm_btn_tugriki"), `gadmin:ed:plmeta:${uid}:tugriki`)
+    .text(t(lang, "adm_btn_skills"), `gadmin:ed:plmeta:${uid}:skill_points_bonus`).row()
+    .text(t(lang, "adm_btn_ap"), `gadmin:ed:plmeta:${uid}:ascendancy_points_bonus`)
+    .text(t(lang, "adm_btn_cases"), `gadmin:ed:plmeta:${uid}:free_standard_cases`).row()
+    .text(t(lang, "adm_btn_case1"), `gadmin:cases:${uid}:1`)
+    .text(t(lang, "adm_btn_case5"), `gadmin:cases:${uid}:5`).row()
+    .text(t(lang, "adm_btn_content"), `gadmin:prog:${uid}`)
+    .text(t(lang, "adm_cos_player"), `gadmin:pl:${uid}`);
   await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
 }
 
 async function showRaid(ctx: BotCtx): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
   const active = await getActiveEventId(ctx.env);
   const ev = await getRaidEvent(ctx.env, active);
-  const text = `👑 <b>Рейд</b>\n\nАктивный: <b>${escapeHtml(ev.title)}</b> (${ev.event_id})\n` +
-    `Босс: ${escapeHtml(ev.boss_name)}\nHP: <b>${ev.current_hp.toLocaleString("ru-RU")} / ${ev.max_hp.toLocaleString("ru-RU")}</b>\n` +
-    `Статус: ${ev.status}`;
+  const text = `${t(lang, "adm_raid_title")}\n\n${t(lang, "adm_raid_active", { title: escapeHtml(ev.title), id: ev.event_id })}\n` +
+    `${t(lang, "adm_raid_boss", { name: escapeHtml(ev.boss_name) })}\n` +
+    `${t(lang, "adm_raid_hp", { cur: ev.current_hp.toLocaleString("ru-RU"), max: ev.max_hp.toLocaleString("ru-RU") })}\n` +
+    t(lang, "adm_raid_status", { status: ev.status });
   const kb = new InlineKeyboard()
-    .text("✏️ HP босса", "gadmin:ed:raid:current_hp").text("✏️ Макс HP", "gadmin:ed:raid:max_hp").row()
-    .text("🔁 Сбросить рейд", "gadmin:raid_reset").text("📦 Архивировать", "gadmin:raid_archive").row();
+    .text(t(lang, "adm_btn_boss_hp"), "gadmin:ed:raid:current_hp").text(t(lang, "adm_btn_max_hp"), "gadmin:ed:raid:max_hp").row()
+    .text(t(lang, "adm_btn_raid_reset"), "gadmin:raid_reset").text(t(lang, "adm_btn_raid_archive"), "gadmin:raid_archive").row();
   const cfg = baseGameConfig();
   for (const e of cfg.raid_events || []) {
     const id = String(e.id || e.event_id);
     kb.text(`${id === active ? "✅ " : ""}${e.title || id}`, `gadmin:raid_set:${id}`).row();
   }
-  kb.text("⬅️ Назад", "gadmin:home");
+  kb.text(t(lang, "adm_back"), "gadmin:home");
   await edit(ctx, text, kb);
 }
 
 async function showSettings(ctx: BotCtx): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
   const ov = await getGameOverrides(ctx.env);
   const s = ov.settings || {};
   const testers = Array.isArray(s.maintenance_testers) ? s.maintenance_testers : [];
-  const text = `⚙️ <b>Настройки</b>\n\n` +
-    `🔧 Техработы: <b>${s.maintenance ? "ВКЛ" : "ВЫКЛ"}</b>\n` +
-    `❄️ Заморозка рейтинга: <b>${s.freeze_leaderboard ? "ВКЛ" : "ВЫКЛ"}</b>\n` +
-    `📣 Анонс: ${s.announcement ? escapeHtml(s.announcement) : "—"}\n` +
-    `📝 Патч-ноут: ${s.patch_note_text ? escapeHtml(s.patch_note_text) : "—"}\n` +
-    `🧪 Тестеры: ${testers.length}\n` +
-    `💬 Сообщение техработ: ${escapeHtml(s.maintenance_msg || "—")}`;
+  const state = (on: unknown) => t(lang, on ? "adm_on" : "adm_off");
+  const text = `${t(lang, "adm_set_title")}\n\n` +
+    `${t(lang, "adm_set_maint", { state: state(s.maintenance) })}\n` +
+    `${t(lang, "adm_set_freeze", { state: state(s.freeze_leaderboard) })}\n` +
+    `${t(lang, "adm_set_announce", { text: s.announcement ? escapeHtml(s.announcement) : "—" })}\n` +
+    `${t(lang, "adm_set_patch", { text: s.patch_note_text ? escapeHtml(s.patch_note_text) : "—" })}\n` +
+    `${t(lang, "adm_set_testers", { n: testers.length })}\n` +
+    t(lang, "adm_set_maint_msg", { text: escapeHtml(s.maintenance_msg || "—") });
   const kb = new InlineKeyboard()
-    .text(`🧪 Техработы: ${s.maintenance ? "ВКЛ" : "ВЫКЛ"}`, "gadmin:tog:maint")
-    .text(`❄️ Заморозка: ${s.freeze_leaderboard ? "ВКЛ" : "ВЫКЛ"}`, "gadmin:tog:freeze").row()
-    .text("✏️ Сообщение техработ", "gadmin:ed:st:maintenance_msg")
-    .text("📣 Анонс", "gadmin:ed:st:announcement").row()
-    .text("🧪 Тестеры", "gadmin:testers")
-    .text("📝 Патч-ноут", "gadmin:ed:st:patch_note_text").row()
-    .text("⬅️ Назад", "gadmin:home");
+    .text(t(lang, "adm_btn_maint", { state: state(s.maintenance) }), "gadmin:tog:maint")
+    .text(t(lang, "adm_btn_freeze", { state: state(s.freeze_leaderboard) }), "gadmin:tog:freeze").row()
+    .text(t(lang, "adm_btn_maint_msg"), "gadmin:ed:st:maintenance_msg")
+    .text(t(lang, "adm_btn_announce"), "gadmin:ed:st:announcement").row()
+    .text(t(lang, "adm_btn_testers"), "gadmin:testers")
+    .text(t(lang, "adm_btn_patch"), "gadmin:ed:st:patch_note_text").row()
+    .text(t(lang, "adm_back"), "gadmin:home");
   await edit(ctx, text, kb);
 }
 
 async function showTesters(ctx: BotCtx): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
   const ov = await getGameOverrides(ctx.env);
   const list: any[] = Array.isArray(ov.settings?.maintenance_testers) ? ov.settings.maintenance_testers : [];
   const kb = new InlineKeyboard();
-  list.slice(0, 20).forEach((t, i) => {
-    const label = typeof t === "string" ? t : t.label || t.username || t.uid;
+  list.slice(0, 20).forEach((tester, i) => {
+    const label = typeof tester === "string" ? tester : tester.label || tester.username || tester.uid;
     kb.text(`❌ ${String(label).slice(0, 24)}`, `gadmin:tester_del:${i}`).row();
   });
-  kb.text("➕ Добавить тестера", "gadmin:tester_add").row().text("⬅️ Настройки", "gadmin:settings");
-  await edit(ctx, `🧪 <b>Тестеры техработ</b>\n\n${list.length ? "Нажми, чтобы удалить:" : "Список пуст."}`, kb);
+  kb.text(t(lang, "adm_btn_tester_add"), "gadmin:tester_add").row().text(t(lang, "adm_settings_back"), "gadmin:settings");
+  await edit(ctx, `${t(lang, "adm_testers_title")}\n\n${list.length ? t(lang, "adm_testers_delete_hint") : t(lang, "adm_testers_empty")}`, kb);
 }
 
-function balanceInfo(ov: Record<string, any>, path: string): { label: string; standard: number; current: number } | null {
+function balanceInfo(ov: Record<string, any>, path: string): { labelKey: StringKey; standard: number; current: number } | null {
   const base: any = baseGameConfig();
   const hero = base.hero || {};
-  const defaults: Record<string, { label: string; standard: number; current: number }> = {
+  const defaults: Record<string, { labelKey: StringKey; standard: number; current: number }> = {
     "hero.max_hp": {
-      label: "HP героя",
+      labelKey: "adm_bal_hero_hp",
       standard: Number(hero.max_hp || 0),
       current: Number(ov.hero?.max_hp ?? hero.max_hp ?? 0),
     },
     "hero.ult_dmg": {
-      label: "Урон ульты",
+      labelKey: "adm_bal_ult_dmg",
       standard: Number(hero.ult?.dmg || 0),
       current: Number(ov.hero?.ult_dmg ?? hero.ult?.dmg ?? 0),
     },
-    "multipliers.player_dmg": { label: "Урон игрока ×", standard: 1, current: Number(ov.multipliers?.player_dmg ?? 1) },
-    "multipliers.enemy_hp": { label: "HP врагов ×", standard: 1, current: Number(ov.multipliers?.enemy_hp ?? 1) },
-    "multipliers.enemy_dmg": { label: "Урон врагов ×", standard: 1, current: Number(ov.multipliers?.enemy_dmg ?? 1) },
-    "multipliers.score": { label: "Очки ×", standard: 1, current: Number(ov.multipliers?.score ?? 1) },
+    "multipliers.player_dmg": { labelKey: "adm_bal_player_dmg", standard: 1, current: Number(ov.multipliers?.player_dmg ?? 1) },
+    "multipliers.enemy_hp": { labelKey: "adm_bal_enemy_hp", standard: 1, current: Number(ov.multipliers?.enemy_hp ?? 1) },
+    "multipliers.enemy_dmg": { labelKey: "adm_bal_enemy_dmg", standard: 1, current: Number(ov.multipliers?.enemy_dmg ?? 1) },
+    "multipliers.score": { labelKey: "adm_bal_score", standard: 1, current: Number(ov.multipliers?.score ?? 1) },
   };
   return defaults[path] || null;
 }
 
 async function showBalance(ctx: BotCtx): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
   const ov = await getGameOverrides(ctx.env);
   const paths = [
     "hero.max_hp",
@@ -370,28 +389,29 @@ async function showBalance(ctx: BotCtx): Promise<void> {
   ];
   const lines = paths.map((path) => {
     const info = balanceInfo(ov, path);
-    return info ? `• ${info.label}: <b>${info.standard}</b> → <b>${info.current}</b>` : "";
+    return info ? `• ${t(lang, info.labelKey)}: <b>${info.standard}</b> → <b>${info.current}</b>` : "";
   }).filter(Boolean);
   const custom = Object.keys(ov).filter((k) => k !== "settings" && !paths.some((p) => p.split(".")[0] === k));
-  const text = `⚖️ <b>Оверрайды баланса</b>\n\nСтандарт → сейчас:\n${lines.join("\n")}\n\n` +
-    (custom.length ? `Есть дополнительные правки: <code>${escapeHtml(custom.join(", "))}</code>\n\n` : "") +
-    "Меняй поля кнопками ниже. «Сбросить все правки» очищает оверрайды, настройки бота остаются.";
+  const text = `${t(lang, "adm_bal_title")}\n\n${t(lang, "adm_bal_lines", { lines: lines.join("\n") })}\n\n` +
+    (custom.length ? `${t(lang, "adm_bal_custom", { list: escapeHtml(custom.join(", ")) })}\n\n` : "") +
+    t(lang, "adm_bal_hint");
   const kb = new InlineKeyboard()
-    .text("❤️ HP героя", "gadmin:ed:balance:hero.max_hp")
-    .text("⚔️ Урон ульты", "gadmin:ed:balance:hero.ult_dmg").row()
-    .text("💥 Урон игрока ×", "gadmin:ed:balance:multipliers.player_dmg")
-    .text("❤️ HP врагов ×", "gadmin:ed:balance:multipliers.enemy_hp").row()
-    .text("💀 Урон врагов ×", "gadmin:ed:balance:multipliers.enemy_dmg")
-    .text("🏆 Очки ×", "gadmin:ed:balance:multipliers.score").row()
-    .text("🧹 Сбросить все правки", "gadmin:balance_reset")
-    .text("📝 JSON", "gadmin:ed:balance:json").row()
-    .text("⬅️ Назад", "gadmin:home");
+    .text(t(lang, "adm_btn_hero_hp"), "gadmin:ed:balance:hero.max_hp")
+    .text(t(lang, "adm_btn_ult_dmg"), "gadmin:ed:balance:hero.ult_dmg").row()
+    .text(t(lang, "adm_btn_player_dmg"), "gadmin:ed:balance:multipliers.player_dmg")
+    .text(t(lang, "adm_btn_enemy_hp"), "gadmin:ed:balance:multipliers.enemy_hp").row()
+    .text(t(lang, "adm_btn_enemy_dmg"), "gadmin:ed:balance:multipliers.enemy_dmg")
+    .text(t(lang, "adm_btn_score_mult"), "gadmin:ed:balance:multipliers.score").row()
+    .text(t(lang, "adm_btn_balance_reset"), "gadmin:balance_reset")
+    .text(t(lang, "adm_btn_json"), "gadmin:ed:balance:json").row()
+    .text(t(lang, "adm_back"), "gadmin:home");
   await edit(ctx, text, kb);
 }
 
 export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<void> {
   const env = ctx.env;
   const parts = data.split(":");
+  const lang = await chatLang(env, ctx.chat!.id);
   try {
     if (data === "gadmin:home") {
       const [agg, profiles] = await Promise.all([getGameAggregateStats(env), import("../db/targets").then((m) => m.getAllTargetProfiles(env))]);
@@ -403,7 +423,7 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     if (data.startsWith("gadmin:players")) return await showPlayers(ctx, safeInt(parts[2], 0, 20, 0));
     if (data === "gadmin:find_player") {
       await setFlow(ctx.env, ctx.from!.id, "gadmin_value", { spec: "find_player" });
-      await ctx.reply("🔎 Отправь Telegram ID игрока (только цифры).\n/cancel — отмена.");
+      await ctx.reply(`${t(lang, "adm_find_prompt")}\n${t(lang, "adm_cancel_hint")}`);
       return;
     }
     if (parts[1] === "pl" && parts[2]) return await showPlayer(ctx, Number(parts[2]));
@@ -413,28 +433,28 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     if (data.startsWith("gadmin:cases_all_ok:")) {
       const n = safeInt(parts[2], 1, 100, 1);
       const updated = await adminGiveCasesToAll(env, n);
-      await edit(ctx, `✅ Выдано по <b>${n}</b> бесплатных кейсов. Обновлено профилей: <b>${updated}</b>.`,
-        new InlineKeyboard().text("🎁 Ещё", "gadmin:cases_all").text("🏠 Админка", "gadmin:home"));
+      await edit(ctx, t(lang, "adm_cases_done", { n, updated }),
+        new InlineKeyboard().text(t(lang, "adm_cases_more"), "gadmin:cases_all").text(t(lang, "adm_admin_home"), "gadmin:home"));
       return;
     }
     if (data.startsWith("gadmin:cases:")) {
       const uid = Number(parts[2]);
       const delta = safeInt(parts[3], -100, 100, 1);
       const value = await adminAddCases(env, uid, delta);
-      return await showPlayerMeta(ctx, uid, `Кейсов теперь: ${value}`);
+      return await showPlayerMeta(ctx, uid, t(lang, "adm_cases_now", { n: value }));
     }
     if (data.startsWith("gadmin:cosall_ok:")) {
       const uid = Number(parts[2]);
       const mode = parts[3] === "defaults" ? "defaults" : "all";
       await adminSetCosmeticsMode(env, uid, mode);
-      return await showCosmetics(ctx, uid, mode === "all" ? "Выдана вся косметика" : "Оставлены только базовые предметы");
+      return await showCosmetics(ctx, uid, mode === "all" ? t(lang, "adm_cos_all_given") : t(lang, "adm_cos_defaults_kept"));
     }
     if (data.startsWith("gadmin:cosall:")) {
       const uid = Number(parts[2]);
       const mode = parts[3] === "defaults" ? "defaults" : "all";
-      const label = mode === "all" ? "выдать всю косметику" : "оставить только базовые предметы";
-      await edit(ctx, `🎨 Точно ${label} игроку <b>${uid}</b>?`,
-        new InlineKeyboard().text("Да", `gadmin:cosall_ok:${uid}:${mode}`).text("Отмена", `gadmin:cos:${uid}`));
+      const label = t(lang, mode === "all" ? "adm_cos_confirm_all" : "adm_cos_confirm_defaults");
+      await edit(ctx, t(lang, "adm_cos_confirm", { label, uid }),
+        new InlineKeyboard().text(t(lang, "adm_yes"), `gadmin:cosall_ok:${uid}:${mode}`).text(t(lang, "adm_cancel"), `gadmin:cos:${uid}`));
       return;
     }
     if (data.startsWith("gadmin:cost:")) {
@@ -444,11 +464,11 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
       const isOwned = profile.owned_cosmetics.includes(cid);
       const res = await adminSetCosmeticOwned(env, uid, cid, !isOwned);
       if (!res.ok) {
-        await ctx.reply(`⚠️ ${escapeHtml(res.error || "Не удалось изменить косметику")}`).catch(() => undefined);
+        await ctx.reply(`⚠️ ${escapeHtml(res.error || t(lang, "adm_cos_edit_failed"))}`).catch(() => undefined);
         return;
       }
       const slot = COSMETIC_SLOTS.find((s) => cosmeticPool(s.key).some((x) => String(x.id) === cid))?.key || "frames";
-      return await showCosmeticSlot(ctx, uid, slot, isOwned ? "Предмет закрыт" : "Предмет открыт");
+      return await showCosmeticSlot(ctx, uid, slot, isOwned ? t(lang, "adm_cos_item_closed") : t(lang, "adm_cos_item_opened"));
     }
     if (data.startsWith("gadmin:cos:")) {
       const uid = Number(parts[2]);
@@ -459,12 +479,12 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     if (data.startsWith("gadmin:progall_ok:")) {
       const uid = Number(parts[2]);
       await adminUnlockAllContent(env, uid);
-      return await showProgress(ctx, uid, "Открыты все герои, косметика, Акт I/II и хардмод");
+      return await showProgress(ctx, uid, t(lang, "adm_prog_unlocked"));
     }
     if (data.startsWith("gadmin:progall:")) {
       const uid = Number(parts[2]);
-      await edit(ctx, `🔓 Открыть игроку <b>${uid}</b> весь контент?\n\nАкт I/II, все герои, вся косметика, хардмод 10/10.`,
-        new InlineKeyboard().text("Да, открыть", `gadmin:progall_ok:${uid}`).text("Отмена", `gadmin:prog:${uid}`));
+      await edit(ctx, t(lang, "adm_prog_confirm_unlock", { uid }),
+        new InlineKeyboard().text(t(lang, "adm_yes_open"), `gadmin:progall_ok:${uid}`).text(t(lang, "adm_cancel"), `gadmin:prog:${uid}`));
       return;
     }
     if (data.startsWith("gadmin:progt:")) {
@@ -498,24 +518,24 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
       const field = parts[3] || "";
       await setFlow(ctx.env, ctx.from!.id, "gadmin_value", { spec: `prog:${uid}:${field}` });
       const hint = field === "max_stage"
-        ? "Максимальная стадия (0–12):"
+        ? t(lang, "adm_hint_stage")
         : field === "endless_wave"
-          ? "Лучшая волна Бесконечности (0–999):"
-          : "Уровень хардмода (0–10). Открывает Акт II и все ступени до выбранной:";
-      await ctx.reply(`${hint}\n/cancel — отмена.`);
+          ? t(lang, "adm_hint_wave")
+          : t(lang, "adm_hint_tier");
+      await ctx.reply(`${hint}\n${t(lang, "adm_cancel_hint")}`);
       return;
     }
     if (data.startsWith("gadmin:proga_ok:")) {
       const uid = Number(parts[2]);
       if (parts[3] === "tree") await adminMetaAction(env, uid, "reset_tree");
-      return await showProgress(ctx, uid, "Дерево талантов сброшено");
+      return await showProgress(ctx, uid, t(lang, "adm_prog_tree_reset_ok"));
     }
     if (data.startsWith("gadmin:proga:")) {
       const uid = Number(parts[2]);
       const action = parts[3] || "";
       if (action === "tree") {
-        await edit(ctx, `🌳 Сбросить дерево талантов игроку <b>${uid}</b>?`,
-          new InlineKeyboard().text("Да", `gadmin:proga_ok:${uid}:tree`).text("Отмена", `gadmin:prog:${uid}`));
+        await edit(ctx, t(lang, "adm_prog_confirm_tree", { uid }),
+          new InlineKeyboard().text(t(lang, "adm_yes"), `gadmin:proga_ok:${uid}:tree`).text(t(lang, "adm_cancel"), `gadmin:prog:${uid}`));
         return;
       }
       if (action === "heroes") {
@@ -528,7 +548,7 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
       }
       if (action === "cases") {
         await adminAddCases(env, uid, 10);
-        return await showProgress(ctx, uid, "Добавлено 10 кейсов");
+        return await showProgress(ctx, uid, t(lang, "adm_prog_cases_ok"));
       }
       return await showProgress(ctx, uid);
     }
@@ -563,8 +583,8 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     if (data === "gadmin:raid_archive") {
       const active = await getActiveEventId(env);
       const ev = await getRaidEvent(env, active);
-      await edit(ctx, `📦 Архивировать ивент <b>${escapeHtml(ev.title)}</b> (${escapeHtml(ev.event_id)})?`,
-        new InlineKeyboard().text("Да, в архив", `gadmin:raid_archive_ok:${active}`).text("Отмена", "gadmin:raid"));
+      await edit(ctx, t(lang, "adm_raid_archive_confirm", { title: escapeHtml(ev.title), id: escapeHtml(ev.event_id) }),
+        new InlineKeyboard().text(t(lang, "adm_raid_yes_archive"), `gadmin:raid_archive_ok:${active}`).text(t(lang, "adm_cancel"), "gadmin:raid"));
       return;
     }
     if (data.startsWith("gadmin:raid_archive_ok:")) {
@@ -576,7 +596,7 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
       const delta = Number(parts[3] || 0);
       const stats = await getPlayerGameStats(env, uid);
       if (!stats) {
-        await ctx.reply("❌ Игрок не найден в рейтинге.");
+        await ctx.reply(t(lang, "adm_player_not_found"));
         return;
       }
       await adminUpdatePlayerScore(env, uid, "best_score", Math.max(0, stats.best_score + delta));
@@ -591,7 +611,7 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     }
     if (data.startsWith("gadmin:plreset:")) {
       const uid = Number(parts[2]);
-      await edit(ctx, `🧹 Сбросить прогресс игрока <b>${uid}</b> (имя сохранится)?`, new InlineKeyboard().text("Да", `gadmin:plreset_ok:${uid}`).text("Отмена", `gadmin:pl:${uid}`));
+      await edit(ctx, t(lang, "adm_player_reset_confirm", { uid }), new InlineKeyboard().text(t(lang, "adm_yes"), `gadmin:plreset_ok:${uid}`).text(t(lang, "adm_cancel"), `gadmin:pl:${uid}`));
       return;
     }
     if (data.startsWith("gadmin:plreset_ok:")) {
@@ -601,7 +621,7 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     }
     if (data.startsWith("gadmin:pldel:")) {
       const uid = Number(parts[2]);
-      await edit(ctx, `❌ Удалить игрока <b>${uid}</b> из рейтинга?`, new InlineKeyboard().text("Да, удалить", `gadmin:pldelok:${uid}`).text("Отмена", `gadmin:pl:${uid}`));
+      await edit(ctx, t(lang, "adm_player_delete_confirm", { uid }), new InlineKeyboard().text(t(lang, "adm_yes_delete"), `gadmin:pldelok:${uid}`).text(t(lang, "adm_cancel"), `gadmin:pl:${uid}`));
       return;
     }
     if (data.startsWith("gadmin:pldelok:")) {
@@ -609,21 +629,21 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
       return await showPlayers(ctx);
     }
     if (data === "gadmin:reset_scores") {
-      await edit(ctx, "🧹 Обнулить очки и прогресс всех игроков, сохранив имена?", new InlineKeyboard().text("Да, сбросить", "gadmin:reset_scores_ok").text("Отмена", "gadmin:home"));
+      await edit(ctx, t(lang, "adm_reset_confirm"), new InlineKeyboard().text(t(lang, "adm_reset_yes"), "gadmin:reset_scores_ok").text(t(lang, "adm_cancel"), "gadmin:home"));
       return;
     }
     if (data === "gadmin:reset_scores_ok") {
       await resetAllGameScoresKeepNames(env);
-      await edit(ctx, "✅ Рейтинг сброшен.", new InlineKeyboard().text("⬅️ Назад", "gadmin:home"));
+      await edit(ctx, t(lang, "adm_reset_done"), new InlineKeyboard().text(t(lang, "adm_back"), "gadmin:home"));
       return;
     }
     if (data === "gadmin:wipe") {
-      await edit(ctx, "💣 <b>Полный вайп прогресса</b> (мета, карты, таланты, рейды). Очки останутся? Нет — это полный сброс игровых данных игроков.", new InlineKeyboard().text("Да, вайпнуть", "gadmin:wipe_ok").text("Отмена", "gadmin:home"));
+      await edit(ctx, t(lang, "adm_wipe_confirm"), new InlineKeyboard().text(t(lang, "adm_wipe_yes"), "gadmin:wipe_ok").text(t(lang, "adm_cancel"), "gadmin:home"));
       return;
     }
     if (data === "gadmin:wipe_ok") {
       await resetAllPlayerProgressKeepNames(env);
-      await edit(ctx, "💣 Прогресс игроков очищен.", new InlineKeyboard().text("⬅️ Назад", "gadmin:home"));
+      await edit(ctx, t(lang, "adm_wipe_done"), new InlineKeyboard().text(t(lang, "adm_back"), "gadmin:home"));
       return;
     }
     if (data.startsWith("gadmin:ed:")) {
@@ -631,31 +651,31 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
       await setFlow(ctx.env, ctx.from!.id, "gadmin_value", { spec });
       let hint: string;
       if (spec === "balance:json") {
-        hint = "Отправь JSON-объект оверрайдов, например {\"hero\":{\"max_hp\":9999}}.";
+        hint = t(lang, "adm_hint_json");
       } else if (spec.startsWith("balance:")) {
         const ov = await getGameOverrides(env);
         const info = balanceInfo(ov, spec.slice("balance:".length));
         hint = info
-          ? `✏️ <b>${info.label}</b>\nСтандарт: <b>${info.standard}</b>\nСейчас: <b>${info.current}</b>\nОтправь новое число.`
-          : `Отправь новое значение для <code>${escapeHtml(spec)}</code>.`;
+          ? t(lang, "adm_hint_balance", { label: t(lang, info.labelKey), std: info.standard, cur: info.current })
+          : t(lang, "adm_hint_value", { spec: escapeHtml(spec) });
       } else if (spec.startsWith("st:")) {
-        hint = `Отправь новое значение для <code>${escapeHtml(spec)}</code> или «-», чтобы очистить.`;
+        hint = t(lang, "adm_hint_value_clear", { spec: escapeHtml(spec) });
       } else if (spec === "cases_all") {
-        hint = "Сколько бесплатных кейсов добавить каждому игроку? Введи число от 1 до 100.";
+        hint = t(lang, "adm_hint_cases");
       } else {
-        hint = `Отправь новое значение для <code>${escapeHtml(spec)}</code>.`;
+        hint = t(lang, "adm_hint_value", { spec: escapeHtml(spec) });
       }
-      await ctx.reply(`${hint}\n/cancel — отмена.`);
+      await ctx.reply(`${hint}\n${t(lang, "adm_cancel_hint")}`);
       return;
     }
     if (data === "gadmin:announce") {
       await setFlow(ctx.env, ctx.from!.id, "gadmin_value", { spec: "st:announcement" });
-      await ctx.reply("📣 Отправь текст анонса или «-», чтобы очистить.");
+      await ctx.reply(t(lang, "adm_announce_prompt"));
       return;
     }
     if (data === "gadmin:tester_add") {
       await setFlow(ctx.env, ctx.from!.id, "gadmin_value", { spec: "tester" });
-      await ctx.reply("🧪 Отправь @username или Telegram ID тестера.");
+      await ctx.reply(t(lang, "adm_tester_prompt"));
       return;
     }
     if (data.startsWith("gadmin:tester_del:")) {
@@ -669,7 +689,7 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     }
   } catch (e) {
     console.error("gadmin callback", data, e);
-    await ctx.reply("⚠️ Ошибка выполнения админ-действия.").catch(() => undefined);
+    await ctx.reply(t(lang, "adm_action_error")).catch(() => undefined);
   }
 }
 
@@ -682,6 +702,7 @@ export async function handleAdminInput(ctx: BotCtx): Promise<boolean> {
   const spec = String(flow.data.spec || "");
   const text = spec.startsWith("st:") && rawText === "-" ? "" : rawText;
   const env = ctx.env;
+  const lang = await chatLang(env, ctx.chat!.id);
   try {
     if (spec.startsWith("st:")) {
       const key = spec.slice(3);
@@ -702,14 +723,14 @@ export async function handleAdminInput(ctx: BotCtx): Promise<boolean> {
     } else if (spec === "find_player") {
       const uid = Number(text.trim());
       if (!Number.isSafeInteger(uid) || uid <= 0) {
-        await ctx.reply("❌ Нужен числовой Telegram ID. Попробуй ещё раз или /cancel.");
+        await ctx.reply(t(lang, "adm_err_id"));
         return true;
       }
       await showPlayer(ctx, uid);
     } else if (spec === "cases_all") {
       const n = Number(text);
       if (!Number.isInteger(n) || n < 1 || n > 100) {
-        await ctx.reply("❌ Нужно целое число от 1 до 100. Попробуй ещё раз или /cancel.");
+        await ctx.reply(t(lang, "adm_err_cases"));
         return true;
       }
       await showCasesAll(ctx, n);
@@ -718,33 +739,33 @@ export async function handleAdminInput(ctx: BotCtx): Promise<boolean> {
       const uid = Number(uidRaw);
       const value = Number(text);
       if (!Number.isInteger(value) || value < 0) {
-        await ctx.reply("❌ Нужно неотрицательное целое число. Попробуй ещё раз или /cancel.");
+        await ctx.reply(t(lang, "adm_err_int"));
         return true;
       }
       if (field === "max_stage") {
         if (value > 12) {
-          await ctx.reply("❌ Максимальная стадия: 0–12. Попробуй ещё раз или /cancel.");
+          await ctx.reply(t(lang, "adm_err_stage"));
           return true;
         }
         await adminUpdatePlayerScore(env, uid, "max_stage", value);
-        await showProgress(ctx, uid, `Макс. стадия: ${value}`);
+        await showProgress(ctx, uid, t(lang, "adm_notice_stage", { n: value }));
       } else if (field === "endless_wave") {
         if (value > 999) {
-          await ctx.reply("❌ Волна: 0–999. Попробуй ещё раз или /cancel.");
+          await ctx.reply(t(lang, "adm_err_wave"));
           return true;
         }
         await adminUpdatePlayerScore(env, uid, "endless_best_wave", value);
         await adminSetProgressField(env, uid, "max_endless_wave", value);
-        await showProgress(ctx, uid, `Лучшая волна: ${value}`);
+        await showProgress(ctx, uid, t(lang, "adm_notice_wave", { n: value }));
       } else if (field === "hardmode_tier") {
         if (value > 10) {
-          await ctx.reply("❌ Хардмод: 0–10. Попробуй ещё раз или /cancel.");
+          await ctx.reply(t(lang, "adm_err_tier"));
           return true;
         }
         await adminSetProgressField(env, uid, "hardmode_best_tier", value);
-        await showProgress(ctx, uid, `Хардмод открыт до tier ${value}`);
+        await showProgress(ctx, uid, t(lang, "adm_notice_tier", { n: value }));
       } else {
-        await ctx.reply("⚠️ Неизвестное поле прогресса.");
+        await ctx.reply(t(lang, "adm_err_unknown_progress"));
       }
     } else if (spec.startsWith("raid:")) {
       const field = spec.split(":")[1];
@@ -757,7 +778,7 @@ export async function handleAdminInput(ctx: BotCtx): Promise<boolean> {
       const uid = Number(uidRaw);
       const stats = await getPlayerGameStats(env, uid);
       if (!stats) {
-        await ctx.reply("❌ Игрок не найден в рейтинге.");
+        await ctx.reply(t(lang, "adm_player_not_found"));
         await clearFlow(env, ctx.from!.id);
         return true;
       }
@@ -783,11 +804,11 @@ export async function handleAdminInput(ctx: BotCtx): Promise<boolean> {
         try {
           parsed = JSON.parse(text);
         } catch {
-          await ctx.reply("❌ Некорректный JSON. Попробуй ещё раз или /cancel.");
+          await ctx.reply(t(lang, "adm_err_json"));
           return true;
         }
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          await ctx.reply("❌ Нужен JSON-объект. Попробуй ещё раз или /cancel.");
+          await ctx.reply(t(lang, "adm_err_json_object"));
           return true;
         }
         await saveGameOverrides(env, { ...parsed, settings: ov.settings || {} });
@@ -796,20 +817,20 @@ export async function handleAdminInput(ctx: BotCtx): Promise<boolean> {
         const [group, field] = path.split(".");
         const value = Number(text);
         if (!group || !field || !Number.isFinite(value)) {
-          await ctx.reply("❌ Нужно число. Попробуй ещё раз или /cancel.");
+          await ctx.reply(t(lang, "adm_err_number"));
           return true;
         }
         await saveGameOverrides(env, { ...ov, [group]: { ...(ov[group] || {}), [field]: value } });
         await showBalance(ctx);
       }
     } else {
-      await ctx.reply("⚠️ Неизвестный сценарий ввода.");
+      await ctx.reply(t(lang, "adm_err_unknown_input"));
     }
     await clearFlow(env, ctx.from!.id);
     return true;
   } catch (e) {
     console.error("admin input", e);
-    await ctx.reply("⚠️ Не удалось применить значение.");
+    await ctx.reply(t(lang, "adm_err_apply"));
     await clearFlow(env, ctx.from!.id);
     return true;
   }
