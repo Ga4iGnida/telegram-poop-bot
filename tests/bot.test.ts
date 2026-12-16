@@ -108,6 +108,20 @@ describe("bot webhook", () => {
     expect(String(tgCalls.find((c) => c.method === "sendMessage")?.body.text)).toContain("Лиза проспала пару");
   });
 
+  it("summarizes the recent chat from /sum", async () => {
+    const aiEnv = createTestEnv({
+      AI: { run: async () => ({ choices: [{ message: { content: "Обсуждали учёбу и шутили про пары." } }] }) } as any,
+    });
+    const insert = aiEnv.__db.prepare(
+      "INSERT INTO messages (chat_id, message_id, user_id, username, text, role) VALUES (42, ?, 7, 'user', ?, 'user')",
+    );
+    for (let i = 1; i <= 12; i += 1) insert.run(i, `сообщение ${i}`);
+
+    await send(aiEnv, update("/sum"));
+
+    expect(String(tgCalls.find((c) => c.method === "sendMessage")?.body.text)).toContain("Обсуждали учёбу");
+  });
+
   it("turns AI off for the chat from /ai", async () => {
     const adminEnv = createTestEnv({ ADMIN_ID: "42" });
 

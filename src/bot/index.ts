@@ -7,7 +7,7 @@ import { getJsonSetting, isAdmin, setJsonSetting } from "../db/settings";
 import {
   addProfileSticker, clearProfileStickers, createTargetProfile, deleteTargetProfile,
   getAllTargetProfiles, getChatMemberCandidates,
-  getLastChatForUser, getTargetProfile, getUserMessages, markDmReachable,
+  getLastChatForUser, getRecentChatContext, getTargetProfile, getUserMessages, markDmReachable,
   normalizeUsername, PRESET_LIZA, PRESET_TANYA, removeChatMember, saveMessage,
   setProfileTriggers, toggleProfileAutoPoop, upsertChatMember, type TargetProfile,
 } from "../db/targets";
@@ -26,7 +26,7 @@ import { MAX_PENDING_PER_CHAT, createScheduledTask, deleteScheduledTask, listSch
 import { formatDelay, parseDelay } from "../lib/time";
 import { findChatPerson, getChatPeople, getPersonNotes, setPersonNote } from "../db/people";
 import { answerWithAi } from "../ai/brain";
-import { compactChatMemory } from "../ai/memory";
+import { compactChatMemory, digestMessages } from "../ai/memory";
 import { deleteChatMemory, getChatMemory } from "../db/memory";
 import { transcribeTelegramAudio } from "../ai/transcribe";
 import { describeTelegramPhoto } from "../ai/vision";
@@ -41,6 +41,7 @@ export type BotCtx = Context & { env: Env; runtimeCtx: ExecutionContext };
 const bots = new Map<string, Bot<BotCtx>>();
 let botFetchOverride: typeof fetch | null = null;
 const everyoneCooldown = new Map<number, number>();
+const sumCooldown = new Map<number, number>();
 // Per-D1-instance cache: a single global one leaked profiles between environments.
 let targetCacheGen = 0;
 const targetCache = new WeakMap<object, { at: number; gen: number; map: Record<string, TargetProfile> }>();
@@ -425,6 +426,7 @@ function configure(bot: Bot<BotCtx>): void {
       "🤖 /ai on|off — включить/выключить ИИ в чате (владелец)\n" +
       "🎭 /style текст — характер ответов ИИ (владелец)\n" +
       "🧠 /memory — что бот помнит о чате (владелец)\n" +
+      "📝 /sum [N] — сводка последних N сообщений\n" +
       "💩 Реакции и стикеры — в личке у владельца\n" +
       "📣 /everyone — тегнуть всех (админы группы)";
     await ctx.reply(text, { reply_markup: (await isAdmin(ctx.env, ctx.from!.id)) ? rootKeyboard() : undefined });
@@ -604,6 +606,24 @@ function configure(bot: Bot<BotCtx>): void {
     await ctx.reply(
       `🧠 <b>Память чата</b> (сжато до сообщения ${mem.coveredMessageId}):\n\n${escapeHtml(mem.summary.slice(0, 3500))}`,
     );
+  });
+
+  bot.command("sum", async (ctx) => {
+    const chatId = ctx.chat.id;
+    const now = Date.now();
+    if ((sumCooldown.get(chatId) ?? 0) > now) {
+      await ctx.reply("⏳ Сводка уже была недавно, подожди минуту.");
+      return;
+    }
+    const n = safeInt((ctx.message?.text || "").split(/\s+/)[1], 20, 500, 100);
+    const rows = await getRecentChatContext(ctx.env, chatId, n, 20000);
+    if (rows.length < 5) {
+      await ctx.reply("📭 Мало сообщений для сводки.");
+      return;
+    }
+    sumCooldown.set(chatId, now + 60_000);
+    const digest = await withTyping(ctx, digestMessages(ctx.env, rows));
+    await ctx.reply(digest ? `📝 <b>Сводка последних ${rows.length} сообщений</b>\n\n${escapeHtml(digest)}` : "❌ Не получилось собрать сводку, попробуй позже.");
   });
 
   async function updateAiConfig(ctx: BotCtx, patch: Record<string, unknown>): Promise<void> {
