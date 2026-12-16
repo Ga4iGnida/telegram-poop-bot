@@ -16,7 +16,10 @@ const RECENT_MESSAGES = 500;
 const HISTORY_CHARS = 48000;
 const MAX_POINTS = 999999;
 const COOLDOWN_MS = 3000;
-const lastCallAt = new Map<number, number>();
+/** Sliding-window cap per chat: keeps a spammy chat from burning the AI quota. */
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX_CALLS = 8;
+const callTimes = new Map<number, number[]>();
 const lastQuotaNoticeAt = new Map<number, number>();
 let aiUnavailableUntil = 0;
 let dailyQuotaUntil = 0;
@@ -413,9 +416,12 @@ export async function answerWithAi(env: Env, req: AiRequest): Promise<string | n
     return NSFW_JOKES[Math.floor(Math.random() * NSFW_JOKES.length)] ?? NSFW_JOKES[0]!;
   }
   const now = Date.now();
-  if (now - (lastCallAt.get(req.chatId) ?? 0) < COOLDOWN_MS) return null;
-  if (lastCallAt.size > 500) lastCallAt.clear();
-  lastCallAt.set(req.chatId, now);
+  const recent = (callTimes.get(req.chatId) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
+  if (recent.length >= RATE_MAX_CALLS) return null;
+  if (now - (recent[recent.length - 1] ?? 0) < COOLDOWN_MS) return null;
+  recent.push(now);
+  callTimes.set(req.chatId, recent);
+  if (callTimes.size > 500) callTimes.clear();
 
   // Context is best-effort: a throttled D1 should degrade the answer, not kill it.
   const [historyRows, memory] = await Promise.all([

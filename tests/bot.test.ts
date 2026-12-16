@@ -47,6 +47,20 @@ function update(text: string, from: any = { id: 42, is_bot: false, first_name: "
   };
 }
 
+function callbackUpdate(data: string, from: any = { id: 42, is_bot: false, first_name: "Test", username: "user" }): any {
+  updateSeq += 1;
+  return {
+    update_id: updateSeq,
+    callback_query: {
+      id: `cb-${updateSeq}`,
+      from,
+      chat_instance: "test",
+      data,
+      message: { message_id: 2, date: Math.floor(Date.now() / 1000), chat: { id: 42, type: "private" } },
+    },
+  };
+}
+
 async function send(env: TestEnv, upd: any): Promise<void> {
   const req = new Request("https://example.test/telegram/webhook", {
     method: "POST",
@@ -163,6 +177,34 @@ describe("bot webhook", () => {
     await (mod.default as any).queue(batch, env, ctx);
 
     expect(acked).toEqual([upd.update_id]);
+  });
+
+  it("opens the settings keyboard from /settings", async () => {
+    const adminEnv = createTestEnv({ ADMIN_ID: "42" });
+
+    await send(adminEnv, update("/settings"));
+
+    const buttons = (tgCalls.find((c) => c.method === "sendMessage")?.body?.reply_markup?.inline_keyboard || []).flat();
+    expect(buttons.map((b: any) => b.callback_data)).toContain("set:ai:off");
+  });
+
+  it("toggles AI from the settings button", async () => {
+    const adminEnv = createTestEnv({ ADMIN_ID: "42" });
+
+    await send(adminEnv, callbackUpdate("set:ai:off"));
+
+    const row = adminEnv.__db.prepare("SELECT value FROM settings WHERE key = ?").get("ai_cfg:42") as { value: string };
+    expect(JSON.parse(row.value).off).toBe(true);
+  });
+
+  it("saves the AI style sent after the settings button", async () => {
+    const adminEnv = createTestEnv({ ADMIN_ID: "42" });
+
+    await send(adminEnv, callbackUpdate("set:style"));
+    await send(adminEnv, update("отвечай дерзко и коротко"));
+
+    const row = adminEnv.__db.prepare("SELECT value FROM settings WHERE key = ?").get("ai_cfg:42") as { value: string };
+    expect(JSON.parse(row.value).style).toBe("отвечай дерзко и коротко");
   });
 
   it("turns AI off for the chat from /ai", async () => {

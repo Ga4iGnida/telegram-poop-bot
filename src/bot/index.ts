@@ -364,6 +364,15 @@ function configure(bot: Bot<BotCtx>): void {
       await clearFlow(ctx.env, ctx.from!.id);
       return true;
     }
+    if (flow.state === "ai_style") {
+      const chatId = Number(flow.data.chatId) || ctx.chat!.id;
+      const key = `ai_cfg:${chatId}`;
+      const cfg = await getJsonSetting<{ off?: boolean; style?: string }>(ctx.env, key, {});
+      await setJsonSetting(ctx.env, key, { ...cfg, style: text.slice(0, 300) });
+      await ctx.reply("🎭 Характер ответов обновлён.");
+      await clearFlow(ctx.env, ctx.from!.id);
+      return true;
+    }
     return false;
   }
 
@@ -424,6 +433,7 @@ function configure(bot: Bot<BotCtx>): void {
       "⏰ /remind 10m текст — напоминание\n" +
       "🧠 /who — кто есть кто (владелец)\n" +
       "🤖 /ai on|off — включить/выключить ИИ в чате (владелец)\n" +
+      "⚙️ /settings — ИИ и память кнопками (владелец)\n" +
       "🎭 /style текст — характер ответов ИИ (владелец)\n" +
       "🧠 /memory — что бот помнит о чате (владелец)\n" +
       "📝 /sum [N] — сводка последних N сообщений\n" +
@@ -656,6 +666,77 @@ function configure(bot: Bot<BotCtx>): void {
     await ctx.reply(style ? "🎭 Характер ответов обновлён." : "🎭 Характер ответов сброшен.");
   });
 
+  /** Current AI/memory settings for the chat, rendered as text plus buttons. */
+  async function renderSettings(ctx: BotCtx, edit = false): Promise<void> {
+    const chatId = ctx.chat!.id;
+    const cfg = await getJsonSetting<{ off?: boolean; style?: string }>(ctx.env, `ai_cfg:${chatId}`, {});
+    const mem = await getChatMemory(ctx.env, chatId);
+    const text =
+      "⚙️ <b>Настройки чата</b>\n\n" +
+      `🤖 ИИ: <b>${cfg.off ? "выключен" : "включён"}</b>\n` +
+      `🎭 Характер: ${cfg.style ? escapeHtml(cfg.style) : "стандартный"}\n` +
+      `🧠 Память: ${mem ? `сводка до сообщения ${mem.coveredMessageId}` : "пусто"}`;
+    const kb = new InlineKeyboard()
+      .text(cfg.off ? "🤖 Включить ИИ" : "🤖 Выключить ИИ", cfg.off ? "set:ai:on" : "set:ai:off")
+      .row()
+      .text("🎭 Сменить характер", "set:style")
+      .row()
+      .text("🧠 Показать память", "set:mem:show")
+      .text("🧹 Очистить", "set:mem:clear");
+    if (edit) await editOrSend(ctx, text, kb);
+    else await ctx.reply(text, { reply_markup: kb });
+  }
+
+  async function handleSettingsCallback(ctx: BotCtx, data: string): Promise<void> {
+    const chatId = ctx.chat!.id;
+    const key = `ai_cfg:${chatId}`;
+    if (data === "set:ai:on" || data === "set:ai:off") {
+      const cfg = await getJsonSetting<{ off?: boolean; style?: string }>(ctx.env, key, {});
+      await setJsonSetting(ctx.env, key, { ...cfg, off: data === "set:ai:off" });
+      await ctx.answerCallbackQuery({ text: data === "set:ai:off" ? "ИИ выключен" : "ИИ включён" }).catch(() => undefined);
+      await renderSettings(ctx, true);
+      return;
+    }
+    if (data === "set:style") {
+      await setFlow(ctx.env, ctx.from!.id, "ai_style", { chatId });
+      await ctx.answerCallbackQuery().catch(() => undefined);
+      await ctx.reply("🎭 Пришли новый характер ответов одним сообщением (до 300 символов). /cancel — отмена.");
+      return;
+    }
+    if (data === "set:mem:show") {
+      const mem = await getChatMemory(ctx.env, chatId);
+      await ctx.answerCallbackQuery().catch(() => undefined);
+      await editOrSend(
+        ctx,
+        mem ? `🧠 <b>Память чата</b>\n\n${escapeHtml(mem.summary.slice(0, 3500))}` : "🧠 Память этого чата пуста.",
+        new InlineKeyboard().text("⬅️ Назад", "set:home"),
+      );
+      return;
+    }
+    if (data === "set:mem:clear") {
+      await ctx.answerCallbackQuery().catch(() => undefined);
+      await editOrSend(
+        ctx,
+        "🧹 Удалить сводку памяти этого чата?",
+        new InlineKeyboard().text("Да, очистить", "set:mem:clear_ok").text("Отмена", "set:home"),
+      );
+      return;
+    }
+    if (data === "set:mem:clear_ok") {
+      const removed = await deleteChatMemory(ctx.env, chatId);
+      await ctx.answerCallbackQuery({ text: removed ? "Сводка удалена" : "Память и так пуста" }).catch(() => undefined);
+      await renderSettings(ctx, true);
+      return;
+    }
+    await ctx.answerCallbackQuery().catch(() => undefined);
+    await renderSettings(ctx, true);
+  }
+
+  bot.command("settings", async (ctx) => {
+    if (!(await requireAdmin(ctx))) return;
+    await renderSettings(ctx);
+  });
+
   bot.hears(["ℹ️ Помощь", "Помощь", "help"], async (ctx) => {
     await ctx.reply("ℹ️ <b>Помощь</b>\n\n🎮 /game — игра\n🏆 /top — рейтинг\n📣 /everyone — тегнуть всех");
   });
@@ -849,6 +930,11 @@ function configure(bot: Bot<BotCtx>): void {
       if (!(await isAdmin(ctx.env, ctx.from!.id))) { await ctx.answerCallbackQuery({ text: "⛔ Доступ запрещён", show_alert: true }); return; }
       await handleAdminCallback(ctx, data);
       await ctx.answerCallbackQuery().catch(() => undefined);
+      return;
+    }
+    if (data.startsWith("set:")) {
+      if (!(await isAdmin(ctx.env, ctx.from!.id))) { await ctx.answerCallbackQuery({ text: "⛔ Доступ запрещён", show_alert: true }); return; }
+      await handleSettingsCallback(ctx, data);
       return;
     }
     if (!data.startsWith("game_leaderboard") && !(await isAdmin(ctx.env, ctx.from!.id))) {
