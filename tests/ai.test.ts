@@ -194,6 +194,15 @@ describe("AI answers and action authorization", () => {
     expect(aiRun).toHaveBeenCalledTimes(2);
   });
 
+  it("drops the trailing «бля» tic from a reply", async () => {
+    await setup(json({ reply: "Норм, брат, бля.", action: null }));
+
+    await send(mention("@test_bot как жизнь?"));
+
+    const reply = tgCalls.find((c) => c.method === "sendMessage");
+    expect(String(reply?.body.text)).toBe("Норм, брат");
+  });
+
   it("strips the repeated dog signature from the reply and prompt", async () => {
     await setup(json({ reply: "Норм, брат, а я твой верный пёс", action: null }));
 
