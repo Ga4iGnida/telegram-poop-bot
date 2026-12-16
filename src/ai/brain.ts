@@ -279,6 +279,9 @@ async function askModel(env: Env, messages: Array<{ role: string; content: strin
         // gpt-oss counts reasoning tokens toward max_tokens; leave room for the JSON reply.
         max_tokens: 800,
         temperature: 0.6,
+        // Measured on the real prompt size: low reasoning cuts the latency nearly
+        // in half and the persona prompt already carries the style.
+        reasoning_effort: "low",
       })) as unknown as AiResponse;
       if (aiResponseText(res) != null) return res;
       console.error("ai: Workers AI returned an empty response");

@@ -226,6 +226,14 @@ describe("AI answers and action authorization", () => {
     expect(fallbackCalls.length).toBe(2);
   });
 
+  it("asks gpt-oss for low reasoning effort to keep replies fast", async () => {
+    await setup(json({ reply: "ок", action: null }));
+
+    await send(mention("@test_bot как жизнь?"));
+
+    expect(aiRun.mock.calls[0][1].reasoning_effort).toBe("low");
+  });
+
   it("strips the repeated dog signature from the reply and prompt", async () => {
     await setup(json({ reply: "Норм, брат, а я твой верный пёс", action: null }));
 
