@@ -3,7 +3,9 @@ import { readFileSync, existsSync } from "node:fs";
 
 function loadDevVars() {
   if (!existsSync(".dev.vars")) return;
-  for (const line of readFileSync(".dev.vars", "utf8").split(/\r?\n/)) {
+  // .dev.vars may start with a UTF-8 BOM; without stripping it the first key is missed.
+  const raw = readFileSync(".dev.vars", "utf8").replace(/^\uFEFF/, "");
+  for (const line of raw.split(/\r?\n/)) {
     const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
     if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
   }

@@ -67,6 +67,17 @@ describe("bot webhook", () => {
     vi.unstubAllGlobals();
   });
 
+  it("refuses to post the personal data export in a group", async () => {
+    await send(env, update(
+      "/mydata",
+      { id: 42, is_bot: false, first_name: "Test", username: "user" },
+      { id: -100777, type: "supergroup", title: "Друзья" },
+    ));
+
+    expect(tgCalls.some((c) => c.method === "sendDocument")).toBe(false);
+    expect(String(tgCalls.find((c) => c.method === "sendMessage")?.body.text)).toContain("личку");
+  });
+
   it("treats a numeric reminder text as text, not as a chat id", async () => {
     await send(env, update("/remind 1h 12345 рублей на дорогу"));
 

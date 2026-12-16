@@ -399,6 +399,11 @@ function configure(bot: Bot<BotCtx>): void {
   });
 
   bot.command("mydata", async (ctx) => {
+    // The export contains this user's messages from every chat: never post it in a group.
+    if (ctx.chat.type !== "private") {
+      await ctx.reply("📦 Экспорт придёт только в личку: напиши /mydata в личном чате с ботом.");
+      return;
+    }
     const userId = ctx.from!.id;
     const data = await exportBotUser(ctx.env, userId);
     const bytes = new TextEncoder().encode(JSON.stringify(data, null, 2));
@@ -1101,6 +1106,10 @@ export async function handleWebhook(req: Request, env: Env, ctx: ExecutionContex
   if (!secret) return new Response("webhook secret not configured", { status: 500 });
   if (!timingSafeEqual(req.headers.get("x-telegram-bot-api-secret-token") ?? "", secret)) {
     return new Response("forbidden", { status: 403 });
+  }
+  // Telegram updates are small; the endpoint is public, so cap the body before parsing it.
+  if (Number(req.headers.get("content-length") || 0) > 1_000_000) {
+    return new Response("payload too large", { status: 413 });
   }
   let update: any;
   try {
