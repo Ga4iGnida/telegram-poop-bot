@@ -65,6 +65,25 @@ const RU = {
   ai_on_reply: "🤖 ИИ в этом чате включён.",
   ai_off_reply: "🤖 ИИ в этом чате выключен.",
   style_reset: "🎭 Характер ответов сброшен.",
+  remind_usage:
+    "⏰ <b>Напоминания</b>\n\n" +
+    "<code>/remind 10m текст</code> — через 10 минут\n" +
+    "<code>/remind 2h30m текст</code> — через 2ч 30м\n" +
+    "<code>/remind 1d текст</code> — через день\n" +
+    "Для владельца: <code>/remind 1h @channel текст</code> — постинг в другой чат\n\n" +
+    "<code>/remind list</code> — список\n" +
+    "<code>/remind del 5</code> — удалить",
+  remind_empty: "📭 Активных напоминаний нет.",
+  remind_list: "⏰ <b>Напоминания</b>\n\n{lines}\n\nУдалить: <code>/remind del id</code>",
+  remind_line: "#{id} через {when}{where}: {text}",
+  remind_deleted: "🗑 Напоминание #{id} удалено.",
+  remind_not_found: "❌ Не нашёл такое напоминание.",
+  remind_owner_only: "🚫 Планировать в другой чат может только владелец.",
+  remind_limit: "❌ Слишком много активных напоминаний в этом чате (лимит {n}).",
+  remind_saved: "⏰ Запомнил: через {when}{where}.",
+  who_owner_only: "🚫 Только владельцу.",
+  who_empty: "Пока никого не знаю — пусть кто-нибудь напишет.",
+  who_title: "🧠 <b>Кто есть кто</b>\n\n{lines}\n\n<code>/who @user заметка</code> — записать\nРеплай на сообщение + <code>/who заметка</code> — записать автору",
 };
 
 export type StringKey = keyof typeof RU;
@@ -128,6 +147,25 @@ const EN: Record<StringKey, string> = {
   ai_on_reply: "🤖 AI is enabled in this chat.",
   ai_off_reply: "🤖 AI is disabled in this chat.",
   style_reset: "🎭 Reply style reset.",
+  remind_usage:
+    "⏰ <b>Reminders</b>\n\n" +
+    "<code>/remind 10m text</code> — in 10 minutes\n" +
+    "<code>/remind 2h30m text</code> — in 2h 30m\n" +
+    "<code>/remind 1d text</code> — in a day\n" +
+    "Owner only: <code>/remind 1h @channel text</code> — post to another chat\n\n" +
+    "<code>/remind list</code> — list\n" +
+    "<code>/remind del 5</code> — delete",
+  remind_empty: "📭 No active reminders.",
+  remind_list: "⏰ <b>Reminders</b>\n\n{lines}\n\nDelete: <code>/remind del id</code>",
+  remind_line: "#{id} in {when}{where}: {text}",
+  remind_deleted: "🗑 Reminder #{id} deleted.",
+  remind_not_found: "❌ No such reminder.",
+  remind_owner_only: "🚫 Only the owner can schedule into another chat.",
+  remind_limit: "❌ Too many active reminders in this chat (limit {n}).",
+  remind_saved: "⏰ Got it: in {when}{where}.",
+  who_owner_only: "🚫 Owner only.",
+  who_empty: "I don't know anyone yet — let someone write first.",
+  who_title: "🧠 <b>Who is who</b>\n\n{lines}\n\n<code>/who @user note</code> — save\nReply to a message + <code>/who note</code> — save for its author",
 };
 
 const STRINGS: Record<Lang, Record<StringKey, string>> = { ru: RU, en: EN };

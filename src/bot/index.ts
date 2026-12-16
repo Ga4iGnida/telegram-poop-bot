@@ -80,6 +80,18 @@ function mentionsWord(text: string, word: string): boolean {
   return false;
 }
 
+/** Names friends actually use for the bot, beyond its Telegram display name. */
+export const BOT_ALIASES = ["Гачигнида"];
+
+/** Whether a message text addresses the bot by alias, display name or @username. */
+export function addressedByText(text: string, me: { first_name: string; username?: string }): boolean {
+  return (
+    BOT_ALIASES.some((alias) => mentionsWord(text, alias)) ||
+    mentionsWord(text, me.first_name) ||
+    (!!me.username && new RegExp(`@${me.username}\\b`, "i").test(text))
+  );
+}
+
 /** Placeholder for a replied-to message that has no text, so the model still knows what it was. */
 function mediaLabel(msg: { sticker?: unknown; photo?: unknown[]; animation?: unknown; video?: unknown; video_note?: unknown; voice?: unknown; document?: unknown }): string {
   if (msg.sticker) return "[стикер]";
@@ -471,51 +483,48 @@ function configure(bot: Bot<BotCtx>): void {
     );
   });
 
-  const REMIND_USAGE =
-    "⏰ <b>Напоминания</b>\n\n" +
-    "<code>/remind 10m текст</code> — через 10 минут\n" +
-    "<code>/remind 2h30m текст</code> — через 2ч 30м\n" +
-    "<code>/remind 1d текст</code> — через день\n" +
-    "Для владельца: <code>/remind 1h @channel текст</code> — постинг в другой чат\n\n" +
-    "<code>/remind list</code> — список\n" +
-    "<code>/remind del 5</code> — удалить";
-
   bot.command("remind", async (ctx) => {
     const raw = (ctx.message?.text || "").replace(/^\/remind(@\w+)?/i, "").trim();
     const [arg, ...restTokens] = raw.split(/\s+/);
     const chatId = ctx.chat!.id;
     const uid = ctx.from!.id;
+    const lang = await chatLang(ctx.env, chatId);
 
     if (!arg) {
-      await ctx.reply(REMIND_USAGE);
+      await ctx.reply(t(lang, "remind_usage"));
       return;
     }
 
     if (arg.toLowerCase() === "list") {
       const tasks = await listScheduledTasks(ctx.env, uid);
       if (!tasks.length) {
-        await ctx.reply("📭 Активных напоминаний нет.");
+        await ctx.reply(t(lang, "remind_empty"));
         return;
       }
       const now = nowSec();
-      const lines = tasks.map((t) => {
-        const where = t.chat_id === chatId ? "" : ` → <code>${t.chat_id}</code>`;
-        return `#${t.id} через ${formatDelay(Math.max(1, t.run_at - now))}${where}: ${escapeHtml(t.text.slice(0, 60))}`;
+      const lines = tasks.map((tk) => {
+        const where = tk.chat_id === chatId ? "" : ` → <code>${tk.chat_id}</code>`;
+        return t(lang, "remind_line", {
+          id: tk.id,
+          when: formatDelay(Math.max(1, tk.run_at - now)),
+          where,
+          text: escapeHtml(tk.text.slice(0, 60)),
+        });
       });
-      await ctx.reply(`⏰ <b>Напоминания</b>\n\n${lines.join("\n")}\n\nУдалить: <code>/remind del id</code>`);
+      await ctx.reply(t(lang, "remind_list", { lines: lines.join("\n") }));
       return;
     }
 
     if (arg.toLowerCase() === "del") {
       const id = Number(restTokens[0] || 0);
       const ok = Number.isInteger(id) && id > 0 && (await deleteScheduledTask(ctx.env, id, uid));
-      await ctx.reply(ok ? `🗑 Напоминание #${id} удалено.` : "❌ Не нашёл такое напоминание.");
+      await ctx.reply(ok ? t(lang, "remind_deleted", { id }) : t(lang, "remind_not_found"));
       return;
     }
 
     const delay = parseDelay(arg);
     if (!delay || delay < 60 || delay > 30 * 86400) {
-      await ctx.reply(REMIND_USAGE);
+      await ctx.reply(t(lang, "remind_usage"));
       return;
     }
 
@@ -526,14 +535,14 @@ function configure(bot: Bot<BotCtx>): void {
     const explicit = text.match(/^(@[A-Za-z0-9_]{4,}|-\d{5,})\s+([\s\S]+)$/);
     if (explicit) {
       if (!(await isAdmin(ctx.env, uid))) {
-        await ctx.reply("🚫 Планировать в другой чат может только владелец.");
+        await ctx.reply(t(lang, "remind_owner_only"));
         return;
       }
       to = explicit[1].startsWith("@") ? explicit[1] : Number(explicit[1]);
       text = explicit[2].trim();
     }
     if (!text) {
-      await ctx.reply(REMIND_USAGE);
+      await ctx.reply(t(lang, "remind_usage"));
       return;
     }
 
@@ -545,24 +554,25 @@ function configure(bot: Bot<BotCtx>): void {
       createdBy: uid,
     });
     if (!created) {
-      await ctx.reply(`❌ Слишком много активных напоминаний в этом чате (лимит ${MAX_PENDING_PER_CHAT}).`);
+      await ctx.reply(t(lang, "remind_limit", { n: MAX_PENDING_PER_CHAT }));
       return;
     }
-    await ctx.reply(`⏰ Запомнил: через ${formatDelay(delay)}${to === chatId ? "" : ` в <code>${to}</code>`}.`);
+    await ctx.reply(t(lang, "remind_saved", { when: formatDelay(delay), where: to === chatId ? "" : ` в <code>${to}</code>` }));
   });
 
   bot.command("who", async (ctx) => {
     if (!(await isAdmin(ctx.env, ctx.from!.id))) {
-      await ctx.reply("🚫 Только владельцу.");
+      await ctx.reply(t(await chatLang(ctx.env, ctx.chat.id), "who_owner_only"));
       return;
     }
     const chatId = ctx.chat!.id;
+    const lang = await chatLang(ctx.env, chatId);
     const raw = (ctx.message?.text || "").replace(/^\/who(@\w+)?/i, "").trim();
 
     if (!raw) {
       const [people, notes] = await Promise.all([getChatPeople(ctx.env, chatId, 20), getPersonNotes(ctx.env, chatId)]);
       if (!people.length) {
-        await ctx.reply("Пока никого не знаю — пусть кто-нибудь напишет.");
+        await ctx.reply(t(lang, "who_empty"));
         return;
       }
       const lines = people.map((p) => {
@@ -571,10 +581,7 @@ function configure(bot: Bot<BotCtx>): void {
         const note = notes.get(Number(p.user_id));
         return `- ${name}${handle}${note ? `: ${escapeHtml(note)}` : ""}`;
       });
-      await ctx.reply(
-        `🧠 <b>Кто есть кто</b>\n\n${lines.join("\n")}\n\n` +
-          "<code>/who @user заметка</code> — записать\nРеплай на сообщение + <code>/who заметка</code> — записать автору",
-      );
+      await ctx.reply(t(lang, "who_title", { lines: lines.join("\n") }));
       return;
     }
 
@@ -1080,7 +1087,7 @@ function configure(bot: Bot<BotCtx>): void {
     const me = ctx.me;
     const isPrivate = msg.chat.type === "private";
     // Friends call the bot by name, not only with @username.
-    const mentioned = mentionsWord(text, me.first_name) || (!!me.username && new RegExp(`@${me.username}\\b`, "i").test(text));
+    const mentioned = addressedByText(text, me);
     const repliedToBot = msg.reply_to_message?.from?.id === me.id;
     if (!isPrivate && !mentioned && !repliedToBot) return false;
     const clean = me.username ? text.replace(new RegExp(`@${me.username}\\b`, "gi"), "").trim() : text;
@@ -1168,7 +1175,7 @@ function configure(bot: Bot<BotCtx>): void {
       const addressed =
         msg.chat.type === "private" ||
         msg.reply_to_message?.from?.id === ctx.me.id ||
-        (!!logged && (mentionsWord(logged, ctx.me.first_name) || (!!ctx.me.username && new RegExp(`@${ctx.me.username}\\b`, "i").test(logged))));
+        (!!logged && addressedByText(logged, ctx.me));
       if (addressed) {
         const description = await describeTelegramPhoto(ctx.env, photo.file_id);
         if (description) logged = `[фото] ${description}${logged ? `\n${logged}` : ""}`;

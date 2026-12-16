@@ -3,6 +3,7 @@ import { createTestEnv, type TestEnv } from "./helpers/d1";
 import { createTargetProfile, toggleProfileAutoPoop, upsertChatMember } from "../src/db/targets";
 import { submitGameRun } from "../src/db/scores";
 import { leaderboardText } from "../src/bot/format";
+import { addressedByText } from "../src/bot";
 import { recordAiLatency } from "../src/ai/stats";
 
 let handleWebhook: typeof import("../src/bot").handleWebhook;
@@ -85,6 +86,17 @@ describe("bot webhook", () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("addresses the bot by its nickname, display name or username", () => {
+    const me = { first_name: "Ботя-Лизара", username: "Ga4iGnida_bot" };
+    expect(addressedByText("Гачигнида, ты тут?", me)).toBe(true);
+    expect(addressedByText("гачигнида как дела", me)).toBe(true);
+    expect(addressedByText("@Ga4iGnida_bot привет", me)).toBe(true);
+    expect(addressedByText("Ботя-Лизара, привет", me)).toBe(true);
+    // «Лиза» is also a game character, so it must not call the bot.
+    expect(addressedByText("Лиза пришла", me)).toBe(false);
+    expect(addressedByText("просто болтаем", me)).toBe(false);
   });
 
   it("refuses to post the personal data export in a group", async () => {
