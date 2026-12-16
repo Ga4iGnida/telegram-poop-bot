@@ -44,5 +44,19 @@
         "dead_letter_queue": "poop-bot-updates-dlq"
       }
     ]
-  }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CHAT_BATCHER",
+        "class_name": "ChatBatcher"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["ChatBatcher"]
+    }
+  ]
 }

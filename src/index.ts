@@ -1,12 +1,15 @@
 import type { Env } from "./env";
 import { json, redirect, text } from "./lib/http";
 import { handleWebhook, processUpdate } from "./bot";
+import { ChatBatcher } from "./objects/chat_batcher";
 import { runScheduledTasks } from "./cron";
 import { compactDueChats } from "./ai/memory";
 
 function gameUrl(env: Env): string {
   return (env.GAME_URL || "").trim().replace(/\/+$/, "");
 }
+
+export { ChatBatcher };
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {

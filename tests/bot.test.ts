@@ -156,6 +156,29 @@ describe("bot webhook", () => {
     expect(tgCalls.some((c) => c.method === "sendMessage")).toBe(false);
   });
 
+  it("buffers chat messages in the per-chat batcher", async () => {
+    const buffered: any[] = [];
+    const batcherEnv = createTestEnv({
+      UPDATE_QUEUE: { send: async () => undefined } as any,
+      CHAT_BATCHER: {
+        idFromName: (name: string) => name,
+        get: () => ({
+          fetch: async (_url: string, init: any) => {
+            buffered.push(JSON.parse(init.body));
+            return new Response("ok");
+          },
+        }),
+      } as any,
+    });
+    const upd = update("/help");
+
+    await send(batcherEnv, upd);
+
+    expect(buffered).toHaveLength(1);
+    expect(buffered[0].update_id).toBe(upd.update_id);
+    expect(tgCalls.some((c) => c.method === "sendMessage")).toBe(false);
+  });
+
   it("handles a redelivered update only once", async () => {
     const upd = update("/help");
 

@@ -36,4 +36,6 @@ export interface Env {
 
   /** When bound, the webhook enqueues updates and the queue consumer handles them. */
   UPDATE_QUEUE?: Queue;
+  /** Per-chat debounce buffer in front of the queue (see src/objects/chat_batcher.ts). */
+  CHAT_BATCHER?: DurableObjectNamespace;
 }
