@@ -7,6 +7,22 @@ import { aiResponseText } from "./response";
 
 const compacting = new Set<number>();
 const SUMMARY_TIMEOUT_MS = 45_000;
+/** The prompt asks for 80–150 words; anything this short means the model ignored it. */
+const MIN_MEMORY_WORDS = 25;
+const MAX_MEMORY_CHARS = 5000;
+
+/**
+ * A tiny summary must never erase what the chat already knew: keep the previous
+ * memory and append the new text, capped to the newest MAX_MEMORY_CHARS.
+ */
+export function keepMemory(previous: string, summary: string): string | null {
+  const next = summary.trim();
+  if (!next) return null;
+  const words = next.split(/\s+/).filter(Boolean).length;
+  if (words >= MIN_MEMORY_WORDS) return next.slice(0, MAX_MEMORY_CHARS);
+  if (!previous.trim()) return null;
+  return `${previous.trim()}\n${next}`.slice(-MAX_MEMORY_CHARS);
+}
 
 function label(row: ChatMessageRow): string {
   if (row.role === "assistant") return "Бот";
@@ -103,7 +119,9 @@ export async function compactChatMemory(env: Env, chatId: number): Promise<void>
     if (!batch) return;
     const summary = await summarize(env, memory?.summary ?? "", batch.messages);
     if (!summary) return;
-    await saveChatMemory(env, chatId, summary, batch.lastMessageId);
+    const kept = keepMemory(memory?.summary ?? "", summary);
+    if (!kept) return;
+    await saveChatMemory(env, chatId, kept, batch.lastMessageId);
   } catch (err) {
     console.error("ai: memory compaction failed", err);
   } finally {

@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { compactChatMemory, compactDueChats } from "../src/ai/memory";
+import { compactChatMemory, compactDueChats, keepMemory } from "../src/ai/memory";
 import { createTestEnv, queryTestDb, type TestEnv } from "./helpers/d1";
 import { saveMessage } from "../src/db/targets";
+
+const GOOD_SUMMARY =
+  "Память: участники обсуждали пары и учёбу, Лиза проспала пару, Таня её подъебнула, " +
+  "Кирилл спорил с Русланом, договорились встретиться в субботу, шутили про вебкам и стажёров, " +
+  "обещали не забывать старую память.";
 
 describe("AI chat memory compaction", () => {
   afterEach(() => {
@@ -20,7 +25,7 @@ describe("AI chat memory compaction", () => {
     vi.stubGlobal("fetch", vi.fn(async (input: any, init?: RequestInit) => {
       calls.push({ url: String(input), body: JSON.parse(String(init?.body || "{}")) });
       return new Response(JSON.stringify({
-        choices: [{ message: { content: "Память: участники обсуждали сообщения 1–100." } }],
+        choices: [{ message: { content: GOOD_SUMMARY } }],
       }), {
         status: 200,
         headers: { "content-type": "application/json" },
@@ -34,7 +39,7 @@ describe("AI chat memory compaction", () => {
     expect(String(calls[0].body.messages[1].content)).toContain("сообщение 1");
     expect(String(calls[0].body.messages[1].content)).not.toContain("сообщение 400");
     expect(queryTestDb(env, "SELECT summary FROM ai_chat_memory WHERE chat_id = 42")[0]).toMatchObject({
-      summary: "Память: участники обсуждали сообщения 1–100.",
+      summary: GOOD_SUMMARY,
     });
     expect(queryTestDb<{ covered_message_id: number }>(
       env,
@@ -43,7 +48,7 @@ describe("AI chat memory compaction", () => {
   });
 
   it("summarizes with Workers AI when the binding exists", async () => {
-    const aiRun = vi.fn(async () => ({ response: "Память: чат про пары." }));
+    const aiRun = vi.fn(async () => ({ response: GOOD_SUMMARY }));
     const env: TestEnv = createTestEnv({ AI: { run: aiRun } as any });
     for (let i = 1; i <= 600; i += 1) {
       await saveMessage(env, 42, i, 7, "user", `сообщение ${i}`, "User");
@@ -56,12 +61,38 @@ describe("AI chat memory compaction", () => {
     expect(aiRun).toHaveBeenCalledTimes(1);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(queryTestDb(env, "SELECT summary FROM ai_chat_memory WHERE chat_id = 42")[0]).toMatchObject({
-      summary: "Память: чат про пары.",
+      summary: GOOD_SUMMARY,
     });
   });
 
+  it("keeps the previous memory when the model returns a tiny summary", async () => {
+    const aiRun = vi.fn(async () => ({ response: "Коротко." }));
+    const env: TestEnv = createTestEnv({ AI: { run: aiRun } as any });
+    for (let i = 1; i <= 600; i += 1) {
+      await saveMessage(env, 42, i, 7, "user", `сообщение ${i}`, "User");
+    }
+    env.__db
+      .prepare("INSERT INTO ai_chat_memory (chat_id, summary, covered_message_id) VALUES (42, ?, 1)")
+      .run("Старая память: Лиза и Таня дружат.");
+
+    await compactChatMemory(env, 42);
+
+    const row = queryTestDb<{ summary: string; covered_message_id: number }>(
+      env,
+      "SELECT summary, covered_message_id FROM ai_chat_memory WHERE chat_id = 42",
+    )[0]!;
+    expect(row.summary).toContain("Старая память: Лиза и Таня дружат.");
+    expect(row.summary).toContain("Коротко.");
+    expect(row.covered_message_id).toBeGreaterThan(1);
+  });
+
+  it("drops a tiny summary when there is no previous memory", () => {
+    expect(keepMemory("", "Коротко.")).toBeNull();
+    expect(keepMemory("", GOOD_SUMMARY)).toBe(GOOD_SUMMARY);
+  });
+
   it("finds a backlog chat for the cron without a full table scan", async () => {
-    const aiRun = vi.fn(async () => ({ response: "Память: крон." }));
+    const aiRun = vi.fn(async () => ({ response: GOOD_SUMMARY }));
     const env: TestEnv = createTestEnv({ AI: { run: aiRun } as any });
     for (let i = 1; i <= 600; i += 1) {
       await saveMessage(env, 42, i, 7, "user", `сообщение ${i}`, "User");
@@ -71,7 +102,7 @@ describe("AI chat memory compaction", () => {
     await compactDueChats(env);
 
     expect(queryTestDb(env, "SELECT summary FROM ai_chat_memory WHERE chat_id = 42")[0]).toMatchObject({
-      summary: "Память: крон.",
+      summary: GOOD_SUMMARY,
     });
   });
 
