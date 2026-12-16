@@ -1,3 +1,70 @@
+<p align="center"><img src="README-banner.svg" alt="Таня vs Бывшие — Telegram bot" width="100%"></p>
+
+<p align="center">
+  <a href="https://telegram-poop-bot.klaksivex.workers.dev"><img src="https://img.shields.io/badge/OPEN-Live_bot-229ED9?style=for-the-badge&logo=telegram&logoColor=white" alt="Live bot service"></a>
+  <a href="https://telegram-poop-game.klaksivex.workers.dev/game/"><img src="https://img.shields.io/badge/PLAY-HTML5_game-c6a56b?style=for-the-badge&logo=html5&logoColor=181916" alt="Play game"></a>
+  <a href="https://github.com/Ga4iGnida/telegram-poop-game"><img src="https://img.shields.io/badge/GAME_WORKER-Repository-24292f?style=for-the-badge&logo=github&logoColor=white" alt="Game worker repository"></a>
+</p>
+
+# Таня vs Бывшие — Telegram Bot
+
+The Telegram entry point for the **Таня vs Бывшие** project. Built on Cloudflare Workers with grammY, webhook delivery and D1 persistence. The browser game runs in a separate Worker so bot and game deployments can be maintained independently.
+
+## At a glance
+
+- **Telegram integration:** webhook-based bot built with grammY.
+- **Reliable update processing:** incoming updates are queued and processed by a Worker consumer.
+- **Persistent data:** Cloudflare D1 stores bot-side data and the shared game database.
+- **AI fallback:** optional OpenAI-compatible endpoint for chat and audio transcription when the primary AI route is unavailable.
+- **Game integration:** the bot launches and communicates with the separate HTML5 game Worker.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    TG[Telegram] --> BOT[Bot Worker / grammY]
+    BOT --> Q[Update Queue]
+    Q --> D1[(Cloudflare D1)]
+    BOT <--> GAME[Game Worker]
+    GAME <--> D1
+    BOT -. optional AI fallback .-> AI[OpenAI-compatible endpoint]
+```
+
+## Local development
+
+```powershell
+npm install
+copy .dev.vars.example .dev.vars
+# BOT_TOKEN, WEBHOOK_SECRET, ADMIN_ID
+# PUBLIC_URL=http://127.0.0.1:8787
+# GAME_URL=http://127.0.0.1:8788
+npm run db:migrate:local
+npm run dev
+```
+
+Health check:
+
+```powershell
+curl http://127.0.0.1:8787/health
+```
+
+Run checks:
+
+```powershell
+npm test
+npm run typecheck
+```
+
+## Related services
+
+| Service | Repository / URL |
+|---|---|
+| Telegram bot | [Live Worker](https://telegram-poop-bot.klaksivex.workers.dev) · [Source](https://github.com/Ga4iGnida/telegram-poop-bot) |
+| HTML5 game | [Play](https://telegram-poop-game.klaksivex.workers.dev/game/) · [Source](https://github.com/Ga4iGnida/telegram-poop-game) |
+
+<details>
+<summary><strong>Full deployment, configuration and operations guide</strong></summary>
+
 # Таня vs Бывшие — Telegram-бот
 
 Бот на Cloudflare Workers: `grammY`, webhook, D1. Игра вынесена в отдельный Worker и репозиторий, чтобы деплой одного не ломал другой:
@@ -405,3 +472,8 @@ Shared D1 schema is owned by the game repository (`telegram-poop-game/migrations
 ## Лицензия
 
 MIT — см. `LICENSE`. Копирайт: Ga4iGnida, 2026.
+
+
+</details>
+
+<p align="center"><sub>Telegram × Cloudflare Workers × D1</sub></p>
