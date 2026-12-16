@@ -1,6 +1,7 @@
 import { InlineKeyboard } from "grammy";
 import type { BotCtx } from "./index";
 import type { Env } from "../env";
+import { all, first, jparse, run } from "../db/client";
 import { escapeHtml, safeInt } from "../lib/http";
 import { getGameOverrides, logAdminAction, recentAdminLog, saveGameOverrides } from "../db/settings";
 import {
@@ -43,6 +44,7 @@ function adminHomeKb(lang: Lang = "ru"): InlineKeyboard {
     .text(t(lang, "admin_btn_settings"), "gadmin:settings")
     .text(t(lang, "admin_btn_balance"), "gadmin:balance").row()
     .text(t(lang, "admin_btn_payments"), "gadmin:payments")
+    .text(t(lang, "admin_btn_promos"), "gadmin:promos").row()
     .text(t(lang, "admin_btn_announce"), "gadmin:announce")
     .text(t(lang, "admin_btn_reset_scores"), "gadmin:reset_scores").row()
     .text(t(lang, "admin_btn_wipe"), "gadmin:wipe").row()
@@ -499,6 +501,105 @@ async function showStars(ctx: BotCtx, uid: number, notice = ""): Promise<void> {
   await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
 }
 
+interface PromoRow {
+  code: string;
+  reward_json: string;
+  max_uses: number;
+  used_count: number;
+  active: number;
+}
+
+function formatPromoRewardSummary(raw: string): string {
+  const rw = jparse<Record<string, any>>(raw, {});
+  const parts: string[] = [];
+  if (Number(rw.tugriki) > 0) parts.push(`${rw.tugriki} 🪙`);
+  if (Number(rw.tugriki_paid) > 0) parts.push(`${rw.tugriki_paid} 💠 ЗТ`);
+  if (Number(rw.free_cases) > 0) parts.push(`${rw.free_cases} кейс.`);
+  if (Number(rw.free_vip_cases) > 0) parts.push(`${rw.free_vip_cases} VIP-к.`);
+  if (Number(rw.bp_xp) > 0) parts.push(`${rw.bp_xp} БП XP`);
+  if (rw.cosmetic) parts.push(`🎨 ${String(rw.cosmetic)}`);
+  return parts.length ? parts.join(" · ") : "пусто";
+}
+
+function parsePromoRewardTokens(tokens: string[]): { rewards: Record<string, any>; maxUses?: number } {
+  const rewards: Record<string, any> = {};
+  let maxUses: number | undefined;
+  for (const tok of tokens) {
+    const m = /^([^=:]+)[=:](.+)$/.exec(tok.trim());
+    if (!m) continue;
+    const k = m[1].toLowerCase();
+    const vRaw = m[2].trim();
+    const n = Math.trunc(Number(vRaw));
+    if (["tug", "tugriki", "тугр", "тугрики"].includes(k) && Number.isFinite(n) && n > 0) {
+      rewards.tugriki = Math.min(100_000, n);
+    } else if (["zt", "зт", "paid", "tugriki_paid", "stars"].includes(k) && Number.isFinite(n) && n > 0) {
+      rewards.tugriki_paid = Math.min(50_000, n);
+    } else if (["cases", "case", "free_cases", "кейс", "кейсы"].includes(k) && Number.isFinite(n) && n > 0) {
+      rewards.free_cases = Math.min(50, n);
+    } else if (["vipcases", "vip", "free_vip_cases", "вип", "випкейс"].includes(k) && Number.isFinite(n) && n > 0) {
+      rewards.free_vip_cases = Math.min(20, n);
+    } else if (["xp", "bp", "bp_xp", "бп", "опыт"].includes(k) && Number.isFinite(n) && n > 0) {
+      rewards.bp_xp = Math.min(5000, n);
+    } else if (["uses", "max", "max_uses", "лимит", "активаций"].includes(k) && Number.isFinite(n) && n > 0) {
+      maxUses = Math.min(100_000, n);
+    } else if (["cos", "cosmetic", "кос", "косметика"].includes(k) && vRaw) {
+      rewards.cosmetic = vRaw.slice(0, 64);
+    }
+  }
+  return { rewards, maxUses };
+}
+
+async function showPromos(ctx: BotCtx, notice = ""): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
+  let rows: PromoRow[] = [];
+  try {
+    rows = await all<PromoRow>(
+      ctx.env,
+      "SELECT code, reward_json, max_uses, used_count, active FROM promo_codes ORDER BY active DESC, code ASC LIMIT 25",
+    );
+  } catch {
+    await edit(
+      ctx,
+      "⚠️ Таблица <code>promo_codes</code> ещё не создана в D1. Примени миграцию <code>0028_monetization_pass.sql</code>.",
+      new InlineKeyboard().text(t(lang, "adm_back"), "gadmin:home"),
+    );
+    return;
+  }
+  const lines = rows.length
+    ? rows.map((r) => `${r.active ? "🟢" : "🔴"} <code>${escapeHtml(r.code)}</code> (${r.used_count}/${r.max_uses}) — ${escapeHtml(formatPromoRewardSummary(r.reward_json))}`).join("\n")
+    : "Пока промокодов нет.";
+  const text = `🎟 <b>Управление промокодами</b>\n\n${lines}\n\nНажми на промокод, чтобы изменить, отключить или удалить.`;
+  const kb = new InlineKeyboard()
+    .text("➕ Создать промокод", "gadmin:promo_new")
+    .text("⚡ Быстрый промо", "gadmin:promo_quick").row();
+  for (const r of rows.slice(0, 12)) {
+    kb.text(`${r.active ? "🟢" : "🔴"} ${r.code} (${r.used_count}/${r.max_uses})`, `gadmin:promo:${r.code}`).row();
+  }
+  kb.text(t(lang, "adm_back"), "gadmin:home");
+  await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
+}
+
+async function showPromoDetail(ctx: BotCtx, code: string, notice = ""): Promise<void> {
+  const lang = await chatLang(ctx.env, ctx.chat!.id);
+  const row = await first<PromoRow>(
+    ctx.env,
+    "SELECT code, reward_json, max_uses, used_count, active FROM promo_codes WHERE code = ?",
+    code,
+  );
+  if (!row) return await showPromos(ctx, "Промокод не найден");
+  const text = `🎟 <b>Промокод <code>${escapeHtml(row.code)}</code></b>\n\n` +
+    `Статус: <b>${row.active ? "🟢 Активен" : "🔴 Выключен"}</b>\n` +
+    `Использован: <b>${row.used_count} / ${row.max_uses}</b>\n` +
+    `Награды: <b>${escapeHtml(formatPromoRewardSummary(row.reward_json))}</b>`;
+  const kb = new InlineKeyboard()
+    .text(row.active ? "🔴 Выключить" : "🟢 Включить", `gadmin:promo_tog:${row.code}`).row()
+    .text("🎁 Изменить награды", `gadmin:promo_ed:${row.code}:rewards`)
+    .text("🔢 Лимит активаций", `gadmin:promo_ed:${row.code}:uses`).row()
+    .text("🗑 Удалить", `gadmin:promo_del:${row.code}`).row()
+    .text("⬅️ К списку промокодов", "gadmin:promos");
+  await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
+}
+
 async function showLogs(ctx: BotCtx): Promise<void> {
   const lang = await chatLang(ctx.env, ctx.chat!.id);
   const rows = await recentAdminLog(ctx.env, 12);
@@ -668,6 +769,77 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     if (data === "gadmin:testers") return await showTesters(ctx);
     if (data === "gadmin:balance") return await showBalance(ctx);
     if (data === "gadmin:payments") return await showPayments(ctx);
+    if (data === "gadmin:promos") return await showPromos(ctx);
+    if (data === "gadmin:promo_new") {
+      await setFlow(ctx.env, ctx.from!.id, "gadmin_value", { spec: "promo_create" });
+      await ctx.reply(
+        `🎟 <b>Создание промокода</b>\n\n` +
+        `Пришли одной строкой: <code>КОД параметры...</code>\n\n` +
+        `<b>Доступные награды:</b>\n` +
+        `• <code>tug=500</code> (или <code>тугр=500</code>) — 🪙 обычные Тугрики\n` +
+        `• <code>zt=100</code> (или <code>зт=100</code>) — 💠 Звёздные тугрики\n` +
+        `• <code>cases=2</code> (или <code>кейс=2</code>) — стандартные кейсы\n` +
+        `• <code>vipcases=1</code> (или <code>вип=1</code>) — VIP-кейсы\n` +
+        `• <code>xp=150</code> (или <code>бп=150</code>) — опыт Пропуска Смены\n` +
+        `• <code>cos=frame_diamond_94</code> — ID косметики\n` +
+        `• <code>uses=100</code> (или <code>лимит=100</code>) — макс. активаций (по умолч. 100)\n\n` +
+        `<b>Пример:</b>\n<code>BIYSK26 tug=500 zt=100 cases=2 xp=100 uses=50</code>\n\n` +
+        t(lang, "adm_cancel_hint"),
+      );
+      return;
+    }
+    if (data === "gadmin:promo_quick") {
+      const rnd = Math.random().toString(36).slice(2, 6).toUpperCase();
+      const code = `DYMOK${rnd}`;
+      const rw = { tugriki: 300, tugriki_paid: 50, free_cases: 1, bp_xp: 75 };
+      await run(
+        env,
+        "INSERT OR REPLACE INTO promo_codes (code, reward_json, max_uses, used_count, active) VALUES (?, ?, 50, 0, 1)",
+        code,
+        JSON.stringify(rw),
+      );
+      await logAdminAction(env, ctx.from!.id, ctx.from?.username || null, "promo_create", `${code} quick`);
+      return await showPromoDetail(ctx, code, `Создан промокод ${code}`);
+    }
+    if (data.startsWith("gadmin:promo_tog:")) {
+      const code = parts[2] || "";
+      await run(env, "UPDATE promo_codes SET active = CASE WHEN active = 1 THEN 0 ELSE 1 END WHERE code = ?", code);
+      await logAdminAction(env, ctx.from!.id, ctx.from?.username || null, "promo_toggle", code);
+      return await showPromoDetail(ctx, code, "Статус обновлён");
+    }
+    if (data.startsWith("gadmin:promo_ed:")) {
+      const code = parts[2] || "";
+      const mode = parts[3] || "rewards";
+      await setFlow(ctx.env, ctx.from!.id, "gadmin_value", { spec: `promo_${mode}:${code}` });
+      await ctx.reply(
+        mode === "uses"
+          ? `🔢 Пришли новый лимит активаций для <code>${escapeHtml(code)}</code> (целое число, например <code>200</code>).\n${t(lang, "adm_cancel_hint")}`
+          : `🎁 Пришли новые награды для <code>${escapeHtml(code)}</code>.\nПример: <code>tug=400 zt=100 cases=1 vipcases=1 xp=100</code>\n${t(lang, "adm_cancel_hint")}`,
+      );
+      return;
+    }
+    if (data.startsWith("gadmin:promo_del:")) {
+      const code = parts[2] || "";
+      await edit(
+        ctx,
+        `🗑 Удалить промокод <code>${escapeHtml(code)}</code> навсегда?`,
+        new InlineKeyboard()
+          .text("Да, удалить", `gadmin:promo_del_ok:${code}`)
+          .text(t(lang, "adm_cancel"), `gadmin:promo:${code}`),
+      );
+      return;
+    }
+    if (data.startsWith("gadmin:promo_del_ok:")) {
+      const code = parts[2] || "";
+      await run(env, "DELETE FROM promo_codes WHERE code = ?", code);
+      await logAdminAction(env, ctx.from!.id, ctx.from?.username || null, "promo_delete", code);
+      return await showPromos(ctx, `Промокод ${code} удалён`);
+    }
+    if (data.startsWith("gadmin:promo:")) {
+      const code = parts[2] || "";
+      if (code) return await showPromoDetail(ctx, code);
+      return await showPromos(ctx);
+    }
     if (data === "gadmin:logs") return await showLogs(ctx);
     if (data.startsWith("gadmin:stars:")) {
       const uid = safeInt(parts[2], 1, Number.MAX_SAFE_INTEGER, 0);
@@ -854,7 +1026,51 @@ export async function handleAdminInput(ctx: BotCtx): Promise<boolean> {
   const env = ctx.env;
   const lang = await chatLang(env, ctx.chat!.id);
   try {
-    if (spec.startsWith("st:")) {
+    if (spec === "promo_create") {
+      const tokens = text.split(/\s+/).filter(Boolean);
+      const code = String(tokens[0] || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 32);
+      if (!code || code.length < 3) {
+        await ctx.reply("❌ Код должен содержать минимум 3 латинских символа или цифры (например: <code>BIYSK26 tug=500 zt=100</code>).");
+        return true;
+      }
+      const parsed = parsePromoRewardTokens(tokens.slice(1));
+      if (!Object.keys(parsed.rewards).length) {
+        await ctx.reply("❌ Укажи хотя бы одну награду. Пример: <code>BIYSK26 tug=500 zt=100 cases=2 xp=100 uses=50</code>");
+        return true;
+      }
+      const maxUses = parsed.maxUses ?? 100;
+      await run(
+        env,
+        `INSERT INTO promo_codes (code, reward_json, max_uses, used_count, active)
+         VALUES (?, ?, ?, 0, 1)
+         ON CONFLICT(code) DO UPDATE SET reward_json = excluded.reward_json, max_uses = excluded.max_uses, active = 1`,
+        code,
+        JSON.stringify(parsed.rewards),
+        maxUses,
+      );
+      await logAdminAction(env, ctx.from!.id, ctx.from?.username || null, "promo_create", `${code} max=${maxUses} ${JSON.stringify(parsed.rewards)}`);
+      await showPromoDetail(ctx, code, `Промокод ${code} сохранён!`);
+    } else if (spec.startsWith("promo_rewards:")) {
+      const code = spec.slice("promo_rewards:".length);
+      const parsed = parsePromoRewardTokens(text.split(/\s+/).filter(Boolean));
+      if (!Object.keys(parsed.rewards).length) {
+        await ctx.reply("❌ Не распознал награды. Пример: <code>tug=400 zt=100 cases=1 xp=100</code>");
+        return true;
+      }
+      await run(env, "UPDATE promo_codes SET reward_json = ? WHERE code = ?", JSON.stringify(parsed.rewards), code);
+      await logAdminAction(env, ctx.from!.id, ctx.from?.username || null, "promo_edit", `${code} ${JSON.stringify(parsed.rewards)}`);
+      await showPromoDetail(ctx, code, "Награды обновлены");
+    } else if (spec.startsWith("promo_uses:")) {
+      const code = spec.slice("promo_uses:".length);
+      const n = Math.trunc(Number(text));
+      if (!Number.isInteger(n) || n < 1 || n > 100_000) {
+        await ctx.reply("❌ Укажи целое число от 1 до 100000.");
+        return true;
+      }
+      await run(env, "UPDATE promo_codes SET max_uses = ? WHERE code = ?", n, code);
+      await logAdminAction(env, ctx.from!.id, ctx.from?.username || null, "promo_uses", `${code} max=${n}`);
+      await showPromoDetail(ctx, code, `Лимит обновлён: ${n}`);
+    } else if (spec.startsWith("st:")) {
       const key = spec.slice(3);
       const ov = await getGameOverrides(env);
       ov.settings = ov.settings || {};

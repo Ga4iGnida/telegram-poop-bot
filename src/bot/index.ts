@@ -170,19 +170,35 @@ async function sendGameCard(ctx: BotCtx): Promise<void> {
   const browserUrl = isPrivate
     ? await buildGameUrl(env, ctx.from!, { cid: ctx.chat?.id, mid: ctx.message?.message_id })
     : "";
+  if (isPrivate && browserUrl) {
+    // Private chats launch as a true Telegram Mini App so tg.openInvoice()
+    // opens Telegram Stars checkout natively inside the game without exiting.
+    const appKb = new InlineKeyboard()
+      .webApp(t(lang, "game_play"), browserUrl).row()
+      .url(t(lang, "game_rating"), ratingUrl(env))
+      .url(t(lang, "game_browser"), browserUrl);
+    try {
+      await ctx.replyWithPhoto(assetUrl(env, "/game/assets/bot_cover_v3.jpg"), {
+        caption: t(lang, "game_fallback"),
+        reply_markup: appKb,
+      });
+      return;
+    } catch {
+      await ctx.reply(t(lang, "game_fallback"), { reply_markup: appKb });
+      return;
+    }
+  }
   const kb = new InlineKeyboard()
     .game(t(lang, "game_play")).row()
     .url(t(lang, "game_rating"), ratingUrl(env)).row();
-  if (isPrivate) kb.url(t(lang, "game_browser"), browserUrl);
-  else kb.text(t(lang, "game_browser"), "open_browser");
+  kb.text(t(lang, "game_browser"), "open_browser");
   try {
     await ctx.replyWithGame(env.GAME_SHORT_NAME || "tanya_vs_ex", { reply_markup: kb });
   } catch {
     const fallbackKb = new InlineKeyboard()
       .url(t(lang, "game_play"), botStartUrl(env, "game")).row()
-      .url(t(lang, "game_rating"), ratingUrl(env)).row();
-    if (isPrivate) fallbackKb.url(t(lang, "game_browser"), browserUrl);
-    else fallbackKb.text(t(lang, "game_browser"), "open_browser");
+      .url(t(lang, "game_rating"), ratingUrl(env)).row()
+      .text(t(lang, "game_browser"), "open_browser");
     await ctx.reply(t(lang, "game_fallback"), {
       reply_markup: fallbackKb,
     });
@@ -1331,6 +1347,14 @@ export function getBot(env: Env): Bot<BotCtx> {
   return bot;
 }
 
+/** Commands are quick (DB + Telegram call), so they skip the queue round-trip. */
+function isCommandUpdate(update: any): boolean {
+  const m = update?.message;
+  if (typeof m?.text !== "string" || !m.text.startsWith("/")) return false;
+  const entities: Array<{ type: string; offset: number }> | undefined = m.entities;
+  return !entities || entities.some((e) => e.type === "bot_command" && e.offset === 0);
+}
+
 export async function handleWebhook(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
   const secret = env.WEBHOOK_SECRET || "";
@@ -1348,10 +1372,11 @@ export async function handleWebhook(req: Request, env: Env, ctx: ExecutionContex
   } catch {
     return new Response("bad request", { status: 400 });
   }
-  // Queue first: answer Telegram immediately so a slow AI call cannot trigger a
-  // retry (which would handle the same update twice). Inline fallback keeps
-  // tests and local dev working without a queue binding.
-  if (env.UPDATE_QUEUE && JSON.stringify(update).length <= 100_000) {
+  // Queue messages: answer Telegram immediately so a slow AI call cannot trigger
+  // a retry (which would handle the same update twice). Commands are fast, so
+  // they are answered inline instead of paying the queue round-trip. Inline
+  // fallback keeps tests and local dev working without a queue binding.
+  if (env.UPDATE_QUEUE && JSON.stringify(update).length <= 100_000 && !isCommandUpdate(update)) {
     // Chat messages take one extra hop through the per-chat debounce buffer,
     // which merges a quick burst into a single update.
     const chatId = Number(update?.message?.chat?.id);
