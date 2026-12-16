@@ -107,7 +107,7 @@ npm run webhook:set
 Скрипт берёт `BOT_TOKEN`, `PUBLIC_URL`, `WEBHOOK_SECRET` из переменных
 окружения или `.dev.vars` и ставит webhook на `PUBLIC_URL/telegram/webhook`.
 
-8. Игра деплоится отдельно из репозитория `telegram-poop-game`:
+9. Игра деплоится отдельно из репозитория `telegram-poop-game`:
 
 ```powershell
 cd ..\telegram-poop-game
@@ -325,7 +325,7 @@ Worker'е: конфиг, авторизация Telegram, сохранения, 
   в хронологическом порядке и от всех участников, а не по одному пользователю.
 - Всё, что старше этого окна, периодически сжимается в rolling summary
   (`ai_chat_memory`) и подмешивается в системный промпт. Сжатие запускается
-  после ответа бота и страховочно кроном раз в час, батчами по 40 сообщений.
+  после ответа бота и страховочно кроном каждые 10 минут, батчами по 40 сообщений.
   Сводку делает Workers AI, при его недоступности — FreeLLMAPI.
 - Ответы самого бота тоже сохраняются (`role = 'assistant'`) и попадают в
   историю, поэтому он видит, что уже говорил.
@@ -368,13 +368,15 @@ Worker'е: конфиг, авторизация Telegram, сохранения, 
 src/
   index.ts          # fetch-роутер: webhook, /health, redirect на игру
   env.ts
-  bot/              # grammY: команды, реакции, админка, FSM в D1
+  ai/               # промпт и персона, память, резерв FreeLLMAPI, vision
+  bot/              # grammY: команды, реакции, админка, FSM в D1, i18n
   db/               # D1-запросы и бизнес-логика бота
+  objects/          # Durable Object ChatBatcher (склейка быстрых сообщений)
   game/config.ts    # база из config.json + оверрайды
   game/data/config.json
   lib/              # токены, Telegram API
-migrations/0001_init.sql
-scripts/            # dump_game_data.py, export_to_d1.py, webhook.mjs, freellmapi-proxy.mjs
+migrations/         # 0001_init .. 0010_processed_updates
+scripts/            # webhook.mjs, commands.mjs, freellmapi-proxy.mjs
 tests/              # vitest + node:sqlite (D1-совместимый шим)
 ```
 
@@ -395,18 +397,6 @@ npm run webhook:info
 ```
 
 ---
-
-## Откат на Python
-
-Старый бот никуда не делся. Если Cloudflare-версия не подходит:
-
-```powershell
-pip install -r requirements.txt
-python main.py
-```
-
-Но тогда нужен PostgreSQL (`DATABASE_URL`) или локальный `history.db`, а
-long polling не совместим с Workers. Это только аварийный вариант.
 
 ## Payments / D1
 
