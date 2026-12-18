@@ -21,6 +21,14 @@ export class TelegramApiError extends Error {
   }
 }
 
+const BOT_TOKEN_RE = /bot\d{5,}:[A-Za-z0-9_-]{20,}/g;
+
+/** Keeps the bot token out of logs when an error message embeds the API URL. */
+export function redactSecrets(value: unknown): string {
+  const text = value instanceof Error ? `${value.name}: ${value.message}` : String(value);
+  return text.replace(BOT_TOKEN_RE, "bot<redacted>");
+}
+
 export async function tgApi<T = unknown>(
   env: Env,
   method: string,

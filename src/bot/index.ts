@@ -2,7 +2,7 @@
 import type { Env } from "../env";
 import { escapeHtml, safeInt } from "../lib/http";
 import { clip } from "../lib/text";
-import { tgApi } from "../lib/telegram";
+import { redactSecrets, tgApi } from "../lib/telegram";
 import { alertAdmin } from "../lib/alert";
 import { signGameToken, timingSafeEqual } from "../lib/token";
 import { getJsonSetting, isAdmin, setJsonSetting } from "../db/settings";
@@ -1117,7 +1117,7 @@ function configure(bot: Bot<BotCtx>): void {
       }
       await ctx.answerCallbackQuery().catch(() => undefined);
     } catch (e) {
-      console.error("callback", data, e);
+      console.error("callback", data, redactSecrets(e));
       await ctx.answerCallbackQuery({ text: "Ошибка, попробуй ещё раз", show_alert: true }).catch(() => undefined);
     }
   });
@@ -1348,7 +1348,7 @@ export function getBot(env: Env): Bot<BotCtx> {
     bot = new Bot<BotCtx>(env.BOT_TOKEN, botFetchOverride ? ({ client: { fetch: botFetchOverride } } as any) : undefined);
     configure(bot);
     bot.catch((err) => {
-      console.error("bot error", err.error);
+      console.error("bot error", redactSecrets(err.error));
       // Re-throw so handleWebhook can return 500 and Telegram retries the
       // update instead of treating a failed durable write as delivered.
       throw err.error;
@@ -1398,20 +1398,20 @@ export async function handleWebhook(req: Request, env: Env, ctx: ExecutionContex
         if (res.ok) return new Response("ok");
         console.error("batcher failed", res.status);
       } catch (err) {
-        console.error("batcher failed, queueing directly", err);
+        console.error("batcher failed, queueing directly", redactSecrets(err));
       }
     }
     try {
       await env.UPDATE_QUEUE.send(update);
       return new Response("ok");
     } catch (err) {
-      console.error("queue send failed, handling inline", err);
+      console.error("queue send failed, handling inline", redactSecrets(err));
     }
   }
   try {
     await processUpdate(update, env, ctx);
   } catch (err) {
-    console.error("webhook update failed", err);
+    console.error("webhook update failed", redactSecrets(err));
     return new Response("error", { status: 500 });
   }
   return new Response("ok");
@@ -1426,7 +1426,7 @@ async function claimUpdate(env: Env, updateId: number | undefined): Promise<bool
       .run();
     return (res.meta?.changes ?? 1) > 0;
   } catch (err) {
-    console.error("claim update failed", err);
+    console.error("claim update failed", redactSecrets(err));
     return true;
   }
 }

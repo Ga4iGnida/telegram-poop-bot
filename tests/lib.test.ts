@@ -1,6 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { signGameToken, verifyGameToken } from "../src/lib/token";
+import { redactSecrets } from "../src/lib/telegram";
 import { clip } from "../src/lib/text";
 import { buildGameConfig } from "../src/game/config";
 
@@ -9,8 +10,15 @@ const BOT_TOKEN = "123456:TEST_TOKEN";
 const hasLoneSurrogate = (s: string) =>
   [...s].some((ch) => ch.length === 1 && ch.charCodeAt(0) >= 0xd800 && ch.charCodeAt(0) <= 0xdfff);
 
-describe("clip", () => {
-  it("never splits an emoji into a lone surrogate", () => {
+describe("redactSecrets", () => {
+  it("keeps the bot token out of logged errors", () => {
+    const err = new Error("request to https://api.telegram.org/bot123456:AAHfoo_bar-baz0123456789012345678/getMe failed");
+    expect(redactSecrets(err)).toBe("Error: request to https://api.telegram.org/bot<redacted>/getMe failed");
+    expect(redactSecrets("plain text stays")).toBe("plain text stays");
+  });
+});
+
+describe("clip", () => {  it("never splits an emoji into a lone surrogate", () => {
     // The real leaderboard name that broke the players screen.
     const name = "𝕾𝖋_𝕾𝖔𝖗𝖈𝖎𝖊𝖗𝖊";
     expect(hasLoneSurrogate(name.slice(0, 20))).toBe(true);
