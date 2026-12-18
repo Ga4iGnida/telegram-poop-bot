@@ -397,8 +397,16 @@ export async function setDmBlockedUids(env: Env, uids: Set<number>): Promise<voi
   await setJsonSetting(env, "game_dm_blocked_uids", [...uids].map(Number).filter(Boolean).sort((a, b) => a - b));
 }
 
+// The blocked list changes rarely, but every private message used to read it
+// from D1. One check per user per window is enough: a late unblock is harmless.
+const dmCheckedAt = new Map<number, number>();
+const DM_RECHECK_MS = 10 * 60 * 1000;
+
 export async function markDmReachable(env: Env, userId: number): Promise<void> {
   if (!userId) return;
+  const now = Date.now();
+  if (now - (dmCheckedAt.get(userId) ?? 0) < DM_RECHECK_MS) return;
+  dmCheckedAt.set(userId, now);
   const blocked = await getDmBlockedUids(env);
   if (blocked.delete(userId)) await setDmBlockedUids(env, blocked);
 }

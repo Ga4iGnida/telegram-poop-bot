@@ -1092,7 +1092,7 @@ function configure(bot: Bot<BotCtx>): void {
       } else if (data.startsWith("exec:")) {
         const [, action, target, countRaw] = data.split(":");
         const prof = await getTargetProfile(ctx.env, target || "");
-        if (prof) await executeReactionAction(ctx, ctx.chat!.id, prof, null, safeInt(countRaw, 1, 100, 100), action === "poop");
+        if (prof) await executeReactionAction(ctx, ctx.chat!.id, prof, null, safeInt(countRaw, 1, 100, 1), action === "poop");
       } else if (data.startsWith("game_leaderboard_tab:")) {
         await showLeaderboard(ctx, data.split(":")[1] || "global");
       } else if (data.startsWith("game_leaderboard_refresh")) {

@@ -1,7 +1,6 @@
 ﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestEnv, type TestEnv } from "./helpers/d1";
 import { createTargetProfile, toggleProfileAutoPoop, upsertChatMember } from "../src/db/targets";
-import { submitGameRun } from "../src/db/scores";
 import { leaderboardText } from "../src/bot/format";
 import { addressedByText } from "../src/bot";
 import { recordAiLatency } from "../src/ai/stats";
@@ -160,13 +159,25 @@ describe("bot webhook", () => {
     const queueEnv = createTestEnv({
       UPDATE_QUEUE: { send: async (body: any) => { sent.push(body); } } as any,
     });
-    const upd = update("/help");
+    const upd = update("привет");
 
     await send(queueEnv, upd);
 
     expect(sent).toHaveLength(1);
     expect(sent[0].update_id).toBe(upd.update_id);
     expect(tgCalls.some((c) => c.method === "sendMessage")).toBe(false);
+  });
+
+  it("answers commands inline without the queue", async () => {
+    const sent: any[] = [];
+    const queueEnv = createTestEnv({
+      UPDATE_QUEUE: { send: async (body: any) => { sent.push(body); } } as any,
+    });
+
+    await send(queueEnv, update("/help"));
+
+    expect(sent).toHaveLength(0);
+    expect(tgCalls.some((c) => c.method === "sendMessage")).toBe(true);
   });
 
   it("buffers chat messages in the per-chat batcher", async () => {
@@ -183,7 +194,7 @@ describe("bot webhook", () => {
         }),
       } as any,
     });
-    const upd = update("/help");
+    const upd = update("привет");
 
     await send(batcherEnv, upd);
 
@@ -309,13 +320,15 @@ describe("bot webhook", () => {
     expect(env.__queries()).toBeLessThanOrEqual(8);
   });
 
-  it("answers /start in private with a game card", async () => {
+  it("answers /start in private with a Mini App game card", async () => {
     await send(env, update("/start"));
-    const game = tgCalls.find((c) => c.method === "sendGame");
-    expect(game?.body.game_short_name).toBe("tanya_vs_ex");
-    const buttons = (game?.body?.reply_markup?.inline_keyboard || []).flat();
+    // Private chats get the WebApp card (Stars checkout opens inside the Mini App),
+    // not sendGame: groups still use the native game card.
+    const photo = tgCalls.find((c) => c.method === "sendPhoto");
+    expect(String(photo?.body.photo)).toContain("bot_cover_v3");
+    const buttons = (photo?.body?.reply_markup?.inline_keyboard || []).flat();
     expect(buttons).toHaveLength(3);
-    expect(buttons[0]?.callback_game).toBeDefined();
+    expect(buttons[0]?.web_app?.url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
     expect(buttons[1]?.url).toBe("https://t.me/test_bot?start=top");
     expect(buttons[2]?.url).toMatch(/^https:\/\/game\.test\/game\/\?token=/);
   });
@@ -329,9 +342,9 @@ describe("bot webhook", () => {
 
   it("opens a personal game card from a start deep link", async () => {
     await send(env, update("/start game"));
-    const game = tgCalls.find((c) => c.method === "sendGame");
-    const buttons = (game?.body?.reply_markup?.inline_keyboard || []).flat();
-    expect(buttons[0]?.callback_game).toBeDefined();
+    const photo = tgCalls.find((c) => c.method === "sendPhoto");
+    const buttons = (photo?.body?.reply_markup?.inline_keyboard || []).flat();
+    expect(buttons[0]?.web_app).toBeDefined();
     expect(buttons[1]?.url).toBe("https://t.me/test_bot?start=top");
   });
 
@@ -454,16 +467,10 @@ describe("bot webhook", () => {
     env = createTestEnv({ ADMIN_ID: "42" });
     mockTelegram();
     await upsertChatMember(env, -100123, 43, "groupmate", "Group Mate", false);
-    await submitGameRun(env, {
-      userId: 44,
-      username: "global_player",
-      displayName: "Global Player",
-      score: 100,
-      stage: 1,
-      won: false,
-      turns: 1,
-      damage: 0,
-    });
+    // A global game player who is not a member of this group (no submitGameRun in the bot anymore).
+    env.__db.prepare(
+      "INSERT INTO game_scores (user_id, username, display_name, best_score, max_stage, wins_count, best_turns, total_runs, total_damage) VALUES (44, 'global_player', 'Global Player', 100, 1, 0, 1, 1, 0)",
+    ).run();
     await send(env, update("/everyone привет", { id: 42, is_bot: false, first_name: "Admin" }, { id: -100123, type: "supergroup", title: "Group" }));
     const messages = tgCalls
       .filter((c) => c.method === "sendMessage" && Number(c.body.chat_id) === -100123)

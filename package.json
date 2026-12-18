@@ -15,7 +15,9 @@
     "webhook:set": "node scripts/webhook.mjs set",
     "webhook:delete": "node scripts/webhook.mjs delete",
     "webhook:info": "node scripts/webhook.mjs info",
-    "set-commands": "node scripts/commands.mjs"
+    "set-commands": "node scripts/commands.mjs",
+    "config:sync": "node scripts/sync-game-config.mjs",
+    "config:check": "node scripts/sync-game-config.mjs --check"
   },
   "dependencies": {
     "grammy": "^1.48.0"

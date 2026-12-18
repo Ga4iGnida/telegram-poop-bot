@@ -101,11 +101,12 @@ describe("admin content tools", () => {
     await handleAdminCallback(ctx, "gadmin:progt:42:act2");
     expect((await getOrCreateMetaProfile(env, 42)).stats.act2_cleared).toBe(1);
     await handleAdminCallback(ctx, "gadmin:proge:42:hardmode_tier");
-    const input = makeCtx(env, "10");
+    const maxTier = Number(((baseGameConfig() as any).hardmode || {}).max_tier ?? 10);
+    const input = makeCtx(env, String(maxTier));
     expect(await handleAdminInput(input.ctx)).toBe(true);
     const profile = await getOrCreateMetaProfile(env, 42);
-    expect(profile.stats.hardmode_best_tier).toBe(10);
-    expect(profile.stats.hardmode_cleared).toContain(10);
+    expect(profile.stats.hardmode_best_tier).toBe(maxTier);
+    expect(profile.stats.hardmode_cleared).toContain(maxTier);
   });
 
   it("has a readable content panel and an all-content shortcut", async () => {
@@ -120,7 +121,7 @@ describe("admin content tools", () => {
     const profile = await getOrCreateMetaProfile(env, 42);
     expect(profile.story_cleared_tanya).toBe(true);
     expect(profile.unlocked_heroes.length).toBe(6);
-    expect(profile.stats.hardmode_best_tier).toBe(10);
+    expect(profile.stats.hardmode_best_tier).toBe(Number(((baseGameConfig() as any).hardmode || {}).max_tier ?? 10));
     expect(profile.owned_cosmetics.length).toBeGreaterThan(10);
   });
 });

@@ -79,7 +79,7 @@ export function registerPaymentHandlers(bot: Bot<BotCtx>): void {
   });
 
   bot.command("refund", async (ctx) => {
-    if (!(await isAdmin(ctx.env, ctx.from?.id))) return;
+    if (!(await isAdmin(ctx.env, ctx.from?.id))) return void await ctx.reply("⛔ Только владелец бота.");
     const orderId = (ctx.message?.text || "").split(/\s+/)[1] || "";
     if (!orderId) return void await ctx.reply("Использование: /refund <order_id>");
     try {
