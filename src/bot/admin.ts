@@ -17,6 +17,8 @@ import {
 } from "../db/meta";
 import { baseGameConfig } from "../game/config";
 import { clearFlow, getFlow, setFlow } from "./flow";
+import { edit } from "./admin-shared";
+import { formatPromoRewardSummary, parsePromoRewardTokens, showPromoDetail, showPromos } from "./admin-promo";
 import { NAV_TEXTS } from "./nav";
 import { chatLang, t, type Lang, type StringKey } from "./i18n";
 import { clip } from "../lib/text";
@@ -52,19 +54,11 @@ function adminHomeKb(lang: Lang = "ru"): InlineKeyboard {
     .text(t(lang, "admin_btn_back_modes"), "menu_mode:root");
 }
 
-async function edit(ctx: BotCtx, text: string, kb?: InlineKeyboard): Promise<void> {
-  if (ctx.callbackQuery?.message) {
-    await ctx.editMessageText(text, { reply_markup: kb }).catch(async () => { await ctx.reply(text, { reply_markup: kb }); });
-  } else {
-    await ctx.reply(text, { reply_markup: kb });
-  }
-}
-
 const COSMETIC_SLOTS = [
-  { key: "frames", labelKey: "adm_slot_frames", icon: "🖼" },
-  { key: "titles", labelKey: "adm_slot_titles", icon: "🏷" },
-  { key: "card_backs", labelKey: "adm_slot_card_backs", icon: "🃏" },
-  { key: "vfx", labelKey: "adm_slot_vfx", icon: "✨" },
+  { key: "frames", labelKey: "adm_slot_frames", icon: "рџ–ј" },
+  { key: "titles", labelKey: "adm_slot_titles", icon: "рџЏ·" },
+  { key: "card_backs", labelKey: "adm_slot_card_backs", icon: "рџѓЏ" },
+  { key: "vfx", labelKey: "adm_slot_vfx", icon: "вњЁ" },
 ] as const satisfies ReadonlyArray<{ key: string; labelKey: StringKey; icon: string }>;
 
 const BASE_COSMETIC_IDS = new Set(["frame_default", "title_default", "back_default", "vfx_default"]);
@@ -78,7 +72,7 @@ function cosmeticPool(slot: string): CosmeticItem[] {
 }
 
 function cosmeticName(item: CosmeticItem): string {
-  return String(item.name || item.id || "Без названия").slice(0, 48);
+  return String(item.name || item.id || "Р‘РµР· РЅР°Р·РІР°РЅРёСЏ").slice(0, 48);
 }
 
 function cosmeticCounts(owned: string[]): { total: number; owned: number } {
@@ -97,14 +91,14 @@ function cosmeticCounts(owned: string[]): { total: number; owned: number } {
 async function showStats(ctx: BotCtx): Promise<void> {
   const lang = await chatLang(ctx.env, ctx.chat!.id);
   const [agg, meta] = await Promise.all([getGameAggregateStats(ctx.env), getMetaAggregateStats(ctx.env)]);
-  const stages = Object.entries(agg.stage_counts || {}).map(([st, n]) => `${st}:${n}`).join(" · ");
+  const stages = Object.entries(agg.stage_counts || {}).map(([st, n]) => `${st}:${n}`).join(" В· ");
   const text = `${t(lang, "adm_stats_title")}\n\n` +
     `${t(lang, "adm_stats_players", { players: agg.total_players, winners: agg.winners_count })}\n` +
     `${t(lang, "adm_stats_runs", { runs: agg.total_runs, wins: agg.total_wins })}\n` +
     `${t(lang, "adm_stats_damage", { damage: Number(agg.total_damage || 0).toLocaleString("ru-RU") })}\n` +
     `${t(lang, "adm_stats_top", { top: agg.top_score })}\n` +
     `${t(lang, "adm_stats_endless", { players: agg.endless_players, wave: agg.max_endless_wave })}\n` +
-    `${t(lang, "adm_stats_stages", { stages: stages || "—" })}\n\n` +
+    `${t(lang, "adm_stats_stages", { stages: stages || "вЂ”" })}\n\n` +
     t(lang, "adm_stats_meta", {
       profiles: meta.total || 0,
       level: meta.max_level || 0,
@@ -141,7 +135,7 @@ async function showCosmetics(ctx: BotCtx, uid: number, notice = ""): Promise<voi
   const selected = profile.selected_cosmetics || {};
   const selectedLines = COSMETIC_SLOTS.map((s) => {
     const item = cosmeticPool(s.key).find((x) => String(x.id) === String(selected[s.key] || ""));
-    return `${s.icon} ${t(lang, s.labelKey)}: <b>${escapeHtml(item ? cosmeticName(item) : "—")}</b>`;
+    return `${s.icon} ${t(lang, s.labelKey)}: <b>${escapeHtml(item ? cosmeticName(item) : "вЂ”")}</b>`;
   }).join("\n");
   const text = `${t(lang, "adm_cos_title", { uid })}\n\n${t(lang, "adm_cos_owned", { owned: counts.owned, total: counts.total })}\n\n` +
     `${t(lang, "adm_cos_selected", { lines: selectedLines })}\n\n` +
@@ -155,7 +149,7 @@ async function showCosmetics(ctx: BotCtx, uid: number, notice = ""): Promise<voi
   kb.text(t(lang, "adm_cos_give_all"), `gadmin:cosall:${uid}:all`)
     .text(t(lang, "adm_cos_defaults"), `gadmin:cosall:${uid}:defaults`).row()
     .text(t(lang, "adm_cos_player"), `gadmin:pl:${uid}`);
-  await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
+  await edit(ctx, notice ? `вњ… ${escapeHtml(notice)}\n\n${text}` : text, kb);
 }
 
 async function showCosmeticSlot(ctx: BotCtx, uid: number, slot: string, notice = ""): Promise<void> {
@@ -168,22 +162,22 @@ async function showCosmeticSlot(ctx: BotCtx, uid: number, slot: string, notice =
   const selected = String(profile.selected_cosmetics?.[slot] || "");
   const selectedItem = items.find((x) => String(x.id) === selected);
   const text = `${t(lang, "adm_cos_slot_title", { icon: slotCfg.icon, label: t(lang, slotCfg.labelKey), uid })}\n\n` +
-    `${t(lang, "adm_cos_worn", { name: escapeHtml(selectedItem ? cosmeticName(selectedItem) : "—") })}\n` +
+    `${t(lang, "adm_cos_worn", { name: escapeHtml(selectedItem ? cosmeticName(selectedItem) : "вЂ”") })}\n` +
     t(lang, "adm_cos_click");
   const kb = new InlineKeyboard();
   for (const item of items) {
     const id = String(item.id || "");
     if (!id) continue;
     const isBase = BASE_COSMETIC_IDS.has(id);
-    const mark = owned.has(id) ? "✅" : "⬜";
-    const trophy = item.event_top ? "🏆 " : "";
+    const mark = owned.has(id) ? "вњ…" : "в¬њ";
+    const trophy = item.event_top ? "рџЏ† " : "";
     const label = `${mark} ${trophy}${cosmeticName(item)}`;
     kb.text(label, isBase ? `gadmin:cos:${uid}:${slot}` : `gadmin:cost:${uid}:${id}`).row();
   }
   kb.text(t(lang, "adm_cos_give_all"), `gadmin:cosall:${uid}:all`)
     .text(t(lang, "adm_cos_defaults"), `gadmin:cosall:${uid}:defaults`).row()
     .text(t(lang, "adm_cos_back"), `gadmin:cos:${uid}`);
-  await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
+  await edit(ctx, notice ? `вњ… ${escapeHtml(notice)}\n\n${text}` : text, kb);
 }
 
 async function showProgress(ctx: BotCtx, uid: number, notice = ""): Promise<void> {
@@ -196,7 +190,7 @@ async function showProgress(ctx: BotCtx, uid: number, notice = ""): Promise<void
   const act1 = Boolean(profile.story_cleared_tanya);
   const act2 = Boolean(st.act2_cleared);
   const tier = Number.isFinite(Number(st.hardmode_best_tier)) ? Number(st.hardmode_best_tier) : -1;
-  const mark = (on: boolean) => (on ? "✅" : "❌");
+  const mark = (on: boolean) => (on ? "вњ…" : "вќЊ");
   const text = `${t(lang, "adm_prog_title", { uid })}\n\n` +
     `${t(lang, "adm_prog_act1", { mark: mark(act1), state: t(lang, act1 ? "adm_prog_act1_open" : "adm_prog_act1_closed") })}\n` +
     `${t(lang, "adm_prog_act2", { mark: mark(act2), state: t(lang, act2 ? "adm_prog_act2_open" : "adm_prog_act2_closed") })}\n` +
@@ -219,7 +213,7 @@ async function showProgress(ctx: BotCtx, uid: number, notice = ""): Promise<void
     .text(t(lang, "adm_prog_tree_reset"), `gadmin:proga:${uid}:tree`)
     .text(t(lang, "adm_prog_cases"), `gadmin:proga:${uid}:cases`).row()
     .text(t(lang, "adm_cos_player"), `gadmin:pl:${uid}`);
-  await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
+  await edit(ctx, notice ? `вњ… ${escapeHtml(notice)}\n\n${text}` : text, kb);
 }
 
 async function showPlayerEvents(ctx: BotCtx, uid: number, notice = ""): Promise<void> {
@@ -236,7 +230,7 @@ async function showPlayerEvents(ctx: BotCtx, uid: number, notice = ""): Promise<
     .text(`Sonya: ${t(lang, "adm_top3")}`, `gadmin:ev:${uid}:ev_sonya_top3`)
     .text(`Sonya: ${t(lang, "adm_top1")}`, `gadmin:ev:${uid}:ev_sonya_top1`).row()
     .text(t(lang, "adm_ev_back"), `gadmin:prog:${uid}`);
-  await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
+  await edit(ctx, notice ? `вњ… ${escapeHtml(notice)}\n\n${text}` : text, kb);
 }
 
 async function showPlayers(ctx: BotCtx, page = 0): Promise<void> {
@@ -248,10 +242,10 @@ async function showPlayers(ctx: BotCtx, page = 0): Promise<void> {
   const slice = rows.slice(p * per, p * per + per);
   const kb = new InlineKeyboard();
   for (const r of slice) {
-    kb.text(`${r.rank}. ${clip(String(r.display_name || r.username || r.user_id), 20)} — ${r.best_score}`, `gadmin:pl:${r.user_id}`).row();
+    kb.text(`${r.rank}. ${clip(String(r.display_name || r.username || r.user_id), 20)} вЂ” ${r.best_score}`, `gadmin:pl:${r.user_id}`).row();
   }
-  if (p > 0) kb.text("⬅️", `gadmin:players:${p - 1}`);
-  if ((p + 1) * per < rows.length) kb.text("➡️", `gadmin:players:${p + 1}`);
+  if (p > 0) kb.text("в¬…пёЏ", `gadmin:players:${p - 1}`);
+  if ((p + 1) * per < rows.length) kb.text("вћЎпёЏ", `gadmin:players:${p + 1}`);
   kb.row().text(t(lang, "adm_players_find"), "gadmin:find_player").row();
   kb.text(t(lang, "adm_back"), "gadmin:home");
   await edit(ctx, t(lang, "adm_players_title", { n: rows.length }), kb);
@@ -301,7 +295,7 @@ async function showPlayerMeta(ctx: BotCtx, uid: number, notice = ""): Promise<vo
     .text(t(lang, "adm_btn_case5"), `gadmin:cases:${uid}:5`).row()
     .text(t(lang, "adm_btn_content"), `gadmin:prog:${uid}`)
     .text(t(lang, "adm_cos_player"), `gadmin:pl:${uid}`);
-  await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
+  await edit(ctx, notice ? `вњ… ${escapeHtml(notice)}\n\n${text}` : text, kb);
 }
 
 async function showRaid(ctx: BotCtx): Promise<void> {
@@ -318,7 +312,7 @@ async function showRaid(ctx: BotCtx): Promise<void> {
   const cfg = baseGameConfig();
   for (const e of cfg.raid_events || []) {
     const id = String(e.id || e.event_id);
-    kb.text(`${id === active ? "✅ " : ""}${e.title || id}`, `gadmin:raid_set:${id}`).row();
+    kb.text(`${id === active ? "вњ… " : ""}${e.title || id}`, `gadmin:raid_set:${id}`).row();
   }
   kb.text(t(lang, "adm_back"), "gadmin:home");
   await edit(ctx, text, kb);
@@ -333,10 +327,10 @@ async function showSettings(ctx: BotCtx): Promise<void> {
   const text = `${t(lang, "adm_set_title")}\n\n` +
     `${t(lang, "adm_set_maint", { state: state(s.maintenance) })}\n` +
     `${t(lang, "adm_set_freeze", { state: state(s.freeze_leaderboard) })}\n` +
-    `${t(lang, "adm_set_announce", { text: s.announcement ? escapeHtml(s.announcement) : "—" })}\n` +
-    `${t(lang, "adm_set_patch", { text: s.patch_note_text ? escapeHtml(s.patch_note_text) : "—" })}\n` +
+    `${t(lang, "adm_set_announce", { text: s.announcement ? escapeHtml(s.announcement) : "вЂ”" })}\n` +
+    `${t(lang, "adm_set_patch", { text: s.patch_note_text ? escapeHtml(s.patch_note_text) : "вЂ”" })}\n` +
     `${t(lang, "adm_set_testers", { n: testers.length })}\n` +
-    t(lang, "adm_set_maint_msg", { text: escapeHtml(s.maintenance_msg || "—") });
+    t(lang, "adm_set_maint_msg", { text: escapeHtml(s.maintenance_msg || "вЂ”") });
   const kb = new InlineKeyboard()
     .text(t(lang, "adm_btn_maint", { state: state(s.maintenance) }), "gadmin:tog:maint")
     .text(t(lang, "adm_btn_freeze", { state: state(s.freeze_leaderboard) }), "gadmin:tog:freeze").row()
@@ -355,7 +349,7 @@ async function showTesters(ctx: BotCtx): Promise<void> {
   const kb = new InlineKeyboard();
   list.slice(0, 20).forEach((tester, i) => {
     const label = typeof tester === "string" ? tester : tester.label || tester.username || tester.uid;
-    kb.text(`❌ ${clip(String(label), 24)}`, `gadmin:tester_del:${i}`).row();
+    kb.text(`вќЊ ${clip(String(label), 24)}`, `gadmin:tester_del:${i}`).row();
   });
   kb.text(t(lang, "adm_btn_tester_add"), "gadmin:tester_add").row().text(t(lang, "adm_settings_back"), "gadmin:settings");
   await edit(ctx, `${t(lang, "adm_testers_title")}\n\n${list.length ? t(lang, "adm_testers_delete_hint") : t(lang, "adm_testers_empty")}`, kb);
@@ -396,7 +390,7 @@ async function showBalance(ctx: BotCtx): Promise<void> {
   ];
   const lines = paths.map((path) => {
     const info = balanceInfo(ov, path);
-    return info ? `• ${t(lang, info.labelKey)}: <b>${info.standard}</b> → <b>${info.current}</b>` : "";
+    return info ? `вЂў ${t(lang, info.labelKey)}: <b>${info.standard}</b> в†’ <b>${info.current}</b>` : "";
   }).filter(Boolean);
   const custom = Object.keys(ov).filter((k) => k !== "settings" && !paths.some((p) => p.split(".")[0] === k));
   const text = `${t(lang, "adm_bal_title")}\n\n${t(lang, "adm_bal_lines", { lines: lines.join("\n") })}\n\n` +
@@ -416,27 +410,27 @@ async function showBalance(ctx: BotCtx): Promise<void> {
 }
 
 const PAY_ICONS: Record<string, string> = {
-  done: "✅",
-  completed: "✅",
-  pending: "⏳",
-  failed: "❌",
-  processing: "🔄",
-  telegram_refunded: "↩️",
-  revocation_pending: "↩️",
-  reconciliation_required: "⚠️",
-  requested: "🕓",
+  done: "вњ…",
+  completed: "вњ…",
+  pending: "вЏі",
+  failed: "вќЊ",
+  processing: "рџ”„",
+  telegram_refunded: "в†©пёЏ",
+  revocation_pending: "в†©пёЏ",
+  reconciliation_required: "вљ пёЏ",
+  requested: "рџ•“",
 };
 
 async function showPayments(ctx: BotCtx, notice = ""): Promise<void> {
   const lang = await chatLang(ctx.env, ctx.chat!.id);
   const rows = await recentPaymentEvents(ctx.env, 8);
   const items = rows.map((r) => t(lang, "adm_pay_item", {
-    icon: PAY_ICONS[r.status] || "•",
+    icon: PAY_ICONS[r.status] || "вЂў",
     status: escapeHtml(r.status),
     kind: escapeHtml(r.kind),
     attempts: r.attempts,
     short: escapeHtml(r.id.slice(0, 60)),
-    error: escapeHtml((r.last_error || "—").slice(0, 120)),
+    error: escapeHtml((r.last_error || "вЂ”").slice(0, 120)),
   }));
   const text = `${t(lang, "adm_pay_title")}\n\n` +
     (items.length ? items.join("\n\n") : t(lang, "adm_pay_empty")) +
@@ -496,108 +490,9 @@ async function showStars(ctx: BotCtx, uid: number, notice = ""): Promise<void> {
     (lines.length ? lines.join("\n") : t(lang, "adm_stars_unavailable")) +
     `\n\n${t(lang, "adm_stars_note")}`;
   const kb = new InlineKeyboard();
-  for (const p of products) kb.text(`⭐ ${p.stars} → ${p.tugriki}`, `gadmin:stargrant:${uid}:${p.sku}`).row();
+  for (const p of products) kb.text(`в­ђ ${p.stars} в†’ ${p.tugriki}`, `gadmin:stargrant:${uid}:${p.sku}`).row();
   kb.text(t(lang, "adm_cos_player"), `gadmin:pl:${uid}`);
-  await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
-}
-
-interface PromoRow {
-  code: string;
-  reward_json: string;
-  max_uses: number;
-  used_count: number;
-  active: number;
-}
-
-function formatPromoRewardSummary(raw: string): string {
-  const rw = jparse<Record<string, any>>(raw, {});
-  const parts: string[] = [];
-  if (Number(rw.tugriki) > 0) parts.push(`${rw.tugriki} 🪙`);
-  if (Number(rw.tugriki_paid) > 0) parts.push(`${rw.tugriki_paid} 💠 ЗТ`);
-  if (Number(rw.free_cases) > 0) parts.push(`${rw.free_cases} кейс.`);
-  if (Number(rw.free_vip_cases) > 0) parts.push(`${rw.free_vip_cases} VIP-к.`);
-  if (Number(rw.bp_xp) > 0) parts.push(`${rw.bp_xp} БП XP`);
-  if (rw.cosmetic) parts.push(`🎨 ${String(rw.cosmetic)}`);
-  return parts.length ? parts.join(" · ") : "пусто";
-}
-
-function parsePromoRewardTokens(tokens: string[]): { rewards: Record<string, any>; maxUses?: number } {
-  const rewards: Record<string, any> = {};
-  let maxUses: number | undefined;
-  for (const tok of tokens) {
-    const m = /^([^=:]+)[=:](.+)$/.exec(tok.trim());
-    if (!m) continue;
-    const k = m[1].toLowerCase();
-    const vRaw = m[2].trim();
-    const n = Math.trunc(Number(vRaw));
-    if (["tug", "tugriki", "тугр", "тугрики"].includes(k) && Number.isFinite(n) && n > 0) {
-      rewards.tugriki = Math.min(100_000, n);
-    } else if (["zt", "зт", "paid", "tugriki_paid", "stars"].includes(k) && Number.isFinite(n) && n > 0) {
-      rewards.tugriki_paid = Math.min(50_000, n);
-    } else if (["cases", "case", "free_cases", "кейс", "кейсы"].includes(k) && Number.isFinite(n) && n > 0) {
-      rewards.free_cases = Math.min(50, n);
-    } else if (["vipcases", "vip", "free_vip_cases", "вип", "випкейс"].includes(k) && Number.isFinite(n) && n > 0) {
-      rewards.free_vip_cases = Math.min(20, n);
-    } else if (["xp", "bp", "bp_xp", "бп", "опыт"].includes(k) && Number.isFinite(n) && n > 0) {
-      rewards.bp_xp = Math.min(5000, n);
-    } else if (["uses", "max", "max_uses", "лимит", "активаций"].includes(k) && Number.isFinite(n) && n > 0) {
-      maxUses = Math.min(100_000, n);
-    } else if (["cos", "cosmetic", "кос", "косметика"].includes(k) && vRaw) {
-      rewards.cosmetic = vRaw.slice(0, 64);
-    }
-  }
-  return { rewards, maxUses };
-}
-
-async function showPromos(ctx: BotCtx, notice = ""): Promise<void> {
-  const lang = await chatLang(ctx.env, ctx.chat!.id);
-  let rows: PromoRow[] = [];
-  try {
-    rows = await all<PromoRow>(
-      ctx.env,
-      "SELECT code, reward_json, max_uses, used_count, active FROM promo_codes ORDER BY active DESC, code ASC LIMIT 25",
-    );
-  } catch {
-    await edit(
-      ctx,
-      "⚠️ Таблица <code>promo_codes</code> ещё не создана в D1. Примени миграцию <code>0028_monetization_pass.sql</code>.",
-      new InlineKeyboard().text(t(lang, "adm_back"), "gadmin:home"),
-    );
-    return;
-  }
-  const lines = rows.length
-    ? rows.map((r) => `${r.active ? "🟢" : "🔴"} <code>${escapeHtml(r.code)}</code> (${r.used_count}/${r.max_uses}) — ${escapeHtml(formatPromoRewardSummary(r.reward_json))}`).join("\n")
-    : "Пока промокодов нет.";
-  const text = `🎟 <b>Управление промокодами</b>\n\n${lines}\n\nНажми на промокод, чтобы изменить, отключить или удалить.`;
-  const kb = new InlineKeyboard()
-    .text("➕ Создать промокод", "gadmin:promo_new")
-    .text("⚡ Быстрый промо", "gadmin:promo_quick").row();
-  for (const r of rows.slice(0, 12)) {
-    kb.text(`${r.active ? "🟢" : "🔴"} ${r.code} (${r.used_count}/${r.max_uses})`, `gadmin:promo:${r.code}`).row();
-  }
-  kb.text(t(lang, "adm_back"), "gadmin:home");
-  await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
-}
-
-async function showPromoDetail(ctx: BotCtx, code: string, notice = ""): Promise<void> {
-  const lang = await chatLang(ctx.env, ctx.chat!.id);
-  const row = await first<PromoRow>(
-    ctx.env,
-    "SELECT code, reward_json, max_uses, used_count, active FROM promo_codes WHERE code = ?",
-    code,
-  );
-  if (!row) return await showPromos(ctx, "Промокод не найден");
-  const text = `🎟 <b>Промокод <code>${escapeHtml(row.code)}</code></b>\n\n` +
-    `Статус: <b>${row.active ? "🟢 Активен" : "🔴 Выключен"}</b>\n` +
-    `Использован: <b>${row.used_count} / ${row.max_uses}</b>\n` +
-    `Награды: <b>${escapeHtml(formatPromoRewardSummary(row.reward_json))}</b>`;
-  const kb = new InlineKeyboard()
-    .text(row.active ? "🔴 Выключить" : "🟢 Включить", `gadmin:promo_tog:${row.code}`).row()
-    .text("🎁 Изменить награды", `gadmin:promo_ed:${row.code}:rewards`)
-    .text("🔢 Лимит активаций", `gadmin:promo_ed:${row.code}:uses`).row()
-    .text("🗑 Удалить", `gadmin:promo_del:${row.code}`).row()
-    .text("⬅️ К списку промокодов", "gadmin:promos");
-  await edit(ctx, notice ? `✅ ${escapeHtml(notice)}\n\n${text}` : text, kb);
+  await edit(ctx, notice ? `вњ… ${escapeHtml(notice)}\n\n${text}` : text, kb);
 }
 
 async function showLogs(ctx: BotCtx): Promise<void> {
@@ -675,7 +570,7 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
       const isOwned = profile.owned_cosmetics.includes(cid);
       const res = await adminSetCosmeticOwned(env, uid, cid, !isOwned);
       if (!res.ok) {
-        await ctx.reply(`⚠️ ${escapeHtml(res.error || t(lang, "adm_cos_edit_failed"))}`).catch(() => undefined);
+        await ctx.reply(`вљ пёЏ ${escapeHtml(res.error || t(lang, "adm_cos_edit_failed"))}`).catch(() => undefined);
         return;
       }
       const slot = COSMETIC_SLOTS.find((s) => cosmeticPool(s.key).some((x) => String(x.id) === cid))?.key || "frames";
@@ -773,17 +668,17 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
     if (data === "gadmin:promo_new") {
       await setFlow(ctx.env, ctx.from!.id, "gadmin_value", { spec: "promo_create" });
       await ctx.reply(
-        `🎟 <b>Создание промокода</b>\n\n` +
-        `Пришли одной строкой: <code>КОД параметры...</code>\n\n` +
-        `<b>Доступные награды:</b>\n` +
-        `• <code>tug=500</code> (или <code>тугр=500</code>) — 🪙 обычные Тугрики\n` +
-        `• <code>zt=100</code> (или <code>зт=100</code>) — 💠 Звёздные тугрики\n` +
-        `• <code>cases=2</code> (или <code>кейс=2</code>) — стандартные кейсы\n` +
-        `• <code>vipcases=1</code> (или <code>вип=1</code>) — VIP-кейсы\n` +
-        `• <code>xp=150</code> (или <code>бп=150</code>) — опыт Пропуска Смены\n` +
-        `• <code>cos=frame_diamond_94</code> — ID косметики\n` +
-        `• <code>uses=100</code> (или <code>лимит=100</code>) — макс. активаций (по умолч. 100)\n\n` +
-        `<b>Пример:</b>\n<code>BIYSK26 tug=500 zt=100 cases=2 xp=100 uses=50</code>\n\n` +
+        `рџЋџ <b>РЎРѕР·РґР°РЅРёРµ РїСЂРѕРјРѕРєРѕРґР°</b>\n\n` +
+        `РџСЂРёС€Р»Рё РѕРґРЅРѕР№ СЃС‚СЂРѕРєРѕР№: <code>РљРћР” РїР°СЂР°РјРµС‚СЂС‹...</code>\n\n` +
+        `<b>Р”РѕСЃС‚СѓРїРЅС‹Рµ РЅР°РіСЂР°РґС‹:</b>\n` +
+        `вЂў <code>tug=500</code> (РёР»Рё <code>С‚СѓРіСЂ=500</code>) вЂ” рџЄ™ РѕР±С‹С‡РЅС‹Рµ РўСѓРіСЂРёРєРё\n` +
+        `вЂў <code>zt=100</code> (РёР»Рё <code>Р·С‚=100</code>) вЂ” рџ’  Р—РІС‘Р·РґРЅС‹Рµ С‚СѓРіСЂРёРєРё\n` +
+        `вЂў <code>cases=2</code> (РёР»Рё <code>РєРµР№СЃ=2</code>) вЂ” СЃС‚Р°РЅРґР°СЂС‚РЅС‹Рµ РєРµР№СЃС‹\n` +
+        `вЂў <code>vipcases=1</code> (РёР»Рё <code>РІРёРї=1</code>) вЂ” VIP-РєРµР№СЃС‹\n` +
+        `вЂў <code>xp=150</code> (РёР»Рё <code>Р±Рї=150</code>) вЂ” РѕРїС‹С‚ РџСЂРѕРїСѓСЃРєР° РЎРјРµРЅС‹\n` +
+        `вЂў <code>cos=frame_diamond_94</code> вЂ” ID РєРѕСЃРјРµС‚РёРєРё\n` +
+        `вЂў <code>uses=100</code> (РёР»Рё <code>Р»РёРјРёС‚=100</code>) вЂ” РјР°РєСЃ. Р°РєС‚РёРІР°С†РёР№ (РїРѕ СѓРјРѕР»С‡. 100)\n\n` +
+        `<b>РџСЂРёРјРµСЂ:</b>\n<code>BIYSK26 tug=500 zt=100 cases=2 xp=100 uses=50</code>\n\n` +
         t(lang, "adm_cancel_hint"),
       );
       return;
@@ -799,13 +694,13 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
         JSON.stringify(rw),
       );
       await logAdminAction(env, ctx.from!.id, ctx.from?.username || null, "promo_create", `${code} quick`);
-      return await showPromoDetail(ctx, code, `Создан промокод ${code}`);
+      return await showPromoDetail(ctx, code, `РЎРѕР·РґР°РЅ РїСЂРѕРјРѕРєРѕРґ ${code}`);
     }
     if (data.startsWith("gadmin:promo_tog:")) {
       const code = parts[2] || "";
       await run(env, "UPDATE promo_codes SET active = CASE WHEN active = 1 THEN 0 ELSE 1 END WHERE code = ?", code);
       await logAdminAction(env, ctx.from!.id, ctx.from?.username || null, "promo_toggle", code);
-      return await showPromoDetail(ctx, code, "Статус обновлён");
+      return await showPromoDetail(ctx, code, "РЎС‚Р°С‚СѓСЃ РѕР±РЅРѕРІР»С‘РЅ");
     }
     if (data.startsWith("gadmin:promo_ed:")) {
       const code = parts[2] || "";
@@ -813,8 +708,8 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
       await setFlow(ctx.env, ctx.from!.id, "gadmin_value", { spec: `promo_${mode}:${code}` });
       await ctx.reply(
         mode === "uses"
-          ? `🔢 Пришли новый лимит активаций для <code>${escapeHtml(code)}</code> (целое число, например <code>200</code>).\n${t(lang, "adm_cancel_hint")}`
-          : `🎁 Пришли новые награды для <code>${escapeHtml(code)}</code>.\nПример: <code>tug=400 zt=100 cases=1 vipcases=1 xp=100</code>\n${t(lang, "adm_cancel_hint")}`,
+          ? `рџ”ў РџСЂРёС€Р»Рё РЅРѕРІС‹Р№ Р»РёРјРёС‚ Р°РєС‚РёРІР°С†РёР№ РґР»СЏ <code>${escapeHtml(code)}</code> (С†РµР»РѕРµ С‡РёСЃР»Рѕ, РЅР°РїСЂРёРјРµСЂ <code>200</code>).\n${t(lang, "adm_cancel_hint")}`
+          : `рџЋЃ РџСЂРёС€Р»Рё РЅРѕРІС‹Рµ РЅР°РіСЂР°РґС‹ РґР»СЏ <code>${escapeHtml(code)}</code>.\nРџСЂРёРјРµСЂ: <code>tug=400 zt=100 cases=1 vipcases=1 xp=100</code>\n${t(lang, "adm_cancel_hint")}`,
       );
       return;
     }
@@ -822,9 +717,9 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
       const code = parts[2] || "";
       await edit(
         ctx,
-        `🗑 Удалить промокод <code>${escapeHtml(code)}</code> навсегда?`,
+        `рџ—‘ РЈРґР°Р»РёС‚СЊ РїСЂРѕРјРѕРєРѕРґ <code>${escapeHtml(code)}</code> РЅР°РІСЃРµРіРґР°?`,
         new InlineKeyboard()
-          .text("Да, удалить", `gadmin:promo_del_ok:${code}`)
+          .text("Р”Р°, СѓРґР°Р»РёС‚СЊ", `gadmin:promo_del_ok:${code}`)
           .text(t(lang, "adm_cancel"), `gadmin:promo:${code}`),
       );
       return;
@@ -833,7 +728,7 @@ export async function handleAdminCallback(ctx: BotCtx, data: string): Promise<vo
       const code = parts[2] || "";
       await run(env, "DELETE FROM promo_codes WHERE code = ?", code);
       await logAdminAction(env, ctx.from!.id, ctx.from?.username || null, "promo_delete", code);
-      return await showPromos(ctx, `Промокод ${code} удалён`);
+      return await showPromos(ctx, `РџСЂРѕРјРѕРєРѕРґ ${code} СѓРґР°Р»С‘РЅ`);
     }
     if (data.startsWith("gadmin:promo:")) {
       const code = parts[2] || "";
@@ -1030,12 +925,12 @@ export async function handleAdminInput(ctx: BotCtx): Promise<boolean> {
       const tokens = text.split(/\s+/).filter(Boolean);
       const code = String(tokens[0] || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 32);
       if (!code || code.length < 3) {
-        await ctx.reply("❌ Код должен содержать минимум 3 латинских символа или цифры (например: <code>BIYSK26 tug=500 zt=100</code>).");
+        await ctx.reply("вќЊ РљРѕРґ РґРѕР»Р¶РµРЅ СЃРѕРґРµСЂР¶Р°С‚СЊ РјРёРЅРёРјСѓРј 3 Р»Р°С‚РёРЅСЃРєРёС… СЃРёРјРІРѕР»Р° РёР»Рё С†РёС„СЂС‹ (РЅР°РїСЂРёРјРµСЂ: <code>BIYSK26 tug=500 zt=100</code>).");
         return true;
       }
       const parsed = parsePromoRewardTokens(tokens.slice(1));
       if (!Object.keys(parsed.rewards).length) {
-        await ctx.reply("❌ Укажи хотя бы одну награду. Пример: <code>BIYSK26 tug=500 zt=100 cases=2 xp=100 uses=50</code>");
+        await ctx.reply("вќЊ РЈРєР°Р¶Рё С…РѕС‚СЏ Р±С‹ РѕРґРЅСѓ РЅР°РіСЂР°РґСѓ. РџСЂРёРјРµСЂ: <code>BIYSK26 tug=500 zt=100 cases=2 xp=100 uses=50</code>");
         return true;
       }
       const maxUses = parsed.maxUses ?? 100;
@@ -1049,27 +944,27 @@ export async function handleAdminInput(ctx: BotCtx): Promise<boolean> {
         maxUses,
       );
       await logAdminAction(env, ctx.from!.id, ctx.from?.username || null, "promo_create", `${code} max=${maxUses} ${JSON.stringify(parsed.rewards)}`);
-      await showPromoDetail(ctx, code, `Промокод ${code} сохранён!`);
+      await showPromoDetail(ctx, code, `РџСЂРѕРјРѕРєРѕРґ ${code} СЃРѕС…СЂР°РЅС‘РЅ!`);
     } else if (spec.startsWith("promo_rewards:")) {
       const code = spec.slice("promo_rewards:".length);
       const parsed = parsePromoRewardTokens(text.split(/\s+/).filter(Boolean));
       if (!Object.keys(parsed.rewards).length) {
-        await ctx.reply("❌ Не распознал награды. Пример: <code>tug=400 zt=100 cases=1 xp=100</code>");
+        await ctx.reply("вќЊ РќРµ СЂР°СЃРїРѕР·РЅР°Р» РЅР°РіСЂР°РґС‹. РџСЂРёРјРµСЂ: <code>tug=400 zt=100 cases=1 xp=100</code>");
         return true;
       }
       await run(env, "UPDATE promo_codes SET reward_json = ? WHERE code = ?", JSON.stringify(parsed.rewards), code);
       await logAdminAction(env, ctx.from!.id, ctx.from?.username || null, "promo_edit", `${code} ${JSON.stringify(parsed.rewards)}`);
-      await showPromoDetail(ctx, code, "Награды обновлены");
+      await showPromoDetail(ctx, code, "РќР°РіСЂР°РґС‹ РѕР±РЅРѕРІР»РµРЅС‹");
     } else if (spec.startsWith("promo_uses:")) {
       const code = spec.slice("promo_uses:".length);
       const n = Math.trunc(Number(text));
       if (!Number.isInteger(n) || n < 1 || n > 100_000) {
-        await ctx.reply("❌ Укажи целое число от 1 до 100000.");
+        await ctx.reply("вќЊ РЈРєР°Р¶Рё С†РµР»РѕРµ С‡РёСЃР»Рѕ РѕС‚ 1 РґРѕ 100000.");
         return true;
       }
       await run(env, "UPDATE promo_codes SET max_uses = ? WHERE code = ?", n, code);
       await logAdminAction(env, ctx.from!.id, ctx.from?.username || null, "promo_uses", `${code} max=${n}`);
-      await showPromoDetail(ctx, code, `Лимит обновлён: ${n}`);
+      await showPromoDetail(ctx, code, `Р›РёРјРёС‚ РѕР±РЅРѕРІР»С‘РЅ: ${n}`);
     } else if (spec.startsWith("st:")) {
       const key = spec.slice(3);
       const ov = await getGameOverrides(env);
